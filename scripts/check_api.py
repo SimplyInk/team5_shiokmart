@@ -16,7 +16,7 @@ if ssl_cert_file and not Path(ssl_cert_file).is_file():
 if not OPENAI_API_KEY:
     raise SystemExit("OPENAI_API_KEY is missing. Check your .env file.")
 
-client = OpenAI(api_key=OPENAI_API_KEY)  # reads OPENAI_API_KEY from the environment
+client = OpenAI(api_key=OPENAI_API_KEY)  # key passed explicitly from .env
 
 resp = client.chat.completions.create(
     model="gpt-4o-mini",
