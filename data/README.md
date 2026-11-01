@@ -6,3 +6,4 @@ contents into this folder, so you end up with `data/sql/`, `data/tabular/`, `dat
 
 Everything in this folder except this file is **git-ignored on purpose**. Client data never
 enters git — a data file in your commit history costs marks and cannot be fully deleted.
+---
