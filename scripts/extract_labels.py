@@ -48,8 +48,10 @@ for path in sorted(Path("data/images/product_labels").glob("*.jpg"))[:LIMIT]:
     problems = []
     if row.get("sku") not in path.name:
         problems.append("sku does not match file name")
-    if not re.fullmatch(r"(\d{2}/)?\d{2}/\d{4}", str(row.get("best_before"))):
-        problems.append("best_before is missing or not DD/MM/YYYY or MM/YYYY")
+    # Known label date formats: 06/2027, 04/07/2027, 04 Jul 2027
+    date_formats = r"(\d{2}/)?\d{2}/\d{4}|\d{1,2} [A-Z][a-z]{2} \d{4}"
+    if not re.fullmatch(date_formats, str(row.get("best_before"))):
+        problems.append("best_before is missing or in an unknown format")
     if not row.get("allergens_contains"):
         problems.append("allergens_contains is empty")
     row["problems"] = problems
