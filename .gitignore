@@ -200,3 +200,6 @@ Icon?
 # ---- IDE ----
 .vscode/
 .idea/
+
+# generated files
+outputs/
