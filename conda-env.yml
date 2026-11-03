@@ -51,7 +51,6 @@ name: shiokmart
 
 channels:
   - conda-forge
-  - defaults
 
 dependencies:
   # --- Base runtime -------------------------------------------------------
@@ -69,33 +68,33 @@ dependencies:
 
       # --- LLM and agent framework ---------------------------------------
       # LangGraph: builds the chatbot as a graph of steps
-      - langgraph
+      - langgraph==1.2.19
       # LangChain core: prompts, document loaders, text splitters, retrievers
-      - langchain
+      - langchain==1.4.8
       # OpenAI integration for chat and embedding models
-      - langchain-openai
-      # OpenAI SDK, minimum version (not in the course requirements; langchain-openai needs 1.x+)
-      - openai>=1.0.0
+      - langchain-openai==1.7.3
+      # OpenAI SDK (not in the course requirements; langchain-openai needs 1.x+)
+      - openai==3.42.1
 
       # --- Configuration -------------------------------------------------
       # Loads OPENAI_API_KEY etc. from the local .env file (never commit .env)
-      - python-dotenv>=1.0.0
+      - python-dotenv==1.2.4
 
       # --- Data ingestion ------------------------------------------------
       # Tabular data: CSV, Excel (.xlsx) and JSONL files under data/
-      - pandas
+      - pandas==3.1.0
       # Excel engine used by pandas to read .xlsx
-      - openpyxl
+      - openpyxl==3.1.5
 
       # --- OCR and images ------------------------------------------------
       # Python wrapper around the tesseract binary above
-      - pytesseract
+      - pytesseract==0.3.13
       # Image handling; opens the product label JPEGs for pytesseract
-      - pillow
+      - pillow==13.0.0
 
       # --- User interface ------------------------------------------------
       # Streamlit: web UI for the chatbot
-      - streamlit
+      - streamlit==1.66.1
 
       # --- Optional (not installed by default) ---------------------------
       # Notebook users can add these, then re-run the update command:
