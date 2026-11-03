@@ -1,0 +1,139 @@
+# Shiokmart project environment (RAG chatbot capstone)
+#
+# ---------------------------------------------------------------------------
+# HOW TO USE THIS FILE
+# ---------------------------------------------------------------------------
+#
+# 0. Prerequisite: install Miniconda (or Anaconda) once per machine.
+#    https://www.anaconda.com/docs/getting-started/miniconda/install
+#    Windows: use "Anaconda Prompt" or a conda-initialised PowerShell.
+#    Linux/Mac: any terminal.
+#
+# 1. Create the environment (once per machine, from the project root,
+#    the folder that contains this file):
+#      conda env create -f conda-env.yml
+#
+# 2. Activate it (every time you open a new terminal):
+#      conda activate shiokmart
+#
+# 3. Add your API key. Create a file called .env in the project root:
+#      OPENAI_API_KEY=your-key-here
+#    Use .env.example as the template: cp .env.example .env
+#    Never commit .env to git.
+#
+# 4. Run the app (from the project root, with the environment active):
+#      streamlit run <your_frontend_file>.py
+#
+# 5. Pull in new dependencies after the file changes (someone uncommented
+#    a line, or a lesson needed a new package):
+#      conda env update -f conda-env.yml --prune
+#
+# 6. Deactivate when finished:
+#      conda deactivate
+#
+# Notes:
+# - conda packages (Python, tesseract) are installed by conda; the pip:
+#   section is installed by pip into the same environment.
+# - tesseract is required for OCR on product label images. If pytesseract
+#   cannot find it on Windows, set pytesseract.pytesseract.tesseract_cmd
+#   to the full path of tesseract.exe in the code.
+# - To remove the environment and start over:
+#      conda env remove -n shiokmart
+#   then repeat step 1.
+#
+# ---------------------------------------------------------------------------
+
+# Lines starting with "# - " in the pip: section are NOT installed yet.
+# They come from the Module 5 course requirements (5.1 / 5.2 requirements.txt).
+# Uncomment one when a lesson or your code first needs it, then run the update command.
+
+name: shiokmart
+
+channels:
+  - conda-forge
+  - defaults
+
+dependencies:
+  # --- Base runtime -------------------------------------------------------
+  - python=3.11
+  - pip
+
+  # --- System tools (conda-managed, so everyone gets the same binary) -----
+  # OCR engine used by pytesseract to read data/images/product_labels/*.jpg
+  - tesseract
+
+  - pip:
+      # ======================================================================
+      # ACTIVE: installed now
+      # ======================================================================
+
+      # --- LLM and agent framework ---------------------------------------
+      # LangGraph: builds the chatbot as a graph of steps
+      - langgraph
+      # LangChain core: prompts, document loaders, text splitters, retrievers
+      - langchain
+      # OpenAI integration for chat and embedding models
+      - langchain-openai
+      # OpenAI SDK, minimum version (not in the course requirements; langchain-openai needs 1.x+)
+      - openai>=1.0.0
+
+      # --- Configuration -------------------------------------------------
+      # Loads OPENAI_API_KEY etc. from the local .env file (never commit .env)
+      - python-dotenv>=1.0.0
+
+      # --- Data ingestion ------------------------------------------------
+      # Tabular data: CSV, Excel (.xlsx) and JSONL files under data/
+      - pandas
+      # Excel engine used by pandas to read .xlsx
+      - openpyxl
+
+      # --- OCR and images ------------------------------------------------
+      # Python wrapper around the tesseract binary above
+      - pytesseract
+      # Image handling; opens the product label JPEGs for pytesseract
+      - pillow
+
+      # --- User interface ------------------------------------------------
+      # Streamlit: web UI for the chatbot
+      - streamlit
+
+      # --- Optional (not installed by default) ---------------------------
+      # Notebook users can add these, then re-run the update command:
+      # - jupyterlab
+      # - ipykernel
+
+      # ======================================================================
+      # COMMENTED OUT: course dependencies, uncomment when needed
+      # Source: Module 5 requirements.txt. Packages already listed above
+      # (langgraph, langchain, langchain-openai, python-dotenv) are not repeated.
+      # ======================================================================
+
+      # --- Core LangGraph + LangChain (Module 5.2: checkpointing) ---------
+      # SQLite checkpointer: saves chat state to a .db file (SqliteSaver, 5.2)
+      # - langgraph-checkpoint-sqlite>=2.0.0
+      # Core LangChain types (messages, runnables); already pulled in by langchain
+      # - langchain-core>=0.3.0
+      # Community integrations (extra loaders, vector stores), used for RAG
+      # - langchain-community>=0.3.0
+      # Text splitters: chunk documents before embedding (RAG, NB 05)
+      # - langchain-text-splitters>=0.3.0
+
+      # --- Structured output and validation ------------------------------
+      # Data validation and typed models, used for structured LLM output
+      # - pydantic>=2.0.0
+      # Type hint extensions required by some LangChain/LangGraph packages
+      # - typing-extensions>=4.8.0
+
+      # --- RAG (Module 5, NB 05) -----------------------------------------
+      # Vector index: store and search embeddings locally (FAISS, CPU build)
+      # - faiss-cpu>=1.7.4
+      # PDF reader: extracts text from PDF documents for ingestion
+      # - pypdf>=4.0.0
+
+      # --- Research tool (Module 5, NB 10) -------------------------------
+      # Tavily web search client; needs a free API key from https://tavily.com
+      # - tavily-python>=0.5.0
+
+      # --- Utilities -----------------------------------------------------
+      # HTTP client, for calling external APIs directly
+      # - requests>=2.31.0
