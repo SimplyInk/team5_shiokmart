@@ -17,5 +17,12 @@ What was wrong with the client's data, and what we did about it.
 | # | Problem | Where | Example | How we handled it |
 |---|---|---|---|---|
 | 1 | No labels for the 6 `SMX-` SKUs | `SMX-205`, `357`, `612`, `672`, `727`, `971` | `SMX-612` has no label. Its `SM-` twin `SM-1025` has the same name, but the price differs, the weight is blank, and the catalog says ambient while the twin's label says "Keep frozen -18°C" | Use the twin's label and say the facts come from the `SM-` product. Storage conflicts are shown, not hidden. (Team to confirm.) |
+| 2 | Bundle SKUs are sold but not in the catalog | `order_items.sku` | `BND-CNY-01`, `BND-NDP-08`, `BND-RAYA-03`: 429 order lines, none in `catalog` | Found with `SELECT DISTINCT sku FROM order_items WHERE sku LIKE 'BND%'`. The catalog has no name, price or contents for them, so the app cannot say what a bundle contains. Ask the client. |
 
 `SMX-` twins (matched by identical product name): SMX-205 / SM-1032, SMX-357 / SM-1028, SMX-612 / SM-1025, SMX-672 / SM-1011, SMX-727 / SM-1036, SMX-971 / SM-1010.
+
+## Orders and refunds
+
+| # | Problem | Where | Example | How we handled it |
+|---|---|---|---|---|
+| 1 | Some refunds are larger than the order total | `refunds`, `orders` | 26 refunds (not rejected), e.g. order 96817: total 45.57, refunded 53.46 | Listed in [refund_exceeds_order_report.md](refund_exceeds_order_report.md). |
