@@ -3,11 +3,11 @@
 Tick items as your team completes them; the instructor reviews this file at each due date.
 
 ## Week 1 — due Thu 5 Nov 2026
-- [ ] Data audit complete: every file in `data/` opened, row/page counts recorded
-- [ ] ER diagram of the CLEANED schema (Mermaid, in `docs/`)
-- [ ] Trap list: every data-quality problem found so far, with evidence
-- [ ] Architecture proposal (Mermaid, in `docs/`)
-- [ ] Everyone has committed at least once
+- [Y] Data audit complete: every file in `data/` opened, row/page counts recorded
+- [Y] ER diagram of the CLEANED schema (Mermaid, in `docs/`)
+- [Y] Trap list: every data-quality problem found so far, with evidence
+- [Y] Architecture proposal (Mermaid, in `docs/`)
+- [Y] Everyone has committed at least once
 
 ## Week 2 — due Sat 14 Nov 2026
 - [ ] Ingestion + retrieval working end-to-end on at least 2 source types (one must be images)
