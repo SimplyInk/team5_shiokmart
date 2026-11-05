@@ -26,3 +26,18 @@ What was wrong with the client's data, and what we did about it.
 | # | Problem | Where | Example | How we handled it |
 |---|---|---|---|---|
 | 1 | Some refunds are larger than the order total | `refunds`, `orders` | 26 refunds (not rejected), e.g. order 96817: total 45.57, refunded 53.46 | Listed in [refund_exceeds_order_report.md](refund_exceeds_order_report.md). |
+
+## 3PL stock file (`tabular/3pl_stock_on_hand.xlsx`)
+
+Snapshot generated 30/06/2026, not live stock. 62 products: 54 `SM-`, 5 `SMX-`, 3 `BND-`. No duplicate SKUs and no zero or negative stock.
+
+| # | Problem | Example | What it means for the app |
+|---|---|---|---|
+| 1 | Weight is in kg, the catalog is in grams | `SM-1025`: 0.4 kg here, 400 g in the catalog | Convert before comparing. For the 54 SKUs with both, kg x 1000 matches the catalog exactly. |
+| 2 | `SMX-` SKUs hold separate stock with different weights | `SMX-612`: 568 units at 0.21 kg. `SM-1025`: 52 units at 0.4 kg. | Stock for one product is split across two SKUs, and the twins may not be the same pack. |
+| 3 | Catalog weight is blank for 5 `SMX-` SKUs, but the 3PL file has one | `SMX-612` | The 3PL weight could fill the gap, but see problem 3. |
+| 4 | Bundles have no weight or expiry | `BND-CNY-01` (43 units): "BUNDLE - SEE PACKLIST" | Contents unknown. See bundle problem above. |
+| 5 | 11 catalog SKUs have no stock row | `SM-1012`, `1017`, `1018`, `1022`, `1033`, `1034`, `1042`, `1047`, `1063`, `1064`, `SMX-672` | The app cannot say whether these are in stock. |
+| 6 | Descriptions are cut at 30 characters, in capitals | "KAMPONG KITCHEN ASSAM LAKSA PA" | Use the catalog name. |
+| 7 | Expiry is text in DD/MM/YYYY and only the nearest batch | `08/10/2026`. 24 of 59 dates are before 4 Nov 2026. | Needs the same date conversion as the labels. |
+| 8 | Free-text remarks | "QC hold 12 units" (11 rows), "short-dated - promo?" (7), "damaged ctn x1" (4) | Unclear whether stock includes held or damaged units, so "available stock" cannot be stated safely. |
