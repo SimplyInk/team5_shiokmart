@@ -47,7 +47,17 @@ These are not specified in the available requirements and require design decisio
 
 ### Suggested request path
 
-`Customer → Streamlit chat → LangGraph state graph → enquiry tool function → data access layer → approved source(s) → structured tool result → LangGraph response node → Streamlit chat`
+```mermaid
+flowchart LR
+    A["Customer"] --> B["Streamlit chat"]
+    B --> C["LangGraph state graph"]
+    C --> D["Enquiry tool function"]
+    D --> E["Data access layer"]
+    E --> F["Approved sources"]
+    F --> G["Structured tool result"]
+    G --> H["LangGraph response node"]
+    H --> I["Streamlit chat"]
+```
 
 When a handoff rule applies, the orchestrator sends the conversation to the human handoff service instead of presenting a substantive automated answer for that issue.
 
@@ -297,3 +307,79 @@ These are working assumptions for design discussion, not confirmed requirements:
 ## 14. Review readiness
 
 This draft is suitable for a design review of the visible requirements and architecture direction. Refund behavior is not complete because the source conversation truncates during requirement 3.6. Human-routing policy, review usage, label-image behavior, and the exact name mask also remain unapproved. Resolve these items before treating this document as a finalized specification.
+
+## 15. Customer Assistant Solution
+
+```mermaid
+flowchart TD
+    C[Customer] --> UI[Streamlit Chatbot UI]
+    UI --> G[LangGraph Backend<br/>Conversation state and workflow routing]
+
+    G --> I{Identify enquiry<br/>and validate input}
+    I -->|Product| PT[Product Enquiry Tool]
+    I -->|Order| OT[Order Enquiry Tool]
+    I -->|Refund| RT[Refund Enquiry Tool]
+    I -->|Unclear / missing input| CL[Ask clarification]
+    CL --> UI
+
+    PT --> CAT[(Catalog Table)]
+    PT -. TBC .-> IMG[(Product Label Images)]
+    PT -. TBC .-> REV[(Review Data)]
+    CAT --> PC{Product matched?}
+    PC -->|No or ambiguous| CL
+    PC -->|Candidate found| CONF[Ask customer to confirm product]
+    CONF --> UI
+    UI -->|Confirmation| PT
+    PT --> PR{Human route applies?}
+    PR -->|Halal / allergy / bundle<br/>TBC| H[Human Handoff]
+    PR -->|No| RESP[Grounded Response Node]
+
+    OT --> ORD[(Orders Table)]
+    OT --> ITEMS[(Order Items Table)]
+    OT --> COURIER[(June Courier CSV)]
+    COURIER --> OSTAT{Courier row found?}
+    OSTAT -->|Yes: courier status is source of truth| OD[Order Result]
+    OSTAT -->|No: use orders table status| OD
+    ORD --> OSTAT
+    ORD -->|status REFUND or PARTIAL_REFUND| RF[(Refunds Table)]
+    RF --> OD
+    ITEMS --> OD
+    OD --> RESP
+
+    RT --> RF
+    RT --> ORD
+    RT --> COURIER
+    RT --> POLICY[(Refund Policy)]
+    RF --> RSTAT[Refund status comes from refunds table]
+    ORD --> ELIG{Eligibility check<br/>using order + courier status<br/>and refund policy}
+    COURIER --> ELIG
+    POLICY --> ELIG
+    RSTAT --> RDEC{Status / evidence determined?}
+    ELIG --> RDEC
+    RDEC -->|Yes| RESP
+    RDEC -->|Missing or conflicting evidence| UNDET[Undetermined outcome<br/>Clarification / approved human review]
+    UNDET --> H
+
+    RESP --> MASK[Apply approved PII masking<br/>Name format TBC; phone last 4 digits]
+    MASK --> UI
+    H --> UI
+
+    subgraph Security_and_controls[Security and operational controls]
+        SEC[Least-privilege read-only data access]
+        PARAM[Validated identifiers<br/>Parameterized queries and scoped results]
+        PRIV[Minimize PII in prompts, state,<br/>logs, and handoff payloads]
+        TLS[TLS, protected secrets,<br/>encryption and access controls]
+        AUD[Redacted audit and monitoring<br/>Retention rules TBD]
+    end
+
+    G -. enforced by .-> PRIV
+    PT -. enforced by .-> SEC
+    OT -. enforced by .-> SEC
+    RT -. enforced by .-> SEC
+    PT -. enforced by .-> PARAM
+    OT -. enforced by .-> PARAM
+    RT -. enforced by .-> PARAM
+    UI -. secured by .-> TLS
+    G -. observed by .-> AUD
+    MASK -. protects .-> PRIV
+```
