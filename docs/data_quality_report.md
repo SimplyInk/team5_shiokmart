@@ -41,3 +41,14 @@ Snapshot generated 30/06/2026, not live stock. 62 products: 54 `SM-`, 5 `SMX-`, 
 | 6 | Descriptions are cut at 30 characters, in capitals | "KAMPONG KITCHEN ASSAM LAKSA PA" | Use the catalog name. |
 | 7 | Expiry is text in DD/MM/YYYY and only the nearest batch | `08/10/2026`. 24 of 59 dates are before 4 Nov 2026. | Needs the same date conversion as the labels. |
 | 8 | Free-text remarks | "QC hold 12 units" (11 rows), "short-dated - promo?" (7), "damaged ctn x1" (4) | Unclear whether stock includes held or damaged units, so "available stock" cannot be stated safely. |
+
+## Customer reviews (`docs/reviews/product_reviews.jsonl`)
+
+2,200 reviews, valid JSON, all 70 SKUs match the catalog. Full checks are in [review_data_audit.md](review_data_audit.md).
+
+| # | Problem | Example | How we handle it |
+|---|---|---|---|
+| 1 | Reviews quote weights in grams, which can disagree with the catalog | 191 reviews, 382 mentions. Review 60006 (SM-1034): "packaging says 320g ... weighed it only 233g" | Report as the customer's claim, not a fact. Compare with the catalog weight in grams. |
+| 2 | A review contradicts the label | Review 60018 (SM-1046) says there was prawn in the packet. Our label data lists only gluten and milk. | Flagged for a human photo check. Never answer an allergy question from a review. |
+| 3 | Repeated and duplicate text | 226 distinct texts across 2,200 reviews. Reviews 60589 and 62060 (SM-1064, LAZADA, 27 Jan 2026) are identical. | Dedupe on text, channel, date and SKU. Treat generic repeats as low-information. |
+| 4 | Halal and allergy mentions are opinions, not certification | 186 reviews mention halal. 213 mention prawn or shellfish. | Cite the `review_id` and say it is a customer review. Halal and allergen answers come from the label only. |
