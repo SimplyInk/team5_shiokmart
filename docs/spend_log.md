@@ -6,7 +6,7 @@ Record every call that uses the team key. Local tools (Tesseract, the verificati
 
 | Date | Script or purpose | Labels | Input tokens | Output tokens | Est. cost (US$) | Running total (US$) | Run by |
 |---|---|---|---|---|---|---|---|
-| dd MMM yyyy | `scripts/extract_labels.py --limit 3` (test) | 3 | _fill from terminal_ | _fill_ | _fill_ | _fill_ | |
+| 1 Nov 2026 | `scripts/extract_labels.py`, full run of all labels plus a few test runs (estimate) | 64+ | not saved | not saved | ~0.30 (est.) | ~0.30 | Wee Kar |
 
 ## How to add a row
 
@@ -17,5 +17,6 @@ Record every call that uses the team key. Local tools (Tesseract, the verificati
 
 ## Estimates
 
-- A label costs about US$0.001 per run at list price (about 1,000–2,000 input tokens and about 400 output tokens).
-- A full run of 64 labels (`--limit 0`) should cost about US$0.05. If the real cost is far higher, stop and check the script.
+- Costs in this table come from the script's list-price formula, not from the provider's bill. Rows marked "est." were not saved from the terminal.
+- A label costs about US$0.004 per run. Images count as many input tokens: a 5-label run used 127,815 input and 670 output tokens (about US$0.0196), so about 25,000 input and about 130 output tokens per label.
+- A full run of 64 labels (`--limit 0`) should cost about US$0.25. If the real cost is far higher, stop and check the script.
