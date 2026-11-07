@@ -1,0 +1,199 @@
+"""Bounded, parameterized retrieval from approved local sources."""
+
+import csv
+import hashlib
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+import pymysql
+from pymysql.cursors import DictCursor
+
+from shiokmart_config import ROOT, Settings, settings
+
+
+class SourceError(RuntimeError):
+    """Safe source failure message, without credentials or raw records."""
+
+
+class CommerceRepository:
+    def __init__(self, config: Settings = settings):
+        self.config = config
+
+    def _query(self, sql: str, parameters: tuple[object, ...]) -> list[dict[str, Any]]:
+        cfg = self.config
+        if not cfg.mysql_password:
+            raise SourceError("MySQL is not configured: enter MYSQL_PASSWORD in the local .env.")
+        if cfg.mysql_database != "shiokmart":
+            raise SourceError("Only the shiokmart schema is approved.")
+        if cfg.mysql_host not in {"127.0.0.1", "localhost", "::1"} and not cfg.mysql_ssl_ca:
+            raise SourceError("Remote MySQL requires MYSQL_SSL_CA for verified TLS.")
+        for attempt in range(2):
+            try:
+                with pymysql.connect(
+                    host=cfg.mysql_host, port=cfg.mysql_port,
+                    user=cfg.mysql_user, password=cfg.mysql_password,
+                    database=cfg.mysql_database, cursorclass=DictCursor,
+                    connect_timeout=cfg.mysql_timeout, read_timeout=cfg.mysql_timeout,
+                    write_timeout=cfg.mysql_timeout,
+                    ssl_ca=cfg.mysql_ssl_ca or None,
+                    ssl_verify_cert=bool(cfg.mysql_ssl_ca),
+                    ssl_verify_identity=bool(cfg.mysql_ssl_ca),
+                ) as connection:
+                    with connection.cursor() as cursor:
+                        cursor.execute("START TRANSACTION READ ONLY")
+                        cursor.execute(sql, parameters)
+                        rows = cursor.fetchmany(101)
+                        if len(rows) > 100:
+                            raise SourceError("Too many matching records; manual review is required.")
+                        return list(rows)
+            except pymysql.err.OperationalError as exc:
+                if attempt == 0 and exc.args[0] in {2003, 2006, 2013}:
+                    time.sleep(0.2)
+                    continue
+                raise SourceError("I couldn't check MySQL; verify connectivity and read-only access.") from exc
+            except pymysql.MySQLError as exc:
+                raise SourceError("I couldn't read the expected shiokmart tables; check the schema and grants.") from exc
+        raise SourceError("MySQL retries exhausted.")
+
+    def products(self, query: str) -> list[dict[str, Any]]:
+        columns = "sku, product_name, brand, unit_price, net_weight_g, storage_type, status"
+        if re.fullmatch(r"SMX?-\d{3,6}", query, re.I):
+            rows = self._query(f"SELECT {columns} FROM catalog WHERE sku = %s", (query.upper(),))
+            if rows and query.upper().startswith("SMX-"):
+                rows += self._query(
+                    f"SELECT {columns} FROM catalog WHERE product_name = %s", (rows[0]["product_name"],)
+                )
+        else:
+            terms = re.findall(r"[\w'-]+", query)
+            if not terms:
+                return []
+            conditions = " AND ".join("product_name LIKE %s" for _ in terms[:12])
+            rows = self._query(
+                f"SELECT {columns} FROM catalog WHERE {conditions} ORDER BY sku",
+                tuple("%" + term.replace("\\", "\\\\").replace("_", "\\_") + "%" for term in terms[:12]),
+            )
+        current_names = {row["product_name"] for row in rows if row["sku"].startswith("SM-")}
+        unique = {row["sku"]: row for row in rows
+                  if not (row["sku"].startswith("SMX-") and row["product_name"] in current_names)}
+        return list(unique.values())
+
+    def order(self, order_id: int) -> dict[str, Any] | None:
+        # Customer name/phone are deliberately not selected or persisted.
+        rows = self._query(
+            "SELECT order_id, order_date, order_total, shipping_fee, channel, status "
+            "FROM orders WHERE order_id = %s", (order_id,),
+        )
+        return rows[0] if rows else None
+
+    def items(self, order_id: int) -> list[dict[str, Any]]:
+        return self._query(
+            "SELECT line_id, sku, qty, unit_price FROM order_items "
+            "WHERE order_id = %s ORDER BY line_id", (order_id,),
+        )
+
+    def refunds(self, order_id: int) -> list[dict[str, Any]]:
+        return self._query(
+            "SELECT refund_id, refund_date, refund_amount, status FROM refunds "
+            "WHERE order_id = %s ORDER BY refund_date, refund_id", (order_id,),
+        )
+
+
+class LocalSources:
+    COURIER_STATUSES = {"DELIVERED", "LOST_CLAIM", "RTS", "IN_TRANSIT", "EXCEPTION",
+                        "OUT_FOR_DELIVERY", "PENDING", "FAILED", "LOST"}
+
+    def __init__(self, config: Settings = settings):
+        self.config = config
+
+    def courier_path(self) -> Path:
+        path = self.config.courier_file
+        default = ROOT / "data/docs/tabular/courier_manifest_jun2026.csv"
+        legacy = ROOT / "data/tabular/courier_manifest_jun2026.csv"
+        return legacy if path == default and not path.exists() else path
+
+    def image_path(self, sku: str) -> Path | None:
+        if not re.fullmatch(r"SMX?-\d{3,6}", sku):
+            raise SourceError("Invalid product label identifier.")
+        folder = self.config.image_dir
+        if folder == ROOT / "data/docs/images" and not folder.exists():
+            folder = ROOT / "data/images/product_labels"
+        for extension in (".jpg", ".jpeg", ".png"):
+            path = folder / f"label_{sku}{extension}"
+            if path.is_file():
+                return path
+        return None
+
+    def courier(self, order_id: int | None = None,
+                consignment: str | None = None) -> tuple[list[dict[str, str]], str]:
+        path = self.courier_path()
+        required = {"consignment_no", "order_ref", "handover_date", "courier", "delivery_status"}
+        try:
+            with path.open(encoding="utf-8-sig", newline="") as file:
+                reader = csv.DictReader(file)
+                if not required.issubset(reader.fieldnames or []):
+                    raise SourceError("Courier CSV has missing columns.")
+                matches = []
+                seen = set()
+                for row in reader:
+                    if any(row.get(key) is None for key in required):
+                        raise SourceError("Courier CSV has a malformed row.")
+                    record = {key: row[key].strip() for key in required}
+                    if record["consignment_no"] in seen:
+                        raise SourceError("Courier CSV has duplicate consignment numbers.")
+                    seen.add(record["consignment_no"])
+                    if not re.fullmatch(r"SM-\d+", record["order_ref"]):
+                        raise SourceError("Courier CSV has an invalid order reference.")
+                    if record["delivery_status"] not in self.COURIER_STATUSES:
+                        raise SourceError("Courier CSV has an unknown or empty delivery status.")
+                    if (consignment and record["consignment_no"] == consignment) or (
+                        order_id is not None and record["order_ref"] == f"SM-{order_id}"
+                    ):
+                        matches.append(record)
+                return matches, str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else path.name
+        except (OSError, UnicodeError, csv.Error) as exc:
+            raise SourceError("I couldn't check the courier CSV; the source is unavailable or unreadable.") from exc
+
+    def policy(self) -> dict[str, str]:
+        path = self.config.policy_file
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            raise SourceError("I couldn't check the refund policy document.") from exc
+        if not text.strip():
+            raise SourceError("The refund policy is empty.")
+        return {"text": text, "version": hashlib.sha256(text.encode()).hexdigest()[:12],
+                "source": str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else path.name}
+
+    def label(self, sku: str) -> dict[str, object]:
+        from PIL import Image, UnidentifiedImageError
+        import pytesseract
+
+        if self.config.tesseract_cmd:
+            from shiokmart_config import local_path
+            pytesseract.pytesseract.tesseract_cmd = str(local_path(self.config.tesseract_cmd))
+        path = self.image_path(sku)
+        if path is None:
+            raise SourceError("No product label image is available for this SKU.")
+        try:
+            with Image.open(path) as image:
+                data = pytesseract.image_to_data(
+                    image.convert("L"), lang="eng", config="--psm 6",
+                    output_type=pytesseract.Output.DICT, timeout=10,
+                )
+                words = [(word, float(conf)) for word, conf in zip(data["text"], data["conf"])
+                         if word.strip() and float(conf) >= 0]
+                if not words or any(conf < 60 for _, conf in words):
+                    raise SourceError("Label OCR is uncertain; inspect the photo with customer support.")
+                text = " ".join(word for word, _ in words)
+                if sku not in text:
+                    raise SourceError("OCR could not verify the label SKU; manual review is needed.")
+                return {"text": text, "source": str(path.relative_to(ROOT))
+                        if path.is_relative_to(ROOT) else path.name,
+                        "warning": "OCR is a transcription, not safety or batch-expiry certification."}
+        except SourceError:
+            raise
+        except (OSError, UnidentifiedImageError, RuntimeError,
+                pytesseract.TesseractError, pytesseract.TesseractNotFoundError) as exc:
+            raise SourceError("I couldn't read the product label image; check the image and local Tesseract.") from exc

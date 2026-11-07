@@ -1,0 +1,100 @@
+import sqlite3
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+from unittest.mock import patch
+
+from langgraph.checkpoint.sqlite import SqliteSaver
+
+from langraph_rag_backend import build_chatbot, safe_message
+from shiokmart_data import SourceError
+from shiokmart_tools import EnquiryTools
+from tests.support import FakeRepository, sources_in
+
+
+class ConversationEvals(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name)
+        self.repo = FakeRepository()
+        self.tools = EnquiryTools(self.repo, sources_in(self.path))
+        self.conn = sqlite3.connect(self.path / "state.sqlite", check_same_thread=False)
+        self.addCleanup(self.conn.close)
+        self.graph = build_chatbot(SqliteSaver(self.conn), self.tools)
+        self.config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+        self.trace = patch("langraph_rag_backend.record_trace")
+        self.trace_mock = self.trace.start()
+        self.addCleanup(self.trace.stop)
+
+    def turn(self, text):
+        return self.graph.invoke({"messages": [safe_message(text)]}, self.config)
+
+    def test_confirmation_and_followup_fresh_lookup(self):
+        self.assertEqual(self.turn("Demo Snack")["outcome"], "confirmation")
+        self.assertEqual(self.turn("yes")["outcome"], "found")
+        self.repo.product_rows[0]["unit_price"] = "4.25"
+        result = self.turn("what is the price?")
+        self.assertIn("SGD 4.25", result["answer"])
+        self.assertEqual(self.repo.calls[-1], ("products", "SM-1001"))
+
+    def test_restart_restores_context(self):
+        self.turn("Demo Snack")
+        self.conn.close()
+        restored = sqlite3.connect(self.path / "state.sqlite", check_same_thread=False)
+        self.addCleanup(restored.close)
+        graph = build_chatbot(SqliteSaver(restored), self.tools)
+        result = graph.invoke({"messages": [safe_message("yes")]}, self.config)
+        self.assertEqual(result["outcome"], "found")
+        self.assertEqual(result["confirmed_sku"], "SM-1001")
+
+    def test_order_refund_followup(self):
+        self.turn("Order 100208")
+        result = self.turn("and my refund?")
+        self.assertEqual(result["intent"], "refund")
+        self.assertIn(("refunds", 100208), self.repo.calls)
+
+    def test_refusal_never_calls_tool(self):
+        result = self.turn("Submit a refund for order 100208")
+        self.assertEqual(result["outcome"], "refused")
+        self.assertFalse(self.repo.calls)
+
+    def test_safety_never_calls_tool(self):
+        self.assertEqual(self.turn("Is this halal?")["outcome"], "handoff")
+        self.assertFalse(self.repo.calls)
+
+    def test_dependency_failure_survives_next_turn(self):
+        with patch.object(self.repo, "order", side_effect=SourceError("MySQL unavailable")):
+            result = self.turn("order 100208")
+        self.assertEqual(result["outcome"], "unavailable")
+        self.assertEqual(self.turn("order 100208")["outcome"], "found")
+
+    def test_ambiguous_order_ids(self):
+        self.assertEqual(self.turn("order 100208 or 100209")["outcome"], "clarification")
+        self.assertFalse(self.repo.calls)
+
+    def test_persisted_phone_redacted(self):
+        result = self.turn("My phone is 81234567")
+        self.assertNotIn("81234567", str(result["messages"]))
+
+    def test_trace_written_for_refusal(self):
+        self.turn("Cancel order 100208")
+        self.trace_mock.assert_called_once()
+
+    def test_separate_threads(self):
+        self.turn("Demo Snack")
+        config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+        result = self.graph.invoke({"messages": [safe_message("yes")]}, config)
+        self.assertEqual(result["outcome"], "clarification")
+
+    def test_missing_identifier_preserves_enquiry_intent(self):
+        self.assertEqual(self.turn("refund status")["outcome"], "clarification")
+        result = self.turn("100208")
+        self.assertEqual(result["intent"], "refund")
+
+    def test_consignment_then_refund_keeps_resolved_order(self):
+        self.turn("Track SG1234567890")
+        result = self.turn("and the refund?")
+        self.assertEqual(result["intent"], "refund")
+        self.assertNotEqual(result["outcome"], "clarification")
