@@ -1,0 +1,9 @@
+flowchart LR
+    A["Customer"] --> B["Streamlit chat"]
+    B --> C["LangGraph state graph"]
+    C --> D["Enquiry tool function"]
+    D --> E["Data access layer"]
+    E --> F["Approved sources"]
+    F --> G["Structured tool result"]
+    G --> H["LangGraph response node"]
+    H --> I["Streamlit chat"]
