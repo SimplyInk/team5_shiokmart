@@ -33,7 +33,8 @@ from pathlib import Path
 import pytesseract
 from PIL import Image
 
-REPO = Path(__file__).resolve().parent.parent
+# REPO = Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parent.parent.parent
 SRC = REPO / "data" / "images" / "product_labels"
 OUT = SRC / ".ocr-tesseract"
 PSM = 6  # assume a single uniform block of text, which suits a product label
