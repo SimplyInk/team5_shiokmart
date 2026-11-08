@@ -21,10 +21,10 @@ class SourceAndToolEvals(unittest.TestCase):
         self.sources = sources_in(self.folder)
         self.tools = EnquiryTools(self.repo, self.sources)
 
-    def test_product_confirmation_before_details(self):
+    def test_single_match_answers_without_confirmation(self):
         result = self.tools.product_enquiry_tool("Demo Snack")
-        self.assertEqual(result.outcome, "confirmation")
-        self.assertNotIn("3.50", result.render())
+        self.assertEqual(result.outcome, "found")
+        self.assertIn("SGD 3.50", result.render())
 
     def test_confirmed_product_price_and_citation(self):
         result = self.tools.product_enquiry_tool("SM-1001", confirmed=True)
@@ -176,6 +176,19 @@ class SourceAndToolEvals(unittest.TestCase):
         self.assertEqual(result.outcome, "undetermined")
         self.assertIn("Verified label data is not available", result.render())
         self.assertIn("SGD 3.50", result.render())
+
+    def test_halal_question_gets_only_the_halal_answer(self):
+        self.write_labels([{**self.VERIFIED, "sku": "SM-1001"}])
+        text = self.tools.product_enquiry_tool("SM-1001", False, "halal").render()
+        self.assertIn("Halal: NON HALAL", text)
+        self.assertIn("label_SM-1010.jpg", text)
+        for extra in ("SGD 3.50", "Ingredients", "Batch"):
+            self.assertNotIn(extra, text)
+
+    def test_topic_missing_from_label_is_said_plainly(self):
+        self.write_labels([{"sku": "SM-1001", "verified": True, "halal_status": "NON HALAL"}])
+        text = self.tools.product_enquiry_tool("SM-1001", False, "expiry").render()
+        self.assertIn("Best before is not on the label record", text)
 
     def test_missing_mysql_password_explicit(self):
         repo = CommerceRepository(replace(settings, mysql_password=""))

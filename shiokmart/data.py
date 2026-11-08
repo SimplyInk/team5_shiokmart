@@ -193,7 +193,7 @@ class LocalSources:
             ("Storage", "storage"), ("Net weight", "net_weight"),
         ]
         text = "; ".join(f"{name}: {row[key]}" for name, key in fields if row.get(key))
-        return {"text": text,
+        return {"text": text, "facts": row,
                 "source": row.get("source_file") or f"label_{sku}.jpg",
                 "warning": "Read from the team-verified label record, not a safety or "
                            "batch-expiry guarantee."}

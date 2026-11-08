@@ -62,6 +62,10 @@ def refund_lines(rows: list[dict[str, Any]], total: object) -> tuple[str, bool]:
     return "\n".join(lines), exceeds
 
 
+LABEL_FACTS = {"halal": ("halal_status", "Halal"), "expiry": ("best_before", "Best before"),
+               "ingredients": ("ingredients", "Ingredients")}
+
+
 class EnquiryTools:
     def __init__(self, repository: CommerceRepository | None = None,
                  sources: LocalSources | None = None):
@@ -69,19 +73,22 @@ class EnquiryTools:
         self.sources = sources or LocalSources()
 
     def product_enquiry_tool(self, query: str, confirmed: bool = False,
-                             read_label: bool = False) -> ToolResult:
+                             read_label: str | bool = "") -> ToolResult:
         products = self.repository.products(query)
         if not products:
             return ToolResult("not_found", "No catalog match. Please check the product name or SKU.",
                               ["shiokmart.catalog"])
         candidates = [{"sku": row["sku"], "name": output_guard(row["product_name"])}
                       for row in products]
-        if not confirmed or len(products) != 1:
+        if len(products) > 1:
             names = "\n".join(f"- {row['name']} ({row['sku']})" for row in candidates)
-            return ToolResult("ambiguous" if len(products) > 1 else "confirmation",
-                              "Please confirm the intended product before I give details:\n" + names,
+            return ToolResult("ambiguous",
+                              "Several products match. Please pick one by SKU:\n" + names,
                               ["shiokmart.catalog"], candidates=candidates)
         row = products[0]
+        topic = "label" if read_label is True else read_label
+        if topic in LABEL_FACTS:
+            return self.label_fact(row, topic)
         answer = (
             f"{row['product_name']} ({row['sku']})\n"
             f"Brand: {row['brand']}\nPrice: SGD {money(row['unit_price']):.2f}\n"
@@ -105,11 +112,29 @@ class EnquiryTools:
             except SourceError as exc:
                 answer += f"\n{exc}"
                 outcome = "undetermined"
-        image = self.sources.image_path(row["sku"])
+        return self.with_image(ToolResult(outcome, answer, sources), row["sku"])
+
+    def with_image(self, result: ToolResult, sku: str) -> ToolResult:
+        image = self.sources.image_path(sku)
         if image:
-            sources.append(str(image.relative_to(self.sources.config.image_dir))
-                           if image.is_relative_to(self.sources.config.image_dir) else image.name)
-        return ToolResult(outcome, answer, sources, image_sku=row["sku"] if image else "")
+            name = (str(image.relative_to(self.sources.config.image_dir))
+                    if image.is_relative_to(self.sources.config.image_dir) else image.name)
+            if name not in result.sources:
+                result.sources.append(name)
+            result.image_sku = sku
+        return result
+
+    def label_fact(self, row: dict[str, Any], topic: str) -> ToolResult:
+        """Answer only the label fact that was asked, from the verified record."""
+        key, name = LABEL_FACTS[topic]
+        title = f"{row['product_name']} ({row['sku']})"
+        try:
+            label = self.sources.label(row["sku"])
+        except SourceError as exc:
+            return ToolResult("undetermined", f"{title}\n{exc}", ["shiokmart.catalog"])
+        value = label["facts"].get(key)
+        answer = f"{title}\n{name}: {value}" if value else f"{title}\n{name} is not on the label record."
+        return self.with_image(ToolResult("found", answer, [str(label["source"])]), row["sku"])
 
     def _order_context(self, order_id: int | None, consignment: str | None
                        ) -> tuple[dict[str, Any] | None, list[dict[str, str]], list[str]]:

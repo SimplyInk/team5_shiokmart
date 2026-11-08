@@ -36,7 +36,7 @@ class ChatState(TypedDict, total=False):
     confirmed_sku: str
     candidates: list[dict[str, str]]
     customer_confirmation: bool
-    read_label: bool
+    read_label: str  # "" or the label topic asked: halal, expiry, ingredients, label
     tool_result: dict[str, Any]
     answer: str
     outcome: str
@@ -48,7 +48,12 @@ class ChatState(TypedDict, total=False):
     request_id: str
 
 
-LABEL_TOPIC = re.compile(r"label|ingredient|expiry|expire|halal|muis|certified", re.I)
+LABEL_TOPICS = (("halal", r"halal|muis|certified"), ("expiry", r"expiry|expire"),
+                ("ingredients", r"ingredient"), ("label", r"label"))
+
+
+def label_topic(text: str) -> str:
+    return next((name for name, pattern in LABEL_TOPICS if re.search(pattern, text, re.I)), "")
 
 
 def product_query(text: str) -> str:
@@ -69,7 +74,7 @@ def route(state: ChatState) -> dict[str, Any]:
     common: dict[str, Any] = {
         "started_at": time.time(), "tool_name": "", "tool_latency_ms": 0,
         "tool_result": {}, "answer": "", "outcome": "",
-        "handoff_reason": "", "read_label": False, "customer_confirmation": False,
+        "handoff_reason": "", "read_label": "", "customer_confirmation": False,
         "routing_warning": "",
         "request_id": secrets.token_hex(16),
     }
@@ -115,7 +120,7 @@ def route(state: ChatState) -> dict[str, Any]:
                     "confirmed_sku": sku, "customer_confirmation": True,
                     "candidates": [],
                     # Keep the topic asked before the confirmation ("is it halal?" -> "yes").
-                    "read_label": bool(LABEL_TOPIC.search(text)) or state.get("read_label", False)}
+                    "read_label": label_topic(text) or state.get("read_label", "")}
         return {**common, "outcome": "clarification",
                 "answer": "Please select one of the catalog candidates by SKU."}
     if re.fullmatch(r"(?:no|n|nope)[.! ]*", text, re.I):
@@ -127,10 +132,10 @@ def route(state: ChatState) -> dict[str, Any]:
     if sku and followup and not query:
         return {**common, "intent": "product", "product_query": sku,
                 "customer_confirmation": True,
-                "read_label": bool(LABEL_TOPIC.search(text))}
+                "read_label": label_topic(text)}
     if query and text.lower() not in {"hi", "hello", "thanks", "thank you", "yes"}:
         return {**common, "intent": "product", "product_query": query,
-                "confirmed_sku": "", "candidates": [], "read_label": bool(LABEL_TOPIC.search(text))}
+                "confirmed_sku": "", "candidates": [], "read_label": label_topic(text)}
     return {**common, "outcome": "clarification",
             "answer": "I can help with product information, an order ID, or refund status. What would you like to check?"}
 
@@ -228,7 +233,7 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
             if intent == "product":
                 result = services.product_enquiry_tool(
                     state["product_query"], state.get("customer_confirmation", False),
-                    state.get("read_label", False),
+                    state.get("read_label", ""),
                 )
             elif intent == "order":
                 result = services.order_enquiry_tool(state.get("order_id"), state.get("consignment"))
