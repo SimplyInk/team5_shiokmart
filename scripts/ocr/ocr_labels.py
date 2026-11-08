@@ -26,6 +26,7 @@ Do not print OCR text to shared logs or commit it.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -33,10 +34,14 @@ from pathlib import Path
 import pytesseract
 from PIL import Image
 
-# REPO = Path(__file__).resolve().parent.parent
-REPO = Path(__file__).resolve().parent.parent.parent
+REPO = Path(__file__).resolve().parent.parent.parent  # scripts/ocr/ -> repo root
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # label_store.py and spend_log.py live in scripts/
+import label_store  # noqa: E402
+
 SRC = REPO / "data" / "images" / "product_labels"
 OUT = SRC / ".ocr-tesseract"
+DB_PATH = label_store.default_db_path()  # global store, also written by extract_labels.py
 PSM = 6  # assume a single uniform block of text, which suits a product label
 LANG = "eng"
 
@@ -84,40 +89,75 @@ def group_lines(words: list[dict]) -> list[dict]:
     return out
 
 
+IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
+
+
+def list_images(folder: Path) -> list[Path]:
+    """Every image file directly in the folder, whatever its name. Sorted for a stable order."""
+    return sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_SUFFIXES)
+
+
 def main() -> int:
-    images = sorted(SRC.glob("label_*.jpg"))
+    images = list_images(SRC)
     if not images:
-        print(f"No label_*.jpg files found in {SRC}", file=sys.stderr)
+        print(f"No image files found in {SRC}", file=sys.stderr)
         return 1
 
     OUT.mkdir(exist_ok=True)
+    conn = label_store.connect(DB_PATH)
+    index_path = OUT / "index.json"
+    previous = json.loads(index_path.read_text(encoding="utf-8")) if index_path.exists() else {}
     index = {}
+    skipped = 0
     for path in images:
-        sku = path.stem.removeprefix("label_")
-        text, words = ocr_one(path)
+        key = path.stem  # the file name without extension; no prefix or SKU format is assumed
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if label_store.ocr_done(conn, path.name, digest):
+            skipped += 1
+            # keep the earlier summary for an unchanged image, so a rerun does not wipe index.json
+            if previous.get(key, {}).get("file_hash") == digest:
+                index[key] = previous[key]
+            print(f"{key}: already OCR'd, same content; skipped")
+            continue
+        try:
+            text, words = ocr_one(path)
+        except Exception as exc:  # graceful: record the failure, keep going
+            label_store.record_ocr(conn, path.name, digest, status="failed", psm=PSM, lang=LANG)
+            print(f"{key}: OCR failed ({type(exc).__name__})")
+            continue
         confs = [w["conf"] for w in words]
         mean_conf = sum(confs) / len(confs) if confs else 0.0
         min_conf = min(confs) if confs else 0.0
-        (OUT / f"label_{sku}.txt").write_text(text, encoding="utf-8")
+        (OUT / f"{key}.txt").write_text(text, encoding="utf-8")
         lines = group_lines(words)
         # One line per object (human-readable), with its words inside
         body = ",\n".join(json.dumps(l, ensure_ascii=False) for l in lines)
-        (OUT / f"label_{sku}.lines.json").write_text(
-            '{\n"sku": ' + json.dumps(sku) + ',\n"lines": [\n' + body + "\n]\n}\n", encoding="utf-8"
+        (OUT / f"{key}.lines.json").write_text(
+            '{\n"file": ' + json.dumps(path.name) + ',\n"lines": [\n' + body + "\n]\n}\n", encoding="utf-8"
         )
-        index[sku] = {
+        index[key] = {
             "source_image": path.name,
+            "file_hash": digest,
             "mean_confidence": round(mean_conf, 1),
             "min_word_confidence": round(min_conf, 1),
             "words_below_threshold": sum(c < LOW_CONF for c in confs),
             "words": len(words),
             "chars": len(text),
         }
-        print(f"{sku}: {len(words)} words, mean {mean_conf:.1f}, lowest word {min_conf:.1f}")
+        label_store.record_ocr(
+            conn, path.name, digest, status="ok", psm=PSM, lang=LANG,
+            summary={"mean_confidence": index[key]["mean_confidence"],
+                     "min_word_confidence": index[key]["min_word_confidence"],
+                     "words_below_threshold": index[key]["words_below_threshold"],
+                     "words": index[key]["words"]},
+            text=text,
+        )
+        print(f"{key}: {len(words)} words, mean {mean_conf:.1f}, lowest word {min_conf:.1f}")
 
-    (OUT / "index.json").write_text(json.dumps(index, indent=2), encoding="utf-8")
+    conn.close()
+    index_path.write_text(json.dumps(index, indent=2), encoding="utf-8")
     flagged = [k for k, v in index.items() if v["words_below_threshold"]]
-    print(f"Done: {len(index)} labels. Labels with words below {LOW_CONF}: {flagged or 'none'}")
+    print(f"Done: {len(index)} read, {skipped} skipped. Images with words below {LOW_CONF}: {flagged or 'none'}")
     return 0
 
 
