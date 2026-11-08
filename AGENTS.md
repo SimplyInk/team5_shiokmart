@@ -202,8 +202,8 @@ export_usage_report(format='csv'|'json', output_path='reports/usage.csv')
 
 Add to `.env`:
 ```bash
-# Budget limit (prevents overspend)
-API_BUDGET_USD=10.00
+# Your share of the team budget, set in your own .env (default US$4.00; team maximum US$8.00, agreed by the team)
+API_BUDGET_USD=4.00
 
 # Model pricing for budget reservation
 OPENAI_MODEL=gpt-4o-mini
@@ -796,28 +796,20 @@ Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 # API Spend Log
 
 ## Summary
-- Budget: $500 (team allocation)
-- Spent: $127.45 (as of 2026-11-08)
-- Remaining: $372.55
-- Days to demo: 13
-- Average/day: $9.80
+- Budget: US$50 per team for the whole project, hard cap (course brief; `budget.yaml`)
+- Spent: [amount] (as of [date], from the per-member files in `docs/spend/`)
+- Remaining: [amount]
+- Days to demo: [n]
+- Average/day: [amount]
 
 ## By Phase
-- Week 1 (Data Audit): $34.20
-- Week 2 (Development): $93.25
-  - Intent parsing: $28.50
-  - Refund policy: $45.60
-  - OCR label extraction: $19.15
+- [Phase]: [amount]
 
 ## Weekly Trend
-- Nov 4: $12.00
-- Nov 5: $18.50
-- Nov 6: $22.00
-- Nov 7: $25.00
-- Nov 8: $49.95 (high: intent tuning)
+- [Date]: [amount]
 
 ## Projection
-At current rate, $200–250 remaining for Week 3 hardening and demo. **On track.**
+[Projected spend to demo day, checked against the US$50 cap.]
 ```
 
 ---

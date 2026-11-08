@@ -278,11 +278,11 @@ Implement as read-only. Only explain policy, never approve refunds.
 ## 🔴 HIGH RISKS
 
 ### Risk: API Spend Overrun
-- **Impact:** Exceed $500 budget before demo
+- **Impact:** Exceed the US$50 team budget before demo
 - **Probability:** Medium (depends on intent tuning)
 - **Mitigation:** Weekly spend review, hard cap on experiments
 - **Owner:** [DevOps lead]
-- **Status:** Monitoring (spent $127 as of Nov 8)
+- **Status:** Monitoring (under US$1 logged as of 8 Nov 2026; see docs/monitoring/spend_log.md)
 
 ### Risk: OCR Brittleness
 - **Impact:** Can't read 10%+ of labels (poor image quality)

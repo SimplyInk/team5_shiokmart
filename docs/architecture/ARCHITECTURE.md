@@ -475,7 +475,7 @@ def input_guard(question: str) -> bool:
 
 | Component | Budget | Notes |
 |-----------|--------|-------|
-| **OpenAI API** | $500 total (team allocation) | Shared quota, tracked weekly |
+| **OpenAI API** | US$50 hard cap per team, whole project (course brief) | Tracked per member in `docs/spend/`; see `budget.yaml` |
 | **MySQL** | $0 (local Docker) | Docker: free |
 | **Tesseract OCR** | $0 (conda-installed) | Open-source, local |
 
