@@ -643,6 +643,19 @@ git mv <filename> docs/<category>/<filename>
 
 ---
 
+## Data & Derived Files (Source of Truth)
+
+**Rule:** the team zip is the single source of truth for all source data, and its folder layout is used exactly as delivered.
+
+- `data/` mirrors the zip: `data/sql/`, `data/tabular/`, `data/images/product_labels/`, `data/docs/` (`policies/`, `reviews/`, `emails/`).
+- Never copy, rename, reformat or edit these files. A corrected package replaces the whole folder after a checksum comparison, and the change is recorded.
+- Config reads only these paths. There is no fallback to other folders: a missing file is an error that names the file.
+- Derived output lives in `outputs/` (git-ignored): label extraction JSON, OCR text, the review queue, manual checks, and the SQLite stores.
+- Nothing under `data/` or `outputs/` is ever committed.
+- Agents must not write into `data/`.
+
+**Why:** the zip is what the client gave us, and what a judge will ask about. Copies drift apart, and fallbacks hide missing files.
+
 ## Import & Dependency Management
 
 ### 1. **No Relative Imports at Root**
