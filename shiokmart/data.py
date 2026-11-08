@@ -23,6 +23,7 @@ class CommerceRepository:
         self.config = config
 
     def _query(self, sql: str, parameters: tuple[object, ...]) -> list[dict[str, Any]]:
+        """Run one read-only, parameterised query. Every MySQL call goes through here."""
         cfg = self.config
         if not cfg.mysql_password:
             raise SourceError("MySQL is not configured: enter MYSQL_PASSWORD in the local .env.")
@@ -43,13 +44,14 @@ class CommerceRepository:
                     ssl_verify_identity=bool(cfg.mysql_ssl_ca),
                 ) as connection:
                     with connection.cursor() as cursor:
-                        cursor.execute("START TRANSACTION READ ONLY")
+                        cursor.execute("START TRANSACTION READ ONLY")  # cannot change data
                         cursor.execute(sql, parameters)
-                        rows = cursor.fetchmany(101)
+                        rows = cursor.fetchmany(101)  # cap results at 100 rows
                         if len(rows) > 100:
                             raise SourceError("Too many matching records; manual review is required.")
                         return list(rows)
             except pymysql.err.OperationalError as exc:
+                # Retry once on a dropped connection, then give an honest "can't check".
                 if attempt == 0 and exc.args[0] in {2003, 2006, 2013}:
                     time.sleep(0.2)
                     continue
@@ -69,6 +71,7 @@ class CommerceRepository:
         )
 
     def products(self, query: str) -> list[dict[str, Any]]:
+        """Find products by SKU, or by name (every word must appear in the name)."""
         columns = "sku, product_name, brand, unit_price, net_weight_g, storage_type, status"
         if re.fullmatch(r"SMX?-\d{3,6}", query, re.I):
             rows = self._query(f"SELECT {columns} FROM catalog WHERE sku = %s", (query.upper(),))
@@ -86,8 +89,18 @@ class CommerceRepository:
                 tuple("%" + term.replace("\\", "\\\\").replace("_", "\\_") + "%" for term in terms[:12]),
             )
         current_names = {row["product_name"] for row in rows if row["sku"].startswith("SM-")}
-        unique = {row["sku"]: row for row in rows
-                  if not (row["sku"].startswith("SMX-") and row["product_name"] in current_names)}
+        # An SMX- entry with the same name as an SM- entry is treated as an old twin
+        # and hidden from the customer's list.
+        hidden = {row["sku"]: row for row in rows
+                  if row["sku"].startswith("SMX-") and row["product_name"] in current_names}
+        unique = {row["sku"]: row for row in rows if row["sku"] not in hidden}
+        # But remember its storage on the visible product, so a storage question can
+        # say "the sources disagree" if the twin and the label differ.
+        for twin in hidden.values():
+            for row in unique.values():
+                if row["product_name"] == twin["product_name"]:
+                    row.setdefault("twins", []).append(
+                        {"sku": twin["sku"], "storage_type": twin["storage_type"]})
         return list(unique.values())
 
     def order(self, order_id: int) -> dict[str, Any] | None:
@@ -138,6 +151,8 @@ class LocalSources:
 
     def courier(self, order_id: int | None = None,
                 consignment: str | None = None) -> tuple[list[dict[str, str]], str]:
+        # Courier CSV: reject missing columns, duplicates and unknown statuses
+        # rather than guess, so bad data becomes "I couldn't check" not a wrong answer.
         path = self.courier_path()
         required = {"consignment_no", "order_ref", "handover_date", "courier", "delivery_status"}
         try:
@@ -167,6 +182,7 @@ class LocalSources:
             raise SourceError("I couldn't check the courier CSV; the source is unavailable or unreadable.") from exc
 
     def policy(self) -> dict[str, str]:
+        """Read the refund policy text and a short hash so answers cite which version."""
         path = self.config.policy_file
         try:
             text = path.read_text(encoding="utf-8")

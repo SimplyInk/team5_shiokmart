@@ -1,6 +1,7 @@
 """Read-only enquiry tools and deterministic business rules."""
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 import re
 from typing import Any
@@ -15,6 +16,7 @@ REFUND_STATUSES = {"APPROVED", "REJECTED", "PENDING"}
 
 @dataclass
 class ToolResult:
+    """What a tool returns: the answer text plus where it came from (for citations)."""
     outcome: str
     answer: str
     sources: list[str] = field(default_factory=list)
@@ -27,11 +29,13 @@ class ToolResult:
     order_id: int | None = None
 
     def render(self) -> str:
+        # Append the sources, then run the output guardrail (PII/policy) before the user sees it.
         citation = "\n\nSources: " + "; ".join(self.sources) if self.sources else ""
         return output_guard(self.answer + citation)
 
 
 def money(value: object) -> Decimal:
+    """Parse an amount; refuse bad values instead of showing a wrong number."""
     try:
         amount = Decimal(str(value))
     except InvalidOperation as exc:
@@ -42,6 +46,7 @@ def money(value: object) -> Decimal:
 
 
 def refund_lines(rows: list[dict[str, Any]], total: object) -> tuple[str, bool]:
+    """List refund records; flag it when they add up to more than the order total."""
     if not rows:
         return "No refund record was found; a refund status cannot be inferred.", False
     lines = []
@@ -64,7 +69,33 @@ def refund_lines(rows: list[dict[str, Any]], total: object) -> tuple[str, bool]:
 
 
 LABEL_FACTS = {"halal": ("halal_status", "Halal"), "expiry": ("best_before", "Best before"),
-               "ingredients": ("ingredients", "Ingredients")}
+               "ingredients": ("ingredients", "Ingredients"), "storage": ("storage", "Storage")}
+
+
+def storage_kind(text: object) -> str:
+    """Boil storage wording down to frozen / chilled / ambient so different
+    phrases for the same thing ("refrigerated" vs "chilled") are not a conflict."""
+    low = str(text).lower()
+    if re.search(r"frozen|-18", low):
+        return "frozen"
+    if re.search(r"refrigerat|chilled|0-4", low):
+        return "chilled"
+    if re.search(r"ambient|cool|dry|room", low):
+        return "ambient"
+    return low
+
+
+def date_note(value: object) -> str:
+    """Flag a dd/mm/yy label date that could also be read as mm/dd/yy.
+    12/01/27 is 12 Jan or 1 Dec, so we show both rather than guess.
+    22/08/27 can only be one thing (no month 22), so it gets no note."""
+    m = re.fullmatch(r"(\d{2})/(\d{2})/(\d{2})", str(value).strip())
+    if not m or m[1] == m[2] or int(m[1]) > 12 or int(m[2]) > 12:
+        return ""
+    a, b, year = int(m[1]), int(m[2]), 2000 + int(m[3])
+    first, second = datetime(year, b, a), datetime(year, a, b)
+    return (f" (could be {first.day} {first:%b %Y} or {second.day} {second:%b %Y}; "
+            "the date format is unclear)")
 
 
 class EnquiryTools:
@@ -75,6 +106,8 @@ class EnquiryTools:
 
     def product_enquiry_tool(self, query: str, confirmed: bool = False,
                              read_label: str | bool = "") -> ToolResult:
+        """Catalog lookup. Several matches -> ask the customer to pick a SKU.
+        One match -> answer from catalog, or from the verified label if a label fact was asked."""
         products = self.repository.products(query)
         if not products:
             return ToolResult("not_found", "No catalog match. Please check the product name or SKU.",
@@ -137,7 +170,21 @@ class EnquiryTools:
                               sku=row["sku"])
         value = label["facts"].get(key)
         answer = f"{title}\n{name}: {value}" if value else f"{title}\n{name} is not on the label record."
-        return self.with_image(ToolResult("found", answer, [str(label["source"])]), row["sku"])
+        sources = [str(label["source"])]
+        if value and topic == "expiry":
+            answer += date_note(value)  # warn when the label date is ambiguous
+        if value and topic == "storage":
+            # Compare the label with the catalog and any hidden SMX- twin of this product.
+            catalog = [(row["sku"], row["storage_type"])] + [
+                (t["sku"], t["storage_type"]) for t in row.get("twins", [])]
+            # More than one kind (e.g. frozen and ambient) means the sources conflict:
+            # report all of them and cite both, instead of picking one.
+            if len({storage_kind(value)} | {storage_kind(c) for _, c in catalog}) > 1:
+                lines = "\n".join(f"- Catalog {sku}: {kind}" for sku, kind in catalog)
+                answer = (f"{title}\nSources disagree on storage:\n- Label: {value}\n{lines}\n"
+                          "We cannot confirm which is right. Please check the pack or contact customer support.")
+                sources.append("shiokmart.catalog")
+        return self.with_image(ToolResult("found", answer, sources), row["sku"])
 
     def _order_context(self, order_id: int | None, consignment: str | None
                        ) -> tuple[dict[str, Any] | None, list[dict[str, str]], list[str]]:
@@ -168,6 +215,8 @@ class EnquiryTools:
             f"Order total: SGD {money(order['order_total']):.2f}; "
             f"shipping fee: SGD {money(order['shipping_fee']):.2f}; channel: {order['channel']}."
         )
+        # Combine orders table and courier CSV. If they disagree, say so;
+        # the courier is trusted for delivery status only.
         statuses = {row["delivery_status"] for row in courier}
         if len(statuses) > 1:
             answer += "\nCourier shipments disagree; an overall delivery status is undetermined."
@@ -199,6 +248,8 @@ class EnquiryTools:
                           answer, sources, business_status=status, order_id=order["order_id"])
 
     def refund_enquiry_tool(self, order_id: int) -> ToolResult:
+        """Show refund records and why eligibility is or is not decided. It never
+        approves a refund: the policy is a draft, so the answer stays "undetermined"."""
         order, courier, sources = self._order_context(order_id, None)
         if order is None:
             return ToolResult("not_found", "No matching order was found. Please verify the order ID.", sources)
