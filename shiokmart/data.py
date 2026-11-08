@@ -52,10 +52,20 @@ class CommerceRepository:
                 if attempt == 0 and exc.args[0] in {2003, 2006, 2013}:
                     time.sleep(0.2)
                     continue
-                raise SourceError("I couldn't check MySQL; verify connectivity and read-only access.") from exc
+                raise SourceError(
+                    "I'm currently unable to access our customer database. "
+                    "Please connect with our support team for immediate assistance. "
+                    "They'll be happy to help with your enquiry."
+                ) from exc
             except pymysql.MySQLError as exc:
-                raise SourceError("I couldn't read the expected shiokmart tables; check the schema and grants.") from exc
-        raise SourceError("MySQL retries exhausted.")
+                raise SourceError(
+                    "I'm experiencing a technical issue retrieving your information. "
+                    "Our support team is available to assist you right away."
+                ) from exc
+        raise SourceError(
+            "I'm having trouble accessing our systems at the moment. "
+            "Please reach out to our support team—they're ready to help."
+        )
 
     def products(self, query: str) -> list[dict[str, Any]]:
         columns = "sku, product_name, brand, unit_price, net_weight_g, storage_type, status"
