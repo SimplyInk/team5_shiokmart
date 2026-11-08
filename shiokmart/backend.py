@@ -48,6 +48,9 @@ class ChatState(TypedDict, total=False):
     request_id: str
 
 
+LABEL_TOPIC = re.compile(r"label|ingredient|expiry|expire|halal|muis|certified", re.I)
+
+
 def product_query(text: str) -> str:
     sku = re.search(r"\bSMX?-\d{3,4}\b", text, re.I)
     if sku:
@@ -56,7 +59,7 @@ def product_query(text: str) -> str:
         r"\b(?:please|can|could|you|tell|me|about|show|find|product|products|"
         r"price|cost|how|much|does|what|is|are|the|of|a|an|label|"
         r"ingredients?|weight|storage|for|information|on|buy|its|it|this|that|"
-        r"when|expiry|expires?|expired)\b", " ", text, flags=re.I
+        r"when|expiry|expires?|expired|halal|muis|certified)\b", " ", text, flags=re.I
     )
     return " ".join(re.findall(r"[\w'-]+", cleaned))[:160]
 
@@ -110,22 +113,24 @@ def route(state: ChatState) -> dict[str, Any]:
         if sku in {row["sku"] for row in candidates}:
             return {**common, "intent": "product", "product_query": sku,
                     "confirmed_sku": sku, "customer_confirmation": True,
-                    "candidates": [], "read_label": bool(re.search(r"label|ingredient|expiry|expire", text, re.I))}
+                    "candidates": [],
+                    # Keep the topic asked before the confirmation ("is it halal?" -> "yes").
+                    "read_label": bool(LABEL_TOPIC.search(text)) or state.get("read_label", False)}
         return {**common, "outcome": "clarification",
                 "answer": "Please select one of the catalog candidates by SKU."}
     if re.fullmatch(r"(?:no|n|nope)[.! ]*", text, re.I):
         return {**common, "candidates": [], "confirmed_sku": "", "outcome": "clarification",
                 "answer": "Please provide the correct product name or SKU."}
-    followup = bool(re.search(r"\b(price|weight|storage|ingredients?|label|expiry|expire|cost)\b", text, re.I))
+    followup = bool(re.search(r"\b(price|weight|storage|ingredients?|label|expiry|expire|cost|halal|muis)\b", text, re.I))
     query = product_query(text)
     sku = state.get("confirmed_sku", "")
     if sku and followup and not query:
         return {**common, "intent": "product", "product_query": sku,
                 "customer_confirmation": True,
-                "read_label": bool(re.search(r"label|ingredient|expiry|expire", text, re.I))}
+                "read_label": bool(LABEL_TOPIC.search(text))}
     if query and text.lower() not in {"hi", "hello", "thanks", "thank you", "yes"}:
         return {**common, "intent": "product", "product_query": query,
-                "confirmed_sku": "", "candidates": []}
+                "confirmed_sku": "", "candidates": [], "read_label": bool(LABEL_TOPIC.search(text))}
     return {**common, "outcome": "clarification",
             "answer": "I can help with product information, an order ID, or refund status. What would you like to check?"}
 

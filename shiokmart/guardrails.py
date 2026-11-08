@@ -3,9 +3,13 @@
 import re
 
 SAFETY = re.compile(
-    r"\b(halal|muis|allerg\w*|anaphyla\w*|nut[- ]free|gluten[- ]free|"
+    r"\b(allerg\w*|anaphyla\w*|nut[- ]free|gluten[- ]free|"
     r"safe\s+(?:for|to\s+eat)|peanut|shellfish|sesame|celiac|coeliac|"
     r"intoleran\w*|bundle\w*|bnd-\w+)\b", re.I
+)
+NUTRITION = re.compile(
+    r"\b(calor\w*|kcal|nutrition\w*|protein|carbs?|carbohydrates?|sugar|sodium|"
+    r"cholesterol|fat)\b", re.I
 )
 PRIVATE = re.compile(
     r"\b(customer\s+(?:names?|phones?|details|data)|phone\s+numbers?|"
@@ -44,6 +48,11 @@ def input_guard(text: str) -> tuple[str, str] | None:
         )
     if WRITE.search(text):
         return "refused", refusal
+    if NUTRITION.search(text):
+        return "not_found", (
+            "Nutrition values such as calories are not in our product data. "
+            "Please check the pack or contact customer support."
+        )
     return None
 
 
