@@ -180,7 +180,7 @@ def main() -> int:
         "summary": {"labels": len(labels), "needs_review": len(flagged), "consistent": len(labels) - len(flagged)},
         "labels": labels,
     }
-    REVIEW_DIR.mkdir(exist_ok=True)
+    REVIEW_DIR.mkdir(parents=True, exist_ok=True)
     QUEUE_FILE.write_text(json.dumps(queue, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"{len(labels)} labels: {len(flagged)} need a photo check, {len(labels) - len(flagged)} consistent.")
     print(f"Queue written to {QUEUE_FILE}")
