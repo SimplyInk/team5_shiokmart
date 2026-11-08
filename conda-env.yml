@@ -77,6 +77,8 @@ dependencies:
       - openai==3.42.1
 
       # --- Configuration -------------------------------------------------
+      # Reads budget.yaml and the manual label-check file (team YAML). Pinned.
+      - PyYAML==6.0.3
       # Loads OPENAI_API_KEY etc. from the local .env file (never commit .env)
       - python-dotenv==1.2.4
       # Read-only MySQL access and durable LangGraph conversation state
