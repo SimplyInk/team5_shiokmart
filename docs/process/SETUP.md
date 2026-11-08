@@ -197,6 +197,16 @@ python -m streamlit run shiokmart/app.py
 
 Open http://localhost:8501. Use `python -m streamlit`, not plain `streamlit`, so the `shiokmart` package is found. To use another port, add `--server.port 8502`.
 
+**Smoke test (2 minutes).** Ask these three questions in the chat, in order. Each one exercises a different tool, so together they show the app is wired to the database and the label files:
+
+1. `Tell me about SM-1001` (product lookup: the catalogue row for the Laksa noodles, with its price and weight)
+2. `Where is order 90001?` (order lookup from the MySQL reader account)
+3. `Has order 90001 been refunded?` (refund lookup)
+
+Expected: each answer names its source (the table or file it came from). If an answer has no source, or says "not available", stop and check section 5b and the `.env` settings.
+
+> **Note:** order and refund lookups currently work from the order ID alone. That is a known gap: the ownership check (order ID, phone and name) is planned and not built yet, so do not show these answers to anyone outside the team.
+
 **Checklist**
 - [ ] `conda env list` shows `shiokmart` with a `*`
 - [ ] `.env` has `OPENAI_API_KEY`, `API_BUDGET_USD` and the right `MYSQL_PORT`
@@ -260,7 +270,12 @@ Check installed versions with `python -m pip show langgraph langchain openai str
 | `Access denied` for `shiokmart_reader` | Run step 5b again, after 5a. The account exists only once the grants script has run. |
 | `tesseract` not found | Check `tesseract --version` in the same terminal. If it is installed but not found, install it into the `shiokmart` env with conda, not by hand. |
 | `conda env list` shows no `*` next to `shiokmart` | The environment is not active. Run `conda activate shiokmart`. |
-| `Address already in use` on port 8501 | Start on another port (`--server.port 8502`), or stop the other Streamlit process. |
+| `Address already in use` on port 8501 | Another app is using the port. Either start on another port (`python -m streamlit run shiokmart/app.py --server.port 8502`), or stop the process holding 8501 (commands below). |
+
+**Finding and stopping the process on port 8501:**
+- Linux: `ss -ltnp | grep :8501` shows the process ID after `pid=`. Stop it with `kill <pid>`; use `kill -9 <pid>` only if it doesn't stop.
+- macOS: `lsof -i :8501` shows the process ID in the second column. Stop it with `kill <pid>`.
+- Windows: `netstat -ano | findstr :8501` shows the process ID in the last column. Stop it with `taskkill /PID <pid> /F`.
 | A command fails after pulling changes | Run section 11, then the section 7 checks. |
 
 ---
