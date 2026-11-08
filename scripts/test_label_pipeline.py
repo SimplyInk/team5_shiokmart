@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "ocr"))  # extract_labels moved to scripts/ocr/
 import extract_labels as ex  # noqa: E402
 import label_store as ls  # noqa: E402
 import spend_log  # noqa: E402
@@ -147,27 +148,34 @@ class SpendTests(unittest.TestCase):
         self.assertEqual(spend_log.total_usd(), Decimal("0.0200"))
 
     def test_member_cap_refuses(self):
-        cap = spend_log.load_budget()["per_member_usd"]  # US$4 in budget.yaml
-        with mock.patch.dict("os.environ", {"SPEND_MEMBER": "t"}):
-            spend_log.record("x.py", 1, None, None, cap - Decimal("0.01"), estimated=True)
-            spend_log.check_budget(Decimal("0.01"))  # exactly at the cap is allowed
+        with mock.patch.dict("os.environ", {"SPEND_MEMBER": "t", "API_BUDGET_USD": "4.00"}):
+            spend_log.record("x.py", 1, None, None, Decimal("3.99"), estimated=True)
+            spend_log.check_budget(Decimal("0.01"))  # exactly at the share is allowed
             with self.assertRaises(spend_log.BudgetError):
-                spend_log.check_budget(Decimal("0.02"))
+                spend_log.check_budget(Decimal("0.02"))  # over the share
 
-    def test_team_pool_refuses_and_buffer_stays_locked(self):
+    def test_share_above_team_maximum_refused(self):
+        with mock.patch.dict("os.environ", {"SPEND_MEMBER": "t", "API_BUDGET_USD": "9.00"}):
+            with self.assertRaises(spend_log.BudgetError):
+                spend_log.check_budget(Decimal("0.01"))
+
+    def test_missing_share_refused(self):
+        with mock.patch.dict("os.environ", {"SPEND_MEMBER": "t"}, clear=False):
+            import os
+            os.environ.pop("API_BUDGET_USD", None)
+            with self.assertRaises(spend_log.BudgetError):
+                spend_log.check_budget(Decimal("0.01"))
+
+    def test_team_pool_refuses_when_full(self):
         budget = spend_log.load_budget()
-        self.assertEqual(spend_log.team_limit(budget), Decimal("20"))  # pool only, buffer held
-        per = budget["per_member_usd"]
-        for m in range(5):  # five members each spend their cap: exactly the pool
-            with mock.patch.dict("os.environ", {"SPEND_MEMBER": f"m{m}"}):
-                spend_log.record("x.py", 1, None, None, per, estimated=True)
-        with mock.patch.dict("os.environ", {"SPEND_MEMBER": "m0"}):
+        self.assertEqual(spend_log.team_limit(budget), Decimal("40"))  # team pool
+        self.assertEqual(spend_log.per_member_max(budget), Decimal("8"))  # 40 / 5
+        for m in range(5):  # five members each use their US$8 maximum: exactly the pool
+            with mock.patch.dict("os.environ", {"SPEND_MEMBER": f"m{m}", "API_BUDGET_USD": "8.00"}):
+                spend_log.record("x.py", 1, None, None, Decimal("8"), estimated=True)
+        with mock.patch.dict("os.environ", {"SPEND_MEMBER": "m0", "API_BUDGET_USD": "8.00"}):
             with self.assertRaises(spend_log.BudgetError):
-                spend_log.check_budget(Decimal("0.01"))  # pool is full, so the buffer is not used
-
-    def test_buffer_only_after_release(self):
-        budget = dict(spend_log.load_budget(), buffer_released=True)
-        self.assertEqual(spend_log.team_limit(budget), Decimal("40"))
+                spend_log.check_budget(Decimal("0.01"))  # pool is full; nothing beyond it
 
     def test_budget_file_is_validated(self):
         bad = Path(tempfile.mkstemp(suffix=".yaml")[1])
@@ -193,7 +201,7 @@ class ExtractRunTests(unittest.TestCase):
         self.spend_dir = root / "spend"
         self.patches = [
             mock.patch.object(spend_log, "SPEND_DIR", self.spend_dir),
-            mock.patch.dict("os.environ", {"SPEND_MEMBER": "tester"}),
+            mock.patch.dict("os.environ", {"SPEND_MEMBER": "tester", "API_BUDGET_USD": "4.00"}),
         ]
         for p in self.patches:
             p.start()

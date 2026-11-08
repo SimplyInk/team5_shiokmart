@@ -86,9 +86,6 @@ dependencies:
       - PyMySQL>=1.1.1,<2
       - cryptography>=44
       - langgraph-checkpoint-sqlite>=3.0.0,<4
-      # Reads budget.yaml (team API budget, scripts/spend_log.py). Also a LangChain dependency,
-      # but declared here so the budget file never depends on LangChain staying installed.
-      - pyyaml==6.0.3
 
       # --- Data ingestion ------------------------------------------------
       # Tabular data: CSV, Excel (.xlsx) and JSONL files under data/

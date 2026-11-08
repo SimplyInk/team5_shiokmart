@@ -104,6 +104,8 @@ def main() -> int:
 
     OUT.mkdir(parents=True, exist_ok=True)
     conn = label_store.connect(DB_PATH)
+    index_path = OUT / "index.json"
+    previous = json.loads(index_path.read_text(encoding="utf-8")) if index_path.exists() else {}
     index = {}
     skipped = 0
     for path in images:
@@ -111,6 +113,9 @@ def main() -> int:
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         if label_store.ocr_done(conn, path.name, digest):
             skipped += 1
+            # keep the earlier summary for an unchanged image, so a rerun does not wipe index.json
+            if previous.get(key, {}).get("file_hash") == digest:
+                index[key] = previous[key]
             print(f"{key}: already OCR'd, same content; skipped")
             continue
         try:
@@ -149,7 +154,7 @@ def main() -> int:
         print(f"{key}: {len(words)} words, mean {mean_conf:.1f}, lowest word {min_conf:.1f}")
 
     conn.close()
-    (OUT / "index.json").write_text(json.dumps(index, indent=2), encoding="utf-8")
+    index_path.write_text(json.dumps(index, indent=2), encoding="utf-8")
     flagged = [k for k, v in index.items() if v["words_below_threshold"]]
     print(f"Done: {len(index)} read, {skipped} skipped. Images with words below {LOW_CONF}: {flagged or 'none'}")
     return 0
