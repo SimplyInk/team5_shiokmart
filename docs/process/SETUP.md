@@ -1,270 +1,270 @@
-# Development Setup Guide
+# Developer setup
 
-**Quick Start:** Get ShiokMart running locally in 10 minutes.
+One guide for people and AI agents (Claude, Copilot, others). Follow it in order. Every command runs from the repo root.
 
-**Time to Complete:** ~15 minutes (first time) or ~5 minutes (repeat)
+**Time:** about 15 minutes the first time, about 5 minutes after that.
 
-**Prerequisites:** 
-- Python 3.10+ 
-- MySQL 8.0+
-- Git
-- OpenAI API key (for agent features)
+**Rules for everyone, including agents**
+- Use the `shiokmart` conda environment for every command. Never use the system Python.
+- `conda-env.yml` is the only list of dependencies. Do not `pip install` or `conda install` by hand inside `shiokmart`.
+- Your `.env`, `data/` and your code are never changed by these steps. `.env` and `data/` are git-ignored; never commit them.
+- Paid calls are marked **[PAID]**. Only run them when a person asks, and check the budget first (section 9).
 
 ---
 
-## 1. Clone and Navigate
+## 1. Prerequisites
+
+- Git
+- Miniconda (or Anaconda), once per machine: https://www.anaconda.com/docs/getting-started/miniconda/install
+- Docker Desktop (runs MySQL for you; the only supported database setup)
+- The team API key from the briefing (only for the API check and the app) to be put into your local copy of `.env`
+
+---
+
+## 2. Clone and create the environment
 
 ```bash
-# Clone repository (or navigate to existing clone)
 git clone https://github.com/fde-sctp-aieng-PT-Cohort1/team5_shiokmart.git
 cd team5_shiokmart
-
-# Verify you're on main branch (latest code)
-git branch
-git pull origin main
+conda env create -f conda-env.yml     # once per machine; takes several minutes
+conda activate shiokmart
 ```
+
+Check that the right interpreter is active. The printed path must contain `shiokmart`:
+
+```bash
+python -c "import sys; print(sys.executable)"
+```
+
+Any terminal works, as long as `conda activate` is recognised. If it is not, run `conda init` once for your shell (for example `conda init bash`, `conda init zsh` or `conda init powershell`), then open a new terminal.
+
+**For agents:** run commands without activating, using `conda run -n shiokmart <command>`, so the interpreter is always the same one.
 
 ---
 
-## 2. Create Python Environment
+## 3. Configure `.env`
 
 ```bash
-# Using conda (recommended)
+python -c "import shutil, os; shutil.copyfile('.env.example', '.env') if not os.path.exists('.env') else print('.env already exists; not overwritten')"
+```
+
+This works the same on every OS. It never overwrites an existing `.env`, which holds your key and your settings. If it prints that the file exists, edit `.env` by hand instead.
+
+Edit `.env` and set:
+
+| Setting | What to put |
+|---|---|
+| `OPENAI_API_KEY` | The team key, as plain text (see Troubleshooting) |
+| `API_BUDGET_USD` | Your share of the team budget. Default `4.00`. Maximum `8.00`. Changing it needs team agreement. |
+| `SPEND_MEMBER` | Optional. Your name for spend records, for example your GitHub handle. Defaults to your git name. |
+| `MYSQL_PORT` | `3307`. Docker publishes MySQL on this host port. |
+| `MYSQL_USER` / `MYSQL_PASSWORD` | `shiokmart_reader` / `shiokmart_reader_password`. These are the read-only app account from section 5b. Do not use root here. |
+
+Never paste the key into chat, commits or screenshots.
+
+---
+
+## 4. Start MySQL
+
+Start Docker first (Docker Desktop on Windows and macOS), then from the repo root:
+
+```bash
+docker compose up -d            # MySQL 8, host port 3307, root password "capstone"
+docker compose ps               # wait until the mysql service shows "healthy" or "running"
+```
+
+Check that nothing else is using port 3306, which a local MySQL would use. This works on every OS:
+
+```bash
+python -c "import socket; s=socket.socket(); print('3306 busy: a local MySQL may be answering' if s.connect_ex(('127.0.0.1', 3306)) == 0 else '3306 free')"
+```
+
+Do not install MySQL on your machine. A local MySQL on port 3306 can answer the app instead of Docker, and then errors are hard to trace. If `docker compose ps` shows nothing, see Troubleshooting.
+
+---
+
+## 5. Load the database
+
+Two steps, in this order. Both run as root, using the Docker root password from `docker-compose.yml` (`capstone`). Root is used only for setup; the app never uses it.
+
+**5a. Load the sample data dump.** The dump is client data, so it stays local in `data/sql/` and is never committed. Copy `shiokmart_commerce.sql` there by hand from the team zip, then:
+
+```bash
+docker compose cp data/sql/shiokmart_commerce.sql mysql:/tmp/dump.sql
+docker compose exec mysql sh -c "mysql -uroot -pcapstone < /tmp/dump.sql"
+```
+
+The line `mysql: [Warning] Using a password...` is expected.
+
+**5b. Create the read-only app account.** `scripts/setup/mysql_schema.sql` creates `shiokmart_reader` with column-level `SELECT` only. It must run after 5a, because the grants refer to the loaded tables.
+
+```bash
+docker compose cp scripts/setup/mysql_schema.sql mysql:/tmp/schema.sql
+docker compose exec mysql sh -c "mysql -uroot -pcapstone < /tmp/schema.sql"
+```
+
+note: The application account would use a read only account, with no access to `customer_name`, `customer_phone` or `refunds.reason`.
+
+**Check it loaded:**
+
+```bash
+docker compose exec -T mysql mysql -uroot -pcapstone -e "SELECT COUNT(*) FROM shiokmart.orders;"
+```
+
+The count should be 10931, based on the original MySQL data dump.
+
+---
+
+## 6. Copy the local source files
+
+The label images and courier CSV are client data. Copy them into `data/` by hand from the team zip, then:
+
+```bash
+python scripts/setup/data_layout.py
+```
+
+This copies them into `data/docs/images/` and `data/docs/tabular/`. It never overwrites a different file, and the originals stay where they are.
+
+---
+
+## 7. Check the environment
+
+Run these with `shiokmart` active. Repeat them after every `conda env create` or `conda env update`.
+
+**Imports** (free):
+
+```bash
+python -c "import langgraph, langchain, langchain_openai, openai, dotenv, pandas, openpyxl, pytesseract, PIL, streamlit, pymysql; print('imports ok')"
+```
+
+**Tesseract** (free):
+
+```bash
+tesseract --version
+```
+
+Expected: `tesseract 5.x`. If you see `command not found`, the environment is not active.
+
+**Config check:** `python -c "from shiokmart.config import settings; print('config ok')"`
+
+**API key** (**[PAID]**, a few tokens; needs a budget check first):
+
+```bash
+python scripts/monitoring/check_api.py
+```
+
+Expected: a `reply:` line and a `tokens:` line.
+
+---
+
+## 8. Run the tests
+
+**Free tests** (fakes and mocks, no API calls, no spend). Run these as often as you like:
+
+```bash
+python -m unittest scripts/test_label_pipeline.py
+python -m unittest tests.integration.test_ocr_verify
+pytest tests/ -v               # MySQL tests are opt-in and skip by default
+```
+
+For agents: `conda run -n shiokmart python -m unittest scripts/test_label_pipeline.py`, and the same pattern for the others.
+
+**Opt-in MySQL tests:** these start their own isolated MySQL container, so Docker must be running. They are skipped by the normal test commands. Run them with the script, which works the same on every OS:
+
+```bash
+python scripts/run_mysql_tests.py
+```
+
+Expected result: 4 tests pass. The containers are removed afterwards.
+
+---
+
+## 9. Budget before any paid call
+
+Paid calls use the team key. Each person's share is `API_BUDGET_USD` in `.env` (default US$4.00, team maximum US$8.00). The team total is US$40 for building; US$10 is held for the demo.
+
+- **Until the label-store branch is merged** (`feat/label-store`), the budget file and spend-tracking script are not on `main`. Keep to your share by agreement, and log each paid run in `docs/monitoring/spend_log.md`.
+- **After it is merged:** `budget.yaml` holds the team limits, `scripts/spend_log.py` refuses calls over your share or the pool, and each run is written to `docs/spend/<name>.jsonl`. Regenerate the totals with `python scripts/spend_log.py`.
+- Do not raise your share in `.env` without team agreement.
+
+---
+
+## 10. Start the app
+
+```bash
+python -m streamlit run shiokmart/app.py
+```
+
+Open http://localhost:8501. Use `python -m streamlit`, not plain `streamlit`, so the `shiokmart` package is found. To use another port, add `--server.port 8502`.
+
+**Checklist**
+- [ ] `conda env list` shows `shiokmart` with a `*`
+- [ ] `.env` has `OPENAI_API_KEY`, `API_BUDGET_USD` and the right `MYSQL_PORT`
+- [ ] MySQL is running and the orders count is above zero
+- [ ] Section 7 checks pass
+- [ ] Section 8 free tests pass
+- [ ] The app opens at http://localhost:8501
+
+---
+
+## 11. Updating your environment
+
+After you pull changes to `conda-env.yml`:
+
+```bash
+conda activate shiokmart
+conda env update -f conda-env.yml --prune
+```
+
+Then run the section 7 checks.
+
+If you installed packages by hand inside `shiokmart`, or the update does not fix a problem, rebuild the environment. `--prune` does not remove pip-installed extras.
+
+```bash
+conda deactivate
+conda env remove -n shiokmart   # deletes only this environment
 conda env create -f conda-env.yml
 conda activate shiokmart
-
-# OR using venv + pip
-python -m venv venv
-source venv/bin/activate  # or: venv\Scripts\activate on Windows
-pip install -r requirements.txt  # if you have requirements.txt
 ```
 
-**Verify:**
-```bash
-python --version  # Should be 3.10+
-python -c "import langchain; print('✅ LangChain installed')"
-```
+**Coming from an older setup**
+- **`venv` or `.venv`, or a `shiokmartenv` environment:** deactivate it (`deactivate`), then create `shiokmart` as in section 2. You may later remove the old folder or environment with `conda env remove -n shiokmartenv`. Nothing else needs changing.
+- **`requirements.txt`:** this file was removed. Dependencies are only in `conda-env.yml`.
 
 ---
 
-## 3. Configure Environment
+## 12. Managing dependencies
 
-```bash
-# Copy example .env file
-cp .env.example .env
+`conda-env.yml` has two parts:
+- **Active** packages (the top of the `pip:` section) are installed now.
+- **Commented-out** packages (`# - name`) are course dependencies not yet installed. Uncomment one when a lesson or your code first needs it.
 
-# Edit .env and add your secrets:
-# - OPENAI_API_KEY=sk-...
-# - MYSQL_HOST=localhost
-# - MYSQL_USER=shiokmart_reader
-# - MYSQL_PASSWORD=<password from setup_readonly_mysql.sql>
-# - MYSQL_DATABASE=shiokmart
-```
+To add a dependency:
+1. Add the line to `conda-env.yml` in the right section, with a comment on what it is for.
+2. Run `conda env update -f conda-env.yml --prune`.
+3. Run the section 7 checks.
+4. Commit `conda-env.yml` and say in the commit message that teammates need to run the update.
 
-**Security Note:** `.env` is in `.gitignore` — never commit secrets!
+Check installed versions with `python -m pip show langgraph langchain openai streamlit pytesseract`, or search `conda list` for the names.
 
 ---
 
-## 4. Set Up MySQL Database
+## 13. Troubleshooting
 
-### Option A: Using Docker Compose (Recommended)
-
-```bash
-# Start MySQL in Docker
-docker-compose up -d
-
-# Verify it's running
-docker-compose logs mysql
-
-# Wait ~10 seconds for MySQL to be ready
-```
-
-### Option B: Local MySQL Installation
-
-```bash
-# On macOS (using Homebrew)
-brew install mysql
-brew services start mysql
-mysql -u root -p  # Enter your password
-
-# On Windows
-# Download from mysql.com and run installer
-# Or: choco install mysql (if using Chocolatey)
-```
+| Symptom | Fix |
+|---|---|
+| `ModuleNotFoundError: No module named 'shiokmart'` | Run from the repo root with `shiokmart` active. Start the app with `python -m streamlit`. |
+| `UnicodeEncodeError: 'ascii' codec` from the API check | The key in `.env` has a non-ASCII character, often from copying a PDF (for example a "fl" ligature). Retype the key by hand in `.env`. |
+| `Can't connect to MySQL` or `MySQL server has gone away` | Check `docker compose ps` shows mysql running, and `MYSQL_PORT=3307` in `.env`. |
+| The chatbot says it cannot reach the customer database, but Docker is running | Something else may be on port 3306 (often a local MySQL). Run the port check in section 4. If 3306 is busy, stop the local MySQL service, then restart the app. |
+| `Access denied` for `shiokmart_reader` | Run step 5b again, after 5a. The account exists only once the grants script has run. |
+| `tesseract` not found | Check `tesseract --version` in the same terminal. If it is installed but not found, install it into the `shiokmart` env with conda, not by hand. |
+| `conda env list` shows no `*` next to `shiokmart` | The environment is not active. Run `conda activate shiokmart`. |
+| `Address already in use` on port 8501 | Start on another port (`--server.port 8502`), or stop the other Streamlit process. |
+| A command fails after pulling changes | Run section 11, then the section 7 checks. |
 
 ---
 
-## 5. Initialize Database Schema
+**Related:** [AGENTS.md](../../AGENTS.md) (team standards) · [ARCHITECTURE.md](../architecture/ARCHITECTURE.md) · [FILE_ORGANIZATION.md](FILE_ORGANIZATION.md) · [docker-compose.yml](../../docker-compose.yml)
 
-```bash
-# Option A: If MySQL is in Docker
-docker-compose exec mysql mysql -u root -p < scripts/setup/mysql_schema.sql
-
-# Option B: If MySQL is local
-mysql -u root -p < scripts/setup/mysql_schema.sql
-
-# Option C: Manual (interactive)
-mysql -u root -p
-# Then paste contents of scripts/setup/mysql_schema.sql
-```
-
-**Verify:**
-```bash
-mysql -u root -p -e "USE shiokmart; SHOW TABLES;"
-# Should show: orders, labels, refunds
-```
-
----
-
-## 6. Load Sample Data
-
-```bash
-# Initialize data layout (creates tables and loads sample data)
-python scripts/setup/data_layout.py
-
-# Verify data was loaded
-mysql -u root -p -e "USE shiokmart; SELECT COUNT(*) FROM orders;"
-```
-
----
-
-## 7. Verify Imports Work
-
-```bash
-# Quick Python import check
-python -c "
-from shiokmart.config import settings
-from shiokmart.data import get_orders
-from shiokmart.intent import classify_intent
-print('✅ All imports working!')
-"
-```
-
----
-
-## 8. Run Tests (Optional but Recommended)
-
-```bash
-# Run unit tests (quick, ~5 sec)
-pytest tests/unit/ -v
-
-# Run integration tests (slower, requires MySQL, ~30 sec)
-pytest tests/integration/ -v
-
-# Run all tests
-pytest tests/ -v
-```
-
-**Expected Result:** All tests should ✅ pass
-
----
-
-## 9. Start the Application
-
-```bash
-# Terminal 1: Start Streamlit app
-python -m streamlit run shiokmart/app.py
-
-# Terminal 2: Check API is responding
-curl http://localhost:5000/api/health
-# Should return: {"status": "ok"}
-```
-
-**Access:**
-- Streamlit UI: http://localhost:8501
-- API: http://localhost:5000
-- MySQL: localhost:3306
-
----
-
-## 10. Verify Everything Works
-
-### Checklist
-- [ ] Python environment activated
-- [ ] `.env` file configured
-- [ ] MySQL running (Docker or local)
-- [ ] Database schema initialized
-- [ ] Sample data loaded
-- [ ] Imports work (`pytest tests/unit/ -v` passes)
-- [ ] Streamlit app starts without errors
-- [ ] API responding to requests
-
-### Test the Agent
-1. Go to http://localhost:8501
-2. Type: `What can you help me with?`
-3. Agent should respond with available capabilities
-4. Ask: `Show me orders for customer ID 001`
-5. Should return actual order data (grounded in database)
-
-**If something fails:**
-- Check MySQL is running: `mysql -u root -p -e "SELECT 1;"`
-- Check `.env` has correct credentials
-- Check Python environment is activated: `which python` (Unix) or `where python` (Windows)
-- Check logs: `python -m streamlit run shiokmart/app.py 2>&1` (shows errors)
-
----
-
-## Common Issues & Fixes
-
-### Issue: "ModuleNotFoundError: No module named 'shiokmart'"
-**Fix:** Make sure you're in the project root and environment is activated
-```bash
-cd team5_shiokmart
-conda activate shiokmart
-python -c "from shiokmart.config import settings"
-```
-
-### Issue: "MySQL server has gone away"
-**Fix:** MySQL isn't running
-```bash
-# If using Docker:
-docker-compose ps  # Check if running
-docker-compose up -d  # Start if not
-
-# If using local MySQL:
-mysql -u root -p -e "SELECT 1;"  # Check connection
-```
-
-### Issue: "OpenAI API key invalid"
-**Fix:** Check `.env` file
-```bash
-cat .env | grep OPENAI_API_KEY
-# Should show: OPENAI_API_KEY=sk-...
-```
-
-### Issue: Streamlit "Address already in use"
-**Fix:** Port 8501 is taken
-```bash
-# Kill existing Streamlit process:
-lsof -i :8501  # Find process ID
-kill -9 <PID>  # Kill it
-
-# Or start on different port:
-python -m streamlit run shiokmart/app.py --server.port 8502
-```
-
----
-
-## Next Steps
-
-1. **Understand Architecture:** Read [docs/architecture/ARCHITECTURE.md](../architecture/ARCHITECTURE.md)
-2. **Development Standards:** Review [AGENTS.md](../../AGENTS.md)
-3. **File Organization:** See [FILE_ORGANIZATION.md](../process/FILE_ORGANIZATION.md)
-4. **Make Your First Change:** Create a new Python file and follow import conventions
-
----
-
-## Help & Support
-
-- **Questions about architecture?** → See [ARCHITECTURE.md](../architecture/ARCHITECTURE.md)
-- **Questions about development standards?** → See [AGENTS.md](../../AGENTS.md)
-- **Questions about data model?** → See [docs/data/er_diagram.md](../data/er_diagram.md)
-- **Problem with setup?** → Check "Common Issues & Fixes" above
-- **Still stuck?** → Ask in team Slack or open an issue
-
----
-
-**Last Updated:** 2026-11-08  
-**Version:** 0.1  
-**Owner:** Team5 Development Team  
-**Related:** [ARCHITECTURE.md](../architecture/ARCHITECTURE.md), [AGENTS.md](../../AGENTS.md), [docker-compose.yml](../../docker-compose.yml)
+**Owner:** Team 5 development team · **Last reviewed:** 2026-11-08
