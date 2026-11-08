@@ -60,9 +60,7 @@ The entry point is `python -m streamlit run shiokmart/app.py`. The backend is in
    Set a strong password for that account using Workbench and unlock it. The script
    creates a locked account and grants only SELECT on the four approved tables.
    Do not run the application's queries with a root account.
-4. Run `python scripts/setup_data_layout.py`. This prepares
-   `data/docs/images/label_<SKU>.jpg` and
-   `data/docs/tabular/courier_manifest_jun2026.csv` without overwriting different
+4. Put the zip's contents into `data/` as they are (see [SETUP.md](docs/process/SETUP.md), step 6). Nothing is copied or renamed; without overwriting different
    files or deleting originals. The app also supports the original package layout
    if the default docs folders are absent. Explicit `.env` path overrides never
    silently fall back. Refund policy remains under `data/docs/policies`.

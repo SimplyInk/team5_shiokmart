@@ -365,7 +365,7 @@ Implement refund policy lookup tool
 **Files:**
 - Modules: lowercase with underscores (`shiokmart/backend.py`, `shiokmart/config.py`)
 - Tests: `test_<module>.py` or `test_<feature>.py`
-- Scripts: verb-first (`scripts/setup/data_layout.py`, `scripts/ocr/extract_labels.py`)
+- Scripts: verb-first (`scripts/ocr/extract_labels.py`, `scripts/monitoring/check_api.py`)
 
 **Functions & Classes:**
 - Public functions: `lowercase_with_underscores()`

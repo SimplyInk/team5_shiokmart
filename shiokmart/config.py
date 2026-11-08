@@ -24,12 +24,12 @@ class Settings:
     mysql_password: str = os.getenv("MYSQL_PASSWORD", "")
     mysql_ssl_ca: str = os.getenv("MYSQL_SSL_CA", "")
     mysql_timeout: int = int(os.getenv("MYSQL_TIMEOUT_SECONDS", "5"))
-    image_dir: Path = local_path(os.getenv("PRODUCT_LABEL_DIR", "data/docs/images"))
+    image_dir: Path = local_path(os.getenv("PRODUCT_LABEL_DIR", "data/images/product_labels"))
     label_checked_file: Path = local_path(
         os.getenv("LABEL_CHECKED_JSON", "outputs/label_checked.json")
     )
     courier_file: Path = local_path(
-        os.getenv("COURIER_CSV", "data/docs/tabular/courier_manifest_jun2026.csv")
+        os.getenv("COURIER_CSV", "data/tabular/courier_manifest_jun2026.csv")
     )
     policy_file: Path = local_path(
         os.getenv("REFUND_POLICY_FILE", "data/docs/policies/returns_policy_v3_draft.txt")
