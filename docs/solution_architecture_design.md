@@ -4,6 +4,51 @@
 **Date:** 5 November 2026  
 **Purpose:** Describe the proposed Streamlit chatbot, LangGraph orchestration, three enquiry MVPs, data dependencies, security controls, and unresolved decisions. This document preserves unresolved items as open decisions.
 
+### Implementation decisions (7 November 2026)
+
+The user approved a read-only, conservative private demo with local label reads,
+manual-review responses for Halal/allergy/bundle questions, and undetermined refund
+eligibility when evidence or policy conflicts remain. These are demo defaults,
+not resolution of the outstanding production decisions below.
+
+- `langraph_rag_backend.py` implements route -> enquiry retrieval -> guarded response,
+  with typed state and SQLite checkpointing. `shiokmart_tools.py` owns the three
+  structured enquiry functions; `shiokmart_data.py` owns parameterized MySQL reads
+  and validated local CSV, policy and on-demand OCR access.
+- MySQL schema is `shiokmart`; joins use `orders.order_id`, `order_items.order_id`
+  and `refunds.order_id`. Courier `SM-<order_id>` is normalized in code.
+  Customer name/phone are omitted entirely rather than inventing the TBC name mask.
+- Product candidates require explicit confirmation; duplicate-name SMX records
+  are suppressed only when a current SM candidate exists. Multiple current
+  candidates still require selection. Confirmed product facts are re-read each turn.
+- Order delivery trusts a matching valid courier record over orders; no courier
+  match falls back to orders, but an unavailable/malformed CSV does not masquerade
+  as no match. Conflicting multiple shipments are undetermined.
+- Refund status always comes from refunds. Status gating is implemented, but a
+  positive eligibility decision remains blocked by the draft policy and missing
+  item/report/delivery evidence. The draft's more-generous-window conflict is made
+  explicit. No refund transaction or completed human transfer is claimed.
+- Generic PDF ingestion and public web search are removed to prevent unapproved
+  policy/data overrides. Label transcriptions are local, confidence-gated and
+  unverified; physical-batch discrepancies require manual verification.
+- Routing defaults to deterministic mode. An optional LLM intent parser was also
+  approved and implemented in `shiokmart_intent.py`; it receives only the current
+  redacted customer enquiry, never business records/documents/images or history.
+  It requires a locally entered course key/endpoint and explicit pricing.
+  Budget reservations are transactional, timeout reservations are retained, and
+  request IDs link actual token/cost metadata to traces. Model-suggested identifiers
+  are checked against the input. Safety rules and product confirmation cannot be
+  bypassed. Final wording stays local; model response composition is not used.
+- The supplied dump uses `REFUNDED`, while the design mentions `REFUND`; both
+  trigger refunds-table retrieval, with the original orders status preserved.
+- The requested `data/docs/images` and `data/docs/tabular` layout is prepared by
+  `scripts/setup_data_layout.py`; original downloaded sources are preserved.
+- Metadata-only request traces record tool, outcome and latency; checkpoint state
+  retains redacted chat text. Both live in ignored `outputs/`. Private URLs resume
+  the current conversation, but are not authorization. This app must remain a
+  loopback-only, single-operator demo until customer verification, encrypted state,
+  retention, policy approval and requirement 3.6 are completed.
+
 ## 1. Executive summary
 
 CS Assist UI is a customer-facing chatbot built with a **Streamlit frontend** and a **LangGraph backend**. The LangGraph workflow routes each turn to one of three enquiry-specific tool functions: Product Enquiry, Order Enquiry, or Refund Enquiry. The tools perform controlled retrieval and deterministic business-rule checks. The LLM interprets the customer’s message and composes responses grounded in tool results; it does not decide status precedence or refund eligibility on its own.

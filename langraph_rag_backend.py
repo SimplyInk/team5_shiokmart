@@ -1,0 +1,297 @@
+"""Persistent, read-only ShiokMart enquiry graph.
+
+Business facts are retrieved on each turn. No web search, uploaded policy overrides,
+or model-generated SQL are permitted.
+"""
+
+import atexit
+import re
+import secrets
+import sqlite3
+import time
+from dataclasses import asdict
+from decimal import Decimal
+from contextlib import closing
+from typing import Annotated, Any, TypedDict
+
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.message import add_messages
+
+from shiokmart_config import settings
+from shiokmart_data import SourceError
+from shiokmart_guardrails import input_guard, output_guard, redact
+from shiokmart_intent import enabled, parse_intent
+from shiokmart_tools import EnquiryTools, ToolResult
+
+
+class ChatState(TypedDict, total=False):
+    messages: Annotated[list[BaseMessage], add_messages]
+    intent: str
+    order_id: int | None
+    consignment: str | None
+    product_query: str
+    confirmed_sku: str
+    candidates: list[dict[str, str]]
+    customer_confirmation: bool
+    read_label: bool
+    tool_result: dict[str, Any]
+    answer: str
+    outcome: str
+    handoff_reason: str
+    started_at: float
+    tool_name: str
+    tool_latency_ms: float
+    routing_warning: str
+    request_id: str
+
+
+def product_query(text: str) -> str:
+    sku = re.search(r"\bSMX?-\d{3,4}\b", text, re.I)
+    if sku:
+        return sku[0].upper()
+    cleaned = re.sub(
+        r"\b(?:please|can|could|you|tell|me|about|show|find|product|products|"
+        r"price|cost|how|much|does|what|is|are|the|of|a|an|label|"
+        r"ingredients?|weight|storage|for|information|on|buy|its|it|this|that|"
+        r"when|expiry|expires?|expired)\b", " ", text, flags=re.I
+    )
+    return " ".join(re.findall(r"[\w'-]+", cleaned))[:160]
+
+
+def route(state: ChatState) -> dict[str, Any]:
+    text = str(state["messages"][-1].content).strip()
+    common: dict[str, Any] = {
+        "started_at": time.time(), "tool_name": "", "tool_latency_ms": 0,
+        "tool_result": {}, "answer": "", "outcome": "",
+        "handoff_reason": "", "read_label": False, "customer_confirmation": False,
+        "routing_warning": "",
+        "request_id": secrets.token_hex(16),
+    }
+    blocked = input_guard(text)
+    if blocked:
+        outcome, answer = blocked
+        return {**common, "answer": answer, "outcome": outcome,
+                "handoff_reason": answer if outcome == "handoff" else ""}
+    if not text:
+        return {**common, "outcome": "clarification", "answer": "Please enter an enquiry."}
+    order_matches = re.findall(r"(?<![\w-])(?:SM-)?(\d{5,10})(?!\w)", text, re.I)
+    consignments = re.findall(r"\bSG\d{10}\b", text, re.I)
+    if len(set(order_matches)) > 1 or len(set(consignments)) > 1 or (order_matches and consignments):
+        return {**common, "outcome": "clarification",
+                "answer": "Please provide one order ID or one consignment number at a time."}
+    is_refund = bool(re.search(r"\b(refund\w*|return\w*|eligib\w*)\b", text, re.I))
+    is_order = bool(re.search(r"\b(order\w*|deliver\w*|courier|shipment|tracking|consignment)\b", text, re.I))
+    if is_refund or is_order or order_matches or consignments:
+        intent = "refund" if is_refund or (
+            not is_order and not consignments and state.get("intent") == "refund"
+        ) else "order"
+        order_id = int(order_matches[0]) if order_matches else state.get("order_id")
+        consignment = consignments[0].upper() if consignments else None
+        if consignment:
+            order_id = None
+        if not order_id and not consignment:
+            return {**common, "intent": intent, "outcome": "clarification",
+                    "candidates": [], "confirmed_sku": "",
+                    "answer": "Please provide the order ID or SG consignment number."}
+        if intent == "refund" and consignment:
+            return {**common, "intent": intent, "outcome": "clarification",
+                    "answer": "Refund enquiries require an order ID, not a consignment number."}
+        return {**common, "intent": intent, "order_id": order_id,
+                "consignment": consignment, "candidates": [], "confirmed_sku": ""}
+
+    candidates = state.get("candidates", [])
+    selected = re.search(r"\bSMX?-\d{3,4}\b", text, re.I)
+    confirmation = bool(re.fullmatch(r"(?:yes|y|confirm|correct|that's right)[.! ]*", text, re.I))
+    if candidates and (confirmation or selected):
+        sku = selected[0].upper() if selected else (candidates[0]["sku"] if len(candidates) == 1 else "")
+        if sku in {row["sku"] for row in candidates}:
+            return {**common, "intent": "product", "product_query": sku,
+                    "confirmed_sku": sku, "customer_confirmation": True,
+                    "candidates": [], "read_label": bool(re.search(r"label|ingredient|expiry|expire", text, re.I))}
+        return {**common, "outcome": "clarification",
+                "answer": "Please select one of the catalog candidates by SKU."}
+    if re.fullmatch(r"(?:no|n|nope)[.! ]*", text, re.I):
+        return {**common, "candidates": [], "confirmed_sku": "", "outcome": "clarification",
+                "answer": "Please provide the correct product name or SKU."}
+    followup = bool(re.search(r"\b(price|weight|storage|ingredients?|label|expiry|expire|cost)\b", text, re.I))
+    query = product_query(text)
+    sku = state.get("confirmed_sku", "")
+    if sku and followup and not query:
+        return {**common, "intent": "product", "product_query": sku,
+                "customer_confirmation": True,
+                "read_label": bool(re.search(r"label|ingredient|expiry|expire", text, re.I))}
+    if query and text.lower() not in {"hi", "hello", "thanks", "thank you", "yes"}:
+        return {**common, "intent": "product", "product_query": query,
+                "confirmed_sku": "", "candidates": []}
+    return {**common, "outcome": "clarification",
+            "answer": "I can help with product information, an order ID, or refund status. What would you like to check?"}
+
+
+def record_trace(config: RunnableConfig, state: ChatState) -> None:
+    settings.trace_file.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(settings.trace_file, timeout=5)) as connection, connection:
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS requests ("
+            "id INTEGER PRIMARY KEY, created_at REAL, thread_id TEXT, intent TEXT, "
+            "tool TEXT, outcome TEXT, latency_ms REAL, tool_latency_ms REAL, "
+            "input_tokens INTEGER, output_tokens INTEGER, cost_usd TEXT, request_id TEXT)"
+        )
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(requests)")}
+        if "request_id" not in columns:
+            connection.execute("ALTER TABLE requests ADD COLUMN request_id TEXT")
+        usage = (0, 0, "0")
+        if connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='llm_calls'"
+        ).fetchone():
+            usage = connection.execute(
+                "SELECT input_tokens, output_tokens, cost_usd FROM llm_calls WHERE id=?",
+                (state.get("request_id", ""),),
+            ).fetchone() or usage
+        connection.execute(
+            "INSERT INTO requests (created_at, thread_id, intent, tool, outcome, "
+            "latency_ms, tool_latency_ms, input_tokens, output_tokens, cost_usd, request_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (time.time(), str(config.get("configurable", {}).get("thread_id", "")),
+             state.get("intent", ""), state.get("tool_name", ""), state.get("outcome", ""),
+             round((time.time() - state.get("started_at", time.time())) * 1000, 2),
+             state.get("tool_latency_ms", 0), *usage, state.get("request_id", "")),
+        )
+
+
+def spend_summary() -> dict[str, object]:
+    if not settings.trace_file.exists():
+        return {"requests": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": "0.00"}
+    with closing(sqlite3.connect(settings.trace_file)) as connection, connection:
+        row = connection.execute(
+            "SELECT COUNT(*), COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0) FROM requests"
+        ).fetchone()
+        has_llm = connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='llm_calls'"
+        ).fetchone()
+        calls = connection.execute(
+            "SELECT input_tokens, output_tokens, cost_usd, status FROM llm_calls"
+        ).fetchall() if has_llm else []
+    return {"requests": row[0], "input_tokens": sum(call[0] for call in calls),
+            "output_tokens": sum(call[1] for call in calls),
+            "cost_usd": str(sum((Decimal(call[2]) for call in calls), Decimal(0))),
+            "reserved_calls": sum(call[3] != "completed" for call in calls)}
+
+
+def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
+    services = tools or EnquiryTools()
+
+    def interpret(state: ChatState) -> dict[str, Any]:
+        text = str(state["messages"][-1].content)
+        try:
+            parsed, warning = parse_intent(text, state["request_id"])
+        except SourceError as exc:
+            return {"routing_warning": str(exc)}
+        # The model cannot introduce identifiers that are absent from the input.
+        if parsed.order_id is not None and not re.search(
+            rf"(?<!\d){parsed.order_id}(?!\d)", text
+        ):
+            return {"routing_warning": "The model suggested an unsupported identifier; local routing was used."}
+        if parsed.consignment and parsed.consignment not in text.upper():
+            return {"routing_warning": "The model suggested an unsupported consignment; local routing was used."}
+        if parsed.intent == "unsupported":
+            return {"answer": "I can only help with product, order and refund enquiries.",
+                    "outcome": "refused", "routing_warning": warning}
+        if parsed.intent == "product":
+            if not parsed.product_query:
+                return {"answer": "Please provide the product name or SKU.", "outcome": "clarification",
+                        "routing_warning": warning}
+            return {"intent": "product", "product_query": parsed.product_query,
+                    "routing_warning": warning}
+        order_id = parsed.order_id or state.get("order_id")
+        if not order_id and not parsed.consignment:
+            return {"intent": parsed.intent, "answer": "Please provide the order ID.",
+                    "outcome": "clarification", "routing_warning": warning}
+        if parsed.intent == "refund" and parsed.consignment:
+            return {"intent": "refund", "answer": "Refund enquiries require an order ID.",
+                    "outcome": "clarification", "routing_warning": warning}
+        return {"intent": parsed.intent, "order_id": order_id, "consignment": parsed.consignment,
+                "routing_warning": warning}
+
+    def retrieve(state: ChatState) -> dict[str, Any]:
+        start = time.perf_counter()
+        intent = state.get("intent", "")
+        tool_name = f"{intent}_enquiry_tool"
+        try:
+            if intent == "product":
+                result = services.product_enquiry_tool(
+                    state["product_query"], state.get("customer_confirmation", False),
+                    state.get("read_label", False),
+                )
+            elif intent == "order":
+                result = services.order_enquiry_tool(state.get("order_id"), state.get("consignment"))
+            elif intent == "refund":
+                order_id = state.get("order_id")
+                if order_id is None:
+                    raise SourceError("Please provide an order ID.")
+                result = services.refund_enquiry_tool(order_id)
+            else:
+                raise SourceError("Unsupported enquiry type.")
+        except SourceError as exc:
+            result = ToolResult("unavailable", str(exc), handoff_reason="Source check failed.")
+        updates: dict[str, Any] = {
+            "tool_result": asdict(result), "answer": result.render(),
+            "outcome": result.outcome, "tool_name": tool_name,
+            "tool_latency_ms": round((time.perf_counter() - start) * 1000, 2),
+            "handoff_reason": result.handoff_reason, "candidates": result.candidates,
+        }
+        if intent == "product" and result.outcome not in {"found", "undetermined"}:
+            updates["confirmed_sku"] = ""
+        if result.order_id is not None:
+            updates["order_id"] = result.order_id
+        return updates
+
+    def respond(state: ChatState, config: RunnableConfig) -> dict[str, Any]:
+        answer = output_guard(state.get("answer", "I couldn't check this enquiry."))
+        if state.get("routing_warning"):
+            answer += "\n" + state["routing_warning"]
+        try:
+            record_trace(config, state)
+        except sqlite3.Error:
+            answer += "\nMonitoring is unavailable; this request's trace could not be saved."
+        return {"answer": answer, "messages": [AIMessage(content=answer)]}
+
+    graph = StateGraph(ChatState)
+    graph.add_node("route", route)
+    graph.add_node("retrieve", retrieve)
+    graph.add_node("interpret", interpret)
+    graph.add_node("respond", respond)
+    graph.add_edge(START, "route")
+    def next_step(state: ChatState) -> str:
+        if state.get("answer"):
+            return "respond"
+        if (enabled() and state.get("intent") == "product"
+                and not state.get("customer_confirmation")
+                and not re.fullmatch(r"SMX?-\d{3,4}", state.get("product_query", ""))):
+            return "interpret"
+        return "retrieve"
+
+    graph.add_conditional_edges("route", next_step)
+    graph.add_conditional_edges("interpret", lambda state: "respond" if state.get("answer") else "retrieve")
+    graph.add_edge("retrieve", "respond")
+    graph.add_edge("respond", END)
+    return graph.compile(checkpointer=checkpointer)
+
+
+settings.checkpoint_file.parent.mkdir(parents=True, exist_ok=True)
+connection = sqlite3.connect(settings.checkpoint_file, check_same_thread=False)
+atexit.register(connection.close)
+checkpointer = SqliteSaver(connection)
+chatbot = build_chatbot(checkpointer)
+
+
+def retrieve_all_threads(permitted_threads: list[str] | None = None) -> list[str]:
+    """Do not enumerate other visitors' persisted conversations."""
+    return [thread for thread in (permitted_threads or [])
+            if chatbot.get_state({"configurable": {"thread_id": thread}}).values]
+
+
+def safe_message(text: str) -> HumanMessage:
+    return HumanMessage(content=redact(text))

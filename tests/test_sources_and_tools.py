@@ -1,0 +1,213 @@
+import tempfile
+import unittest
+from dataclasses import replace
+from decimal import Decimal
+from pathlib import Path
+from unittest.mock import patch
+
+from shiokmart_config import settings
+from shiokmart_data import CommerceRepository, SourceError
+from shiokmart_tools import EnquiryTools, money
+from tests.support import FakeRepository, sources_in
+
+
+class SourceAndToolEvals(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.folder = Path(self.temp.name)
+        self.repo = FakeRepository()
+        self.sources = sources_in(self.folder)
+        self.tools = EnquiryTools(self.repo, self.sources)
+
+    def test_product_confirmation_before_details(self):
+        result = self.tools.product_enquiry_tool("Demo Snack")
+        self.assertEqual(result.outcome, "confirmation")
+        self.assertNotIn("3.50", result.render())
+
+    def test_confirmed_product_price_and_citation(self):
+        result = self.tools.product_enquiry_tool("SM-1001", confirmed=True)
+        self.assertIn("SGD 3.50", result.render())
+        self.assertIn("shiokmart.catalog", result.render())
+
+    def test_multiple_current_candidates(self):
+        self.repo.product_rows.append({**self.repo.product_rows[0], "sku": "SM-1002"})
+        self.assertEqual(self.tools.product_enquiry_tool("Snack", True).outcome, "ambiguous")
+
+    def test_no_product(self):
+        self.repo.product_rows = []
+        self.assertEqual(self.tools.product_enquiry_tool("unknown").outcome, "not_found")
+
+    def test_courier_wins_conflict(self):
+        self.repo.order_row["status"] = "SHIPPED"
+        result = self.tools.order_enquiry_tool(100208)
+        self.assertIn("Delivery status: DELIVERED", result.render())
+        self.assertIn("Conflict", result.render())
+
+    def test_order_items_exact_line_total(self):
+        result = self.tools.order_enquiry_tool(100208)
+        self.assertIn("line total SGD 7.00", result.render())
+        self.assertIn("shiokmart.order_items", result.sources)
+
+    def test_consignment_join(self):
+        self.tools.order_enquiry_tool(consignment="SG1234567890")
+        self.assertIn(("order", 100208), self.repo.calls)
+
+    def test_courier_absent_falls_back(self):
+        result = self.tools.order_enquiry_tool(90001)
+        self.assertIn("No courier match", result.render())
+        self.assertIn("Using orders status", result.render())
+
+    def test_courier_unavailable_not_absence(self):
+        self.sources.config.courier_file.unlink()
+        with self.assertRaises(SourceError):
+            self.tools.order_enquiry_tool(100208)
+
+    def test_duplicate_consignment_rejected(self):
+        path = self.sources.config.courier_file
+        text = path.read_text()
+        path.write_text(text + text.splitlines()[1] + "\n")
+        with self.assertRaisesRegex(SourceError, "duplicate"):
+            self.sources.courier(100208)
+
+    def test_unknown_courier_status(self):
+        self.sources = sources_in(self.folder, "MADE_UP")
+        with self.assertRaisesRegex(SourceError, "unknown"):
+            self.sources.courier(100208)
+
+    def test_missing_csv_columns(self):
+        self.sources.config.courier_file.write_text("order_ref\nSM-100208\n")
+        with self.assertRaisesRegex(SourceError, "columns"):
+            self.sources.courier(100208)
+
+    def test_refund_status_from_refunds(self):
+        self.repo.refund_rows = [{
+            "refund_id": 1, "refund_date": "2026-06-03",
+            "refund_amount": Decimal("3.50"), "status": "PENDING",
+        }]
+        result = self.tools.refund_enquiry_tool(100208)
+        self.assertIn("Refund 1: PENDING", result.render())
+        self.assertIn("shiokmart.refunds", result.sources)
+
+    def test_dump_refunded_status_looks_up_refunds(self):
+        self.repo.order_row["status"] = "REFUNDED"
+        result = self.tools.order_enquiry_tool(100208)
+        self.assertIn(("refunds", 100208), self.repo.calls)
+        self.assertIn("Order status: REFUNDED", result.render())
+
+    def test_refund_missing_record_not_invented(self):
+        self.assertIn("No refund record", self.tools.refund_enquiry_tool(100208).render())
+
+    def test_refund_draft_and_policy_conflict(self):
+        result = self.tools.refund_enquiry_tool(100208)
+        self.assertEqual(result.outcome, "undetermined")
+        self.assertIn("7 versus 14", result.render())
+        self.assertNotIn("NOTE (internal)", result.render())
+        self.assertTrue(any("sha256" in source for source in result.sources))
+
+    def test_refund_delivery_conflict(self):
+        self.repo.order_row["status"] = "CANCELLED"
+        self.assertEqual(self.tools.refund_enquiry_tool(100208).outcome, "undetermined")
+
+    def test_refund_no_delivery_evidence(self):
+        self.repo.order_row["order_id"] = 90001
+        result = self.tools.refund_enquiry_tool(90001)
+        self.assertEqual(result.outcome, "undetermined")
+        self.assertIn("evidence is missing", result.render())
+
+    def test_refund_status_gate(self):
+        sources_in(self.folder, "RTS")
+        self.repo.order_row["status"] = "RTS"
+        # Unknown orders status is never silently mapped.
+        self.assertEqual(self.tools.refund_enquiry_tool(100208).outcome, "undetermined")
+        self.repo.order_row["status"] = "CANCELLED"
+        with patch.object(self.sources, "courier", return_value=(
+            [{"delivery_status": "CANCELLED"}], "synthetic.csv"
+        )):
+            self.assertEqual(self.tools.refund_enquiry_tool(100208).outcome, "ineligible")
+
+    def test_refund_exceeds_order(self):
+        self.repo.refund_rows = [
+            {"refund_id": i, "refund_date": "2026-06-03",
+             "refund_amount": Decimal("6.01"), "status": "PENDING"} for i in (1, 2)
+        ]
+        result = self.tools.refund_enquiry_tool(100208)
+        self.assertIn("SGD 12.02", result.render())
+        self.assertIn("not money paid", result.render())
+
+    def test_unknown_refund_status(self):
+        self.repo.refund_rows = [{"refund_id": 1, "refund_date": "2026-06-03",
+                                 "refund_amount": Decimal("1"), "status": "PAID?"}]
+        with self.assertRaisesRegex(SourceError, "unknown"):
+            self.tools.refund_enquiry_tool(100208)
+
+    def test_policy_dependency_failure(self):
+        self.sources.config.policy_file.unlink()
+        with self.assertRaisesRegex(SourceError, "policy"):
+            self.tools.refund_enquiry_tool(100208)
+
+    def test_unparseable_label_honest_degradation(self):
+        result = self.tools.product_enquiry_tool("SM-1001", True, True)
+        self.assertEqual(result.outcome, "undetermined")
+        self.assertIn("No product label image", result.render())
+        self.assertIn("SGD 3.50", result.render())
+
+    def test_uncertain_ocr_keeps_manual_review_reason(self):
+        from PIL import Image
+
+        image = self.folder / "label_SM-1001.jpg"
+        Image.new("RGB", (20, 20)).save(image)
+        with patch("pytesseract.image_to_data", return_value={
+            "text": ["SM-1001", "unclear"], "conf": [95, 59],
+        }), self.assertRaisesRegex(SourceError, "uncertain"):
+            self.sources.label("SM-1001")
+
+    def test_ocr_verified_sku_and_citation(self):
+        from PIL import Image
+
+        image = self.folder / "label_SM-1001.jpg"
+        Image.new("RGB", (20, 20)).save(image)
+        with patch("pytesseract.image_to_data", return_value={
+            "text": ["SM-1001", "Demo"], "conf": [95, 90],
+        }):
+            result = self.sources.label("SM-1001")
+        self.assertEqual(result["text"], "SM-1001 Demo")
+        self.assertEqual(result["source"], "label_SM-1001.jpg")
+
+    def test_missing_mysql_password_explicit(self):
+        repo = CommerceRepository(replace(settings, mysql_password=""))
+        with self.assertRaisesRegex(SourceError, "MYSQL_PASSWORD"):
+            repo.order(100208)
+
+    def test_remote_database_requires_tls(self):
+        repo = CommerceRepository(replace(settings, mysql_host="remote.invalid",
+                                         mysql_password="synthetic", mysql_ssl_ca=""))
+        with self.assertRaisesRegex(SourceError, "TLS"):
+            repo.order(100208)
+
+    def test_no_model_sql_and_pii_columns(self):
+        captured = []
+        repo = CommerceRepository()
+        with patch.object(repo, "_query", side_effect=lambda sql, args: captured.append((sql, args)) or []):
+            repo.order(100208)
+            repo.items(100208)
+            repo.refunds(100208)
+        self.assertTrue(all(args == (100208,) for _, args in captured))
+        self.assertTrue(all("customer_name" not in sql and "customer_phone" not in sql for sql, _ in captured))
+
+    def test_current_sku_preferred_for_legacy_duplicate(self):
+        repo = CommerceRepository()
+        old = {**self.repo.product_rows[0], "sku": "SMX-123"}
+        with patch.object(repo, "_query", side_effect=[[old], [self.repo.product_rows[0], old]]):
+            self.assertEqual([row["sku"] for row in repo.products("SMX-123")], ["SM-1001"])
+
+    def test_legacy_only_not_silently_removed(self):
+        repo = CommerceRepository()
+        old = {**self.repo.product_rows[0], "sku": "SMX-123"}
+        with patch.object(repo, "_query", side_effect=[[old], [old]]):
+            self.assertEqual([row["sku"] for row in repo.products("SMX-123")], ["SMX-123"])
+
+    def test_invalid_amounts(self):
+        for amount in ("NaN", "-1", None, "not-money"):
+            with self.subTest(amount=amount), self.assertRaises(SourceError):
+                money(amount)

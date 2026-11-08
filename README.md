@@ -45,6 +45,95 @@ To check OCR on a product label:
 python -c "from PIL import Image; import pytesseract; print(pytesseract.image_to_string(Image.open('data/images/product_labels/label_SM-1001.jpg')))"
 ```
 
+## CS Assist application
+
+The entry point is `streamlit run streamlit_rag_frontend.py`. The backend is
+[langraph_rag_backend.py](langraph_rag_backend.py); the three enquiry tools are in
+[shiokmart_tools.py](shiokmart_tools.py).
+
+1. Update the environment using `conda env update -f conda-env.yml`.
+2. Copy `.env.example` to `.env` **only if `.env` does not already exist**.
+   The local template uses `127.0.0.1:3306`, schema `shiokmart`, and user
+   `shiokmart_reader`. Enter its password locally; never send it in chat or commit it.
+3. Import the supplied commerce SQL using MySQL Workbench, then run
+   [scripts/setup_readonly_mysql.sql](scripts/setup_readonly_mysql.sql) as an administrator.
+   Set a strong password for that account using Workbench and unlock it. The script
+   creates a locked account and grants only SELECT on the four approved tables.
+   Do not run the application's queries with a root account.
+4. Run `python scripts/setup_data_layout.py`. This prepares
+   `data/docs/images/label_<SKU>.jpg` and
+   `data/docs/tabular/courier_manifest_jun2026.csv` without overwriting different
+   files or deleting originals. The app also supports the original package layout
+   if the default docs folders are absent. Explicit `.env` path overrides never
+   silently fall back. Refund policy remains under `data/docs/policies`.
+5. Run `python -m unittest discover -s tests -v` for offline harness evals,
+   including the existing label-verification regressions.
+6. Run `streamlit run streamlit_rag_frontend.py --server.address 127.0.0.1`.
+
+**Private single-operator demo only:** order IDs and conversation URLs are not
+customer authentication. Do not deploy publicly until record-level authorization,
+encrypted persistence and retention are implemented. Names and phone numbers are
+not queried at all; user-entered phone/email values are redacted before persistence.
+Do not enter other personal data. Keep the private conversation URL to restore
+that chat after a restart; the UI never lists other visitors' checkpoints.
+
+The generic PDF uploader and web search are intentionally removed: customer files
+cannot override the approved policy or catalog. Local OCR is on demand, after product
+confirmation, and refuses uncertain words/SKU readings. Halal, allergy and bundle
+questions request manual review without claiming a handoff was sent.
+If using a virtualenv rather than the project conda environment, set
+`TESSERACT_CMD` to your local Tesseract executable. This machine's ignored `.env`
+points to an isolated engine under `outputs/ocr-runtime`, leaving global tools alone.
+
+Routing defaults to local deterministic mode; no OpenAI key or API spend is needed.
+The optional intent parser in [shiokmart_intent.py](shiokmart_intent.py) can improve
+natural-language product/routing interpretation: set `ENABLE_LLM_ROUTING=true`,
+enter the course key locally, set `OPENAI_BASE_URL` if the endpoint requires it,
+and enter that endpoint's actual input/output prices per million tokens.
+`API_BUDGET_USD` caps cumulative recorded costs and outstanding conservative
+reservations, with transactional locking before each call. Endpoint timeouts retain
+the reservation because a failed response can still be billed. No silent retries
+double-charge the budget. Request IDs link usage to the trace.
+
+Only the current phone/email-redacted customer enquiry is sent to the optional
+parser, not conversation history, MySQL records, source documents or label images.
+Never enter personal data. SQL, confirmation, safety routing, policy decisions and
+final wording stay local and deterministic. Model-suggested identifiers absent from
+the message are rejected. Parser failures visibly fall back to local routing.
+Model response composition is intentionally not used, so business facts stay local.
+
+Refunds are read-only. Missing courier evidence, conflicting statuses, draft policy,
+missing delivery/report/condition/photo/expiry evidence and unresolved requirement
+3.6 prevent a positive eligibility decision. The policy's more generous window is
+acknowledged rather than incorrectly enforcing seven days. Recorded refund sums
+are checked against the original order value; they are not described as amounts paid.
+
+SQLite checkpoints are in `outputs/chatbot.sqlite`; metadata-only request traces
+(tool, outcome, latency, tokens/cost/reservations) are in `outputs/traces.sqlite`. They contain
+no database credentials, raw tool payloads, names or phones selected from MySQL.
+These local artifacts and the downloaded data remain git-ignored.
+
+For opt-in real MySQL validation, with Docker running:
+`RUN_MYSQL_INTEGRATION=1 python -m unittest tests.test_mysql_integration -v`.
+This starts a temporary MySQL container on a random loopback port, seeds synthetic
+records, verifies all four tables and read-only grants, and removes its own container.
+It never changes the configured ShiokMart database.
+
+### Validation evidence — 7 November 2026
+
+- Unified harness: 73 passing tests; four opt-in MySQL tests skipped in offline mode.
+  This includes the 11 existing label-verification regressions and safety kill-shot
+  paraphrases, confirmation/restart checks, source failures and API-budget tests.
+- Isolated MySQL 8.4: all four integration tests passed, including write rejection
+  and all four table queries. Temporary containers were removed.
+- Local Tesseract 5.5.3 read a supplied product label successfully. Browser checks
+  verified safety routing, honest missing-MySQL-password messaging, persisted
+  conversation reload and new-chat isolation. Changed application files had no
+  editor diagnostics.
+- The configured customer database remains unverified because its password was
+  intentionally left blank. The optional model endpoint was tested with mocks,
+  not a live API key. These are setup prerequisites, not claims of live connectivity.
+
 ## Rules of engagement
 
 1. **No client data in git.** `data/` is git-ignored; keep it that way. Same for `.env` and your API key.
