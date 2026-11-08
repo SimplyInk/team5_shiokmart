@@ -20,6 +20,7 @@ class ToolResult:
     sources: list[str] = field(default_factory=list)
     candidates: list[dict[str, str]] = field(default_factory=list)
     image_sku: str = ""
+    sku: str = ""  # the single product answered, kept for follow-up questions
     business_status: str = ""
     missing_fields: list[str] = field(default_factory=list)
     handoff_reason: str = ""
@@ -115,6 +116,7 @@ class EnquiryTools:
         return self.with_image(ToolResult(outcome, answer, sources), row["sku"])
 
     def with_image(self, result: ToolResult, sku: str) -> ToolResult:
+        result.sku = sku
         image = self.sources.image_path(sku)
         if image:
             name = (str(image.relative_to(self.sources.config.image_dir))
@@ -131,7 +133,8 @@ class EnquiryTools:
         try:
             label = self.sources.label(row["sku"])
         except SourceError as exc:
-            return ToolResult("undetermined", f"{title}\n{exc}", ["shiokmart.catalog"])
+            return ToolResult("undetermined", f"{title}\n{exc}", ["shiokmart.catalog"],
+                              sku=row["sku"])
         value = label["facts"].get(key)
         answer = f"{title}\n{name}: {value}" if value else f"{title}\n{name} is not on the label record."
         return self.with_image(ToolResult("found", answer, [str(label["source"])]), row["sku"])

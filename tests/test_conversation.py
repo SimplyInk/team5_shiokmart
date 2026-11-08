@@ -10,7 +10,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from shiokmart.backend import build_chatbot, safe_message
 from shiokmart.data import SourceError
 from shiokmart.tools import EnquiryTools
-from tests.support import FakeRepository, sources_in
+from tests.conftest import FakeRepository, sources_in
 
 
 class ConversationEvals(unittest.TestCase):
@@ -24,16 +24,15 @@ class ConversationEvals(unittest.TestCase):
         self.addCleanup(self.conn.close)
         self.graph = build_chatbot(SqliteSaver(self.conn), self.tools)
         self.config = {"configurable": {"thread_id": str(uuid.uuid4())}}
-        self.trace = patch("langraph_rag_backend.record_trace")
+        self.trace = patch("shiokmart.backend.record_trace")
         self.trace_mock = self.trace.start()
         self.addCleanup(self.trace.stop)
 
     def turn(self, text):
         return self.graph.invoke({"messages": [safe_message(text)]}, self.config)
 
-    def test_confirmation_and_followup_fresh_lookup(self):
-        self.assertEqual(self.turn("Demo Snack")["outcome"], "confirmation")
-        self.assertEqual(self.turn("yes")["outcome"], "found")
+    def test_single_match_then_followup_fresh_lookup(self):
+        self.assertEqual(self.turn("Demo Snack")["outcome"], "found")
         self.repo.product_rows[0]["unit_price"] = "4.25"
         result = self.turn("what is the price?")
         self.assertIn("SGD 4.25", result["answer"])
@@ -45,9 +44,17 @@ class ConversationEvals(unittest.TestCase):
         restored = sqlite3.connect(self.path / "state.sqlite", check_same_thread=False)
         self.addCleanup(restored.close)
         graph = build_chatbot(SqliteSaver(restored), self.tools)
-        result = graph.invoke({"messages": [safe_message("yes")]}, self.config)
+        result = graph.invoke({"messages": [safe_message("what is the price?")]}, self.config)
         self.assertEqual(result["outcome"], "found")
         self.assertEqual(result["confirmed_sku"], "SM-1001")
+
+    def test_several_matches_pick_by_sku(self):
+        self.repo.product_rows.append({**self.repo.product_rows[0], "sku": "SM-1002"})
+        self.assertEqual(self.turn("Demo Snack")["outcome"], "ambiguous")
+        self.repo.product_rows = self.repo.product_rows[1:]  # the fake ignores the query
+        result = self.turn("SM-1002")
+        self.assertEqual(result["outcome"], "found")
+        self.assertEqual(self.repo.calls[-1], ("products", "SM-1002"))
 
     def test_order_refund_followup(self):
         self.turn("Order 100208")
@@ -61,7 +68,7 @@ class ConversationEvals(unittest.TestCase):
         self.assertFalse(self.repo.calls)
 
     def test_safety_never_calls_tool(self):
-        self.assertEqual(self.turn("Is this halal?")["outcome"], "handoff")
+        self.assertEqual(self.turn("Is this safe for a peanut allergy?")["outcome"], "handoff")
         self.assertFalse(self.repo.calls)
 
     def test_dependency_failure_survives_next_turn(self):
@@ -85,7 +92,7 @@ class ConversationEvals(unittest.TestCase):
     def test_separate_threads(self):
         self.turn("Demo Snack")
         config = {"configurable": {"thread_id": str(uuid.uuid4())}}
-        result = self.graph.invoke({"messages": [safe_message("yes")]}, config)
+        result = self.graph.invoke({"messages": [safe_message("what is the price?")]}, config)
         self.assertEqual(result["outcome"], "clarification")
 
     def test_missing_identifier_preserves_enquiry_intent(self):

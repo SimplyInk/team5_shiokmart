@@ -96,6 +96,10 @@ dependencies:
       # Image handling; opens the product label JPEGs for pytesseract
       - pillow==13.0.0
 
+      # --- Testing -------------------------------------------------------
+      # Used by tests/unit/test_monitoring.py (fixtures)
+      - pytest==8.4.2
+
       # --- User interface ------------------------------------------------
       # Streamlit: web UI for the chatbot
       - streamlit==1.66.1
