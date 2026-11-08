@@ -1,9 +1,9 @@
 """OCR the product label photos with Tesseract (local, no paid API).
 
 Reads   data/images/product_labels/label_<SKU>.jpg
-Writes  data/images/product_labels/.ocr-tesseract/label_<SKU>.txt   (raw OCR text)
-        data/images/product_labels/.ocr-tesseract/label_<SKU>.lines.json (each line, its words and confidence)
-        data/images/product_labels/.ocr-tesseract/index.json         (per-label confidence summary)
+Writes  outputs/ocr-tesseract/label_<SKU>.txt   (raw OCR text)
+        outputs/ocr-tesseract/label_<SKU>.lines.json (each line, its words and confidence)
+        outputs/ocr-tesseract/index.json         (per-label confidence summary)
 
 Usage (from the repository root):
     conda run -n shiokmart python scripts/ocr_labels.py
@@ -15,7 +15,7 @@ or, with the environment active:
 What it does:
 - Reads every label_*.jpg and writes one .txt and one .lines.json per label, plus index.json.
 - Each line gives its text, min_conf (the lowest word, used for checks) and mean_conf, with its words inside.
-- Overwrites the files in .ocr-tesseract/ on each run, so re-running is safe.
+- Overwrites the files in outputs/ocr-tesseract/ on each run, so re-running is safe.
 - Prints one line per SKU and lists labels with any word below 60 confidence. The checks use each line's lowest word confidence (min_conf), not the label average.
 - Needs no API key: Tesseract runs locally, within the course endpoint rule.
 - Does not print OCR text, to keep client data out of logs.
@@ -36,7 +36,7 @@ from PIL import Image
 # REPO = Path(__file__).resolve().parent.parent
 REPO = Path(__file__).resolve().parent.parent.parent
 SRC = REPO / "data" / "images" / "product_labels"
-OUT = SRC / ".ocr-tesseract"
+OUT = REPO / "outputs" / "ocr-tesseract"  # derived output, git-ignored; source images stay in data/
 PSM = 6  # assume a single uniform block of text, which suits a product label
 LANG = "eng"
 
@@ -90,7 +90,7 @@ def main() -> int:
         print(f"No label_*.jpg files found in {SRC}", file=sys.stderr)
         return 1
 
-    OUT.mkdir(exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
     index = {}
     for path in images:
         sku = path.stem.removeprefix("label_")
