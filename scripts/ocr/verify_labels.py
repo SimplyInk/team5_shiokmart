@@ -35,7 +35,6 @@ from pathlib import Path
 
 # REPO = Path(__file__).resolve().parent.parent
 REPO = Path(__file__).resolve().parent.parent.parent
-LABELS = REPO / "data" / "images" / "product_labels"
 OUTPUTS = REPO / "outputs"  # derived files: checked label JSON, OCR output, review queue
 OCR_DIR = OUTPUTS / "ocr-tesseract"
 VLM_FILE = OUTPUTS / "label_checked.json"

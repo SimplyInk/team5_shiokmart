@@ -6,11 +6,11 @@ Writes  outputs/ocr-tesseract/label_<SKU>.txt   (raw OCR text)
         outputs/ocr-tesseract/index.json         (per-label confidence summary)
 
 Usage (from the repository root):
-    conda run -n shiokmart python scripts/ocr_labels.py
+    conda run -n shiokmart python scripts/ocr/ocr_labels.py
 
 or, with the environment active:
     conda activate shiokmart
-    python scripts/ocr_labels.py
+    python scripts/ocr/ocr_labels.py
 
 What it does:
 - Reads every label_*.jpg and writes one .txt and one .lines.json per label, plus index.json.
