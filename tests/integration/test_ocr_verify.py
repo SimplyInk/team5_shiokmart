@@ -1,15 +1,12 @@
 """Known-answer tests for verify_labels.check_label.
 
 Uses invented labels only (no client data). Run from the repository root:
-    python -m unittest scripts/test_verify_labels.py
+    python -m unittest discover -s tests -t .
 """
 
-import sys
 import unittest
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import verify_labels as v  # noqa: E402
+from scripts.ocr import verify_labels as v
 
 
 def line(text, min_conf=95.0):

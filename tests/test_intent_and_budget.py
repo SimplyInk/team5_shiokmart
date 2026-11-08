@@ -14,7 +14,7 @@ from shiokmart.config import settings
 from shiokmart.data import SourceError
 from shiokmart.intent import ParsedIntent, parse_intent, prices, reserve
 from shiokmart.tools import EnquiryTools
-from tests.support import FakeRepository, sources_in
+from tests.conftest import FakeRepository, sources_in
 
 
 class IntentBudgetEvals(unittest.TestCase):
@@ -23,7 +23,7 @@ class IntentBudgetEvals(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.folder = Path(self.temp.name)
         self.local = replace(settings, trace_file=self.folder / "trace.sqlite")
-        self.patch = patch("shiokmart_intent.settings", self.local)
+        self.patch = patch("shiokmart.intent.settings", self.local)
         self.patch.start()
         self.addCleanup(self.patch.stop)
 
@@ -45,7 +45,7 @@ class IntentBudgetEvals(unittest.TestCase):
 
     def test_missing_key_no_model_call(self):
         with patch.dict(os.environ, {"OPENAI_API_KEY": ""}):
-            with patch("shiokmart_intent.ChatOpenAI") as llm, self.assertRaises(SourceError):
+            with patch("shiokmart.intent.ChatOpenAI") as llm, self.assertRaises(SourceError):
                 parse_intent("Where is it?", "no-key")
             llm.assert_not_called()
 
@@ -53,7 +53,7 @@ class IntentBudgetEvals(unittest.TestCase):
         with patch.dict(os.environ, {
             "OPENAI_API_KEY": "synthetic", "MODEL_INPUT_USD_PER_MILLION": "1",
             "MODEL_OUTPUT_USD_PER_MILLION": "1", "API_BUDGET_USD": "1",
-        }), patch("shiokmart_intent.ChatOpenAI") as llm:
+        }), patch("shiokmart.intent.ChatOpenAI") as llm:
             raw = type("Raw", (), {"usage_metadata": {"input_tokens": 50, "output_tokens": 10}})()
             classifier = llm.return_value.with_structured_output.return_value
             classifier.invoke.return_value = {
@@ -75,7 +75,7 @@ class IntentBudgetEvals(unittest.TestCase):
         with patch.dict(os.environ, {
             "OPENAI_API_KEY": "synthetic", "MODEL_INPUT_USD_PER_MILLION": "1",
             "MODEL_OUTPUT_USD_PER_MILLION": "1", "API_BUDGET_USD": "1",
-        }), patch("shiokmart_intent.ChatOpenAI") as llm:
+        }), patch("shiokmart.intent.ChatOpenAI") as llm:
             classifier = llm.return_value.with_structured_output.return_value
             classifier.invoke.return_value = {"parsed": ParsedIntent(intent="unsupported")}
             _, warning = parse_intent("Hello?", "missing-usage")
@@ -89,10 +89,10 @@ class IntentBudgetEvals(unittest.TestCase):
         repo = FakeRepository()
         with closing(sqlite3.connect(":memory:", check_same_thread=False)) as conn:
             graph = build_chatbot(SqliteSaver(conn), EnquiryTools(repo, sources_in(self.folder)))
-            with patch("langraph_rag_backend.enabled", return_value=True), patch(
-                "langraph_rag_backend.parse_intent",
+            with patch("shiokmart.backend.enabled", return_value=True), patch(
+                "shiokmart.backend.parse_intent",
                 return_value=(ParsedIntent(intent="order", order_id=12345), ""),
-            ), patch("langraph_rag_backend.record_trace"):
+            ), patch("shiokmart.backend.record_trace"):
                 result = graph.invoke(
                     {"messages": [safe_message("Where is my parcel?")]},
                     {"configurable": {"thread_id": "synthetic"}},
@@ -104,11 +104,11 @@ class IntentBudgetEvals(unittest.TestCase):
         repo = FakeRepository()
         with closing(sqlite3.connect(":memory:", check_same_thread=False)) as conn:
             graph = build_chatbot(SqliteSaver(conn), EnquiryTools(repo, sources_in(self.folder)))
-            with patch("langraph_rag_backend.enabled", return_value=True), patch(
-                "langraph_rag_backend.parse_intent"
-            ) as parse, patch("langraph_rag_backend.record_trace"):
+            with patch("shiokmart.backend.enabled", return_value=True), patch(
+                "shiokmart.backend.parse_intent"
+            ) as parse, patch("shiokmart.backend.record_trace"):
                 result = graph.invoke(
-                    {"messages": [safe_message("Is it halal?")]},
+                    {"messages": [safe_message("Is it safe for a peanut allergy?")]},
                     {"configurable": {"thread_id": "synthetic"}},
                 )
         self.assertEqual(result["outcome"], "handoff")
@@ -118,7 +118,7 @@ class IntentBudgetEvals(unittest.TestCase):
         from shiokmart.backend import record_trace
 
         reserve(Decimal("1"), Decimal("1"), Decimal("1"), "linked")
-        with patch("langraph_rag_backend.settings", self.local):
+        with patch("shiokmart.backend.settings", self.local):
             record_trace({"configurable": {"thread_id": "test"}}, {
                 "request_id": "linked", "tool_name": "product_enquiry_tool", "outcome": "found",
             })

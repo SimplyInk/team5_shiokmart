@@ -254,6 +254,8 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
         }
         if intent == "product" and result.outcome not in {"found", "undetermined"}:
             updates["confirmed_sku"] = ""
+        elif intent == "product" and result.sku:
+            updates["confirmed_sku"] = result.sku
         if result.order_id is not None:
             updates["order_id"] = result.order_id
         return updates

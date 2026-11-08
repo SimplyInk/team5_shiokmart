@@ -19,7 +19,7 @@ import pymysql
 from shiokmart.config import settings
 from shiokmart.data import CommerceRepository, SourceError
 from shiokmart.tools import EnquiryTools
-from tests.support import sources_in
+from tests.conftest import sources_in
 
 
 @unittest.skipUnless(os.getenv("RUN_MYSQL_INTEGRATION") == "1", "Opt-in isolated Docker/MySQL test")
