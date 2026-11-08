@@ -10,6 +10,16 @@ This directory contains the **project scope, client requirements, and grading ru
 
 - **[HARNESS_CHECKLIST.md](HARNESS_CHECKLIST.md)** — Grading rubric (8 criteria). Shows what judges will look for on demo day: Grounding, Citations, Guardrails, Error Handling, State, Human-in-Loop, Observability, Evals. Includes anti-patterns that lose marks.
 
+- **[source/](source/)** — The two course PDFs, unchanged from the instructor:
+  - `Capstone_Briefing.pdf` — course-wide briefing: marking rubric and weights, instant deductions, the four rules, budget (US$50 per team), deliverables.
+  - `BRIEFING_team5_shiokmart.pdf` — team-specific briefing for ShiokMart (31 Oct 2026).
+
+  These are the authority on marking and course rules. The markdown files above are the team's working copies. If they disagree, the PDF wins and the markdown should be corrected.
+
+## Known conflicts
+
+- **Demo length.** The team briefing says 5-minute pitch, 10-minute live demo, 8-minute architecture Q&A. `CHECKPOINTS.md` and `CLIENT_BRIEF.md` say 5 minutes for the pitch, 5 for the demo, then Q&A. Confirm with the instructor before rehearsing.
+
 ## Quick Reference
 
 | When | What | Where |
@@ -26,4 +36,4 @@ This directory contains the **project scope, client requirements, and grading ru
 
 ---
 
-*Last updated: 8 Nov 2026*
+*Last updated: 8 Nov 2026 (added source/ PDFs and the demo-length conflict)*

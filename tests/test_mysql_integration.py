@@ -88,10 +88,17 @@ class MySQLIntegration(unittest.TestCase):
                     "INSERT INTO refunds VALUES (1,100208,'2026-06-03',3.50,'synthetic','PENDING')"
                 )
                 cursor.execute("CREATE USER 'shiokmart_reader'@'%%' IDENTIFIED BY %s", (cls.password,))
-                for table in ("orders", "order_items", "catalog", "refunds"):
-                    cursor.execute(f"GRANT SELECT ON shiokmart.{table} TO 'shiokmart_reader'@'%'")
+                # Same column lists as scripts/setup/mysql_schema.sql (no PII, no refund reason).
+                reader_columns = {
+                    "catalog": "sku, product_name, brand, unit_price, net_weight_g, storage_type, status",
+                    "orders": "order_id, order_date, order_total, shipping_fee, channel, status",
+                    "order_items": "line_id, order_id, sku, qty, unit_price",
+                    "refunds": "refund_id, order_id, refund_date, refund_amount, status",
+                }
+                for table, columns in reader_columns.items():
+                    cursor.execute(f"GRANT SELECT ({columns}) ON shiokmart.{table} TO 'shiokmart_reader'@'%'")
             admin.commit()
-        cls.config = replace(settings, mysql_port=cls.port, mysql_password=cls.password)
+        cls.config = replace(settings, mysql_port=cls.port, mysql_user="shiokmart_reader", mysql_password=cls.password)
         cls.repo = CommerceRepository(cls.config)
         cls.tools = EnquiryTools(cls.repo, sources_in(Path(cls.temp.name)))
 
