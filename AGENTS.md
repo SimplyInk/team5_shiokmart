@@ -412,7 +412,108 @@ Example:
 
 ---
 
-### 2. **README for Non-Obvious Directories**
+### 2. **Documentation Filing Convention: All Docs Live in `/docs` Subdirectories**
+
+**Rule:** ALL documentation files must be filed in the appropriate `docs/` subdirectory. NO markdown files at root level except `README.md` and `AGENTS.md`.
+
+**Why:** Keep root level clean; makes navigation predictable for team and judges; enables proper organization of 20+ documentation files.
+
+**Filing Decision Tree:**
+
+```
+Is this documentation about...?
+
+├─ Project scope/requirements/grading?        → docs/project-brief/
+│  ├─ CLIENT_BRIEF.md (what we're building)
+│  ├─ CHECKPOINTS.md (weekly milestones)
+│  └─ HARNESS_CHECKLIST.md (8 grading criteria)
+│
+├─ System architecture/design?                → docs/architecture/
+│  ├─ ARCHITECTURE.md (5-layer design)
+│  ├─ solution_architecture_design.md (diagrams)
+│  ├─ domain_model.md (entities & relationships)
+│  └─ customer_path.mmd (user flows)
+│
+├─ Data model/schema/quality issues?          → docs/data/
+│  ├─ er_diagram.md (MySQL schema)
+│  ├─ data_audit.md (issues found)
+│  ├─ data_quality_report.md (how we fixed them)
+│  └─ refund_exceeds_order_report.md (findings)
+│
+├─ Architecture decisions & rationale?        → docs/decisions/
+│  └─ DECISIONS.md (6 ADRs with context)
+│
+├─ Process, setup, team, timeline, risks?     → docs/process/
+│  ├─ SETUP.md (developer environment)
+│  ├─ TEAM_CHARTER.md (roles & authority)
+│  ├─ RISK_LOG.md (risks & mitigations)
+│  ├─ TIMELINE.md (weekly schedule)
+│  ├─ FILE_ORGANIZATION.md (file structure)
+│  └─ [RULES.md] (future process docs)
+│
+├─ Budget, spend, observability metrics?      → docs/monitoring/
+│  └─ spend_log.md (API spend tracking)
+│
+└─ Analysis, audit, review reports?           → docs/review/
+   ├─ FOLDER_STRUCTURE_REVIEW.md (code hygiene audit)
+   ├─ DOCS_ORGANIZATION_REPORT.md (detailed analysis)
+   └─ REFACTORING_COMPLETE.md (change summary)
+```
+
+**Process for Agents Creating New Docs:**
+
+1. **Identify category** — Use the decision tree above
+2. **Verify subdirectory exists** — If not, create it and add README.md explaining purpose
+3. **Add master index entry** — Update docs/INDEX.md with new doc + description
+4. **Update cross-references** — If other docs link to it, update those links
+5. **Commit in same PR** — All doc changes in one commit with clear message
+
+**Example — Adding New Documentation:**
+
+Scenario: Agent creates a "PRODUCTION_RUNBOOK.md" for deployment procedures.
+
+```bash
+# 1. Determine category: "Process & Operations" → docs/process/
+
+# 2. Create file
+docs/process/PRODUCTION_RUNBOOK.md
+(with docstring explaining when to use it)
+
+# 3. Update INDEX.md
+# Add to "📋 Process & Organization" section:
+# - [PRODUCTION_RUNBOOK.md](process/PRODUCTION_RUNBOOK.md) — Deployment checklist
+
+# 4. Update cross-references
+# If SETUP.md mentions "see deployment guide" → update link to process/PRODUCTION_RUNBOOK.md
+
+# 5. Commit with clear message
+git add docs/process/PRODUCTION_RUNBOOK.md docs/INDEX.md
+git commit -m "docs(process): add deployment runbook
+
+- Step-by-step production deployment checklist
+- Rollback procedures
+- Monitoring post-deploy
+- References: docs/process/SETUP.md, docs/monitoring/spend_log.md
+
+See docs/INDEX.md for full documentation map."
+```
+
+**Root-Level Exception Rules:**
+
+The following files MAY stay at root level (all others must move to docs/):
+- ✅ `README.md` — Project entry point (GitHub displays automatically)
+- ✅ `AGENTS.md` — Team coding standards (frequently referenced)
+- ❌ Everything else → goes into `docs/` subdirectories
+
+**If you create a file at root and realize it should be in docs/:**
+```bash
+git mv <filename> docs/<category>/<filename>
+# Git will track it as a rename, keeping history clean
+```
+
+---
+
+### 3. **README for Non-Obvious Directories**
 
 **Rule:** Directories with significant logic (e.g., `scripts/`, `tests/`) have a `README.md`.
 
