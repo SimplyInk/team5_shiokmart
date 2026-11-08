@@ -152,17 +152,97 @@ result = repo.query(sql)  # If this fails, Streamlit dies
 
 ### 7. **Observability by Default**
 
-**Rule:** Every API request logs its intent, tool calls, latency, and token cost. The team tracks cumulative spend weekly against budget.
+**Rule:** Every LLM API call is automatically tracked with tokens, cost, and latency. The team can query spend at any time via the monitoring module or Streamlit UI.
 
 **Applies To:**
-- LLM API calls (via `langchain_openai.ChatOpenAI`)
-- Database queries (timing in `shiokmart/data.py`)
-- OCR processing (logged in `scripts/ocr/`)
+- LLM API calls (intent parsing via `langchain_openai.ChatOpenAI`)
+- All requests logged with: timestamp, thread_id, intent, tool, tokens, cost
+- Database latency measured (but not token-metered, as it's not LLM)
+- OCR latency measured separately from LLM costs
 
-**Evidence:**
-- `docs/spend_log.md` — updated weekly with cumulative cost
-- `test_intent_and_budget.py` — verifies spend is tracked
-- `scripts/monitoring/check_api.py` — budget audit tool
+**Token Tracking Architecture:**
+
+```
+User Message → LLM Call (intent.py) → [A] Reserve ceiling → [B] Charge actual cost
+                                       ↓
+                                    llm_calls table (call-level)
+                                       ↓
+                                    requests table (request-level)
+                                       ↓
+                        shiokmart/monitoring.py (aggregation functions)
+                                       ↓
+                    Streamlit sidebar widget + CSV/JSON export
+```
+
+**Key Functions (shiokmart/monitoring.py):**
+
+```python
+# Per-conversation cost
+cost_by_thread(thread_id) → {request_count, input_tokens, output_tokens, cost_usd, tools_used}
+
+# All-time totals
+spend_summary() → {requests, input_tokens, output_tokens, cost_usd, reserved_calls}
+
+# Daily trend
+cost_trend(days=7) → [{date, request_count, cost_usd}, ...]
+
+# Budget status
+get_budget_status(budget_usd="10.00") → {percent_used, remaining_usd, status, days_until_exhausted}
+
+# Export for audit
+export_usage_report(format='csv'|'json', output_path='reports/usage.csv')
+```
+
+**Data Stored In:**
+- `outputs/traces.sqlite` — Persistent across app restarts
+- `llm_calls` table — Each API call with reservation/completion status
+- `requests` table — Each request linking back to llm_calls by request_id
+
+**Setup:**
+
+Add to `.env`:
+```bash
+# Budget limit (prevents overspend)
+API_BUDGET_USD=10.00
+
+# Model pricing for budget reservation
+OPENAI_MODEL=gpt-4o-mini
+MODEL_INPUT_USD_PER_MILLION=0.15
+MODEL_OUTPUT_USD_PER_MILLION=0.60
+```
+
+**Evidence & Demo Day:**
+
+- ✅ Streamlit sidebar (📊 Usage & Monitoring) shows current conversation cost
+- ✅ Budget status widget with progress bar (red/yellow/green)
+- ✅ 7-day cost trend chart
+- ✅ Download CSV/JSON reports for external audit
+- ✅ Query database directly for detailed analysis
+- ✅ `docs/monitoring/TOKEN_TRACKING.md` — Complete guide with examples
+
+**Example Queries:**
+
+```sql
+-- Cost per conversation thread
+SELECT thread_id, COUNT(*) as requests, SUM(CAST(cost_usd as REAL)) as total_cost
+FROM requests GROUP BY thread_id ORDER BY total_cost DESC;
+
+-- Daily budget utilization
+SELECT DATE(DATETIME(created_at, 'unixepoch')) as day,
+       SUM(CAST(cost_usd as REAL)) as daily_cost
+FROM requests GROUP BY day ORDER BY day DESC;
+
+-- Most expensive tools
+SELECT tool, COUNT(*) as uses, SUM(CAST(cost_usd as REAL)) as total_cost
+FROM requests WHERE tool != '' GROUP BY tool ORDER BY total_cost DESC;
+```
+
+**References:**
+- Source: `shiokmart/monitoring.py` (350+ LOC)
+- UI integration: `shiokmart/app.py` (sidebar widget)
+- Tests: `tests/unit/test_monitoring.py`
+- Documentation: `docs/monitoring/TOKEN_TRACKING.md`
+- Manifest: `conda-env.yml` (no new dependencies)
 
 ---
 

@@ -2,6 +2,7 @@
 
 import logging
 import uuid
+from decimal import Decimal
 
 import streamlit as st
 from langchain_core.messages import AIMessage, HumanMessage
@@ -9,6 +10,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from shiokmart.backend import chatbot, safe_message, spend_summary
 from shiokmart.data import LocalSources, SourceError
 from shiokmart.intent import enabled
+from shiokmart.monitoring import cost_by_thread, cost_trend, get_budget_status, export_usage_report
 
 st.set_page_config(page_title="ShiokMart CS Assist", page_icon="🛒")
 st.title("ShiokMart CS Assist")
@@ -103,10 +105,79 @@ if state.get("tool_name"):
         })
 try:
     usage = spend_summary()
+    
+    # Monitoring section in sidebar
+    with st.sidebar.expander("📊 Usage & Monitoring", expanded=False):
+        st.caption("This conversation thread:")
+        thread_cost = cost_by_thread(st.session_state.thread_id)
+        st.metric("Requests", thread_cost["request_count"])
+        col1, col2 = st.columns(2)
+        with col1:
+            st.metric("Input Tokens", thread_cost["input_tokens"])
+        with col2:
+            st.metric("Output Tokens", thread_cost["output_tokens"])
+        st.metric("Cost (USD)", f"${thread_cost['cost_usd']}")
+        
+        if thread_cost["tools_used"]:
+            st.caption(f"Tools used: {', '.join(thread_cost['tools_used'])}")
+        
+        # Budget status (if API_BUDGET_USD is set)
+        import os
+        try:
+            budget = os.getenv("API_BUDGET_USD", "")
+            if budget:
+                budget_status = get_budget_status(Decimal(budget))
+                st.caption("Budget Status:")
+                st.progress(
+                    min(float(budget_status["percent_used"]) / 100, 1.0),
+                    text=f"{budget_status['percent_used']:.1f}% used"
+                )
+                status_col1, status_col2 = st.columns(2)
+                with status_col1:
+                    st.metric("Remaining", f"${budget_status['remaining_usd']}")
+                with status_col2:
+                    st.metric("Status", budget_status["status"].upper())
+                
+                if budget_status["days_until_exhausted"]:
+                    st.caption(
+                        f"At current rate: {budget_status['days_until_exhausted']:.1f} days remaining"
+                    )
+        except (ValueError, TypeError):
+            pass  # Budget not configured or invalid
+        
+        # Export button
+        col1, col2 = st.columns(2)
+        with col1:
+            csv_report = export_usage_report(format="csv")
+            st.download_button(
+                label="📥 Download CSV",
+                data=csv_report,
+                file_name=f"shiokmart_usage_{st.session_state.thread_id[:8]}.csv",
+                mime="text/csv",
+            )
+        with col2:
+            json_report = export_usage_report(format="json")
+            st.download_button(
+                label="📥 Download JSON",
+                data=json_report,
+                file_name=f"shiokmart_usage_{st.session_state.thread_id[:8]}.json",
+                mime="application/json",
+            )
+        
+        # Daily trend
+        try:
+            trend = cost_trend(days=7)
+            if trend:
+                st.caption("7-day cost trend:")
+                trend_data = {t["date"]: float(t["cost_usd"]) for t in trend}
+                st.line_chart(trend_data, x_label="Date", y_label="Cost (USD)")
+        except Exception:
+            pass  # Trend unavailable
+    
     st.sidebar.caption(
-        f"Local requests: {usage['requests']} · API tokens: "
-        f"{usage['input_tokens']} in / {usage['output_tokens']} out · "
-        f"API spend/reservations: USD {usage['cost_usd']}\n"
+        f"All-time totals: {usage['requests']} requests · "
+        f"API tokens: {usage['input_tokens']} in / {usage['output_tokens']} out · "
+        f"Spend: USD {usage['cost_usd']}\n"
         + ("Optional LLM intent parsing; all business facts stay local."
            if enabled() else "Local routing enabled; no new model calls.")
     )
