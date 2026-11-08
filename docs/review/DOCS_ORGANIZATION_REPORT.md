@@ -229,7 +229,7 @@ docs/
 # Risk Log
 
 ## R-001: API Cost Overrun
-- **Risk:** OpenAI API calls exceed budget ($500/month)
+- **Risk:** OpenAI API calls exceed the US$50 team budget (hard cap)
 - **Probability:** Medium
 - **Impact:** High
 - **Mitigation:** Rate limiting, query caching, spend alerts

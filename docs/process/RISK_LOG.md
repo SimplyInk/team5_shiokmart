@@ -21,7 +21,7 @@
 
 ### R-001: API Cost Overrun 🔴 CRITICAL
 
-**Risk Statement:** OpenAI API calls exceed budget ($500/month for 4-week demo prep)
+**Risk Statement:** OpenAI API calls exceed the US$50 team budget (hard cap for the whole project, per the course brief)
 
 **Probability:** Medium (50%)  
 **Impact:** High ($$$, could derail project if unfunded)  
