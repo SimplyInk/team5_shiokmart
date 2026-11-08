@@ -47,7 +47,7 @@ python -c "from PIL import Image; import pytesseract; print(pytesseract.image_to
 
 ## CS Assist application
 
-The entry point is `streamlit run shiokmart/app.py`. The backend is in
+The entry point is `python -m streamlit run shiokmart/app.py`. The backend is in
 [shiokmart/backend.py](shiokmart/backend.py); the three enquiry tools are in
 [shiokmart/tools.py](shiokmart/tools.py).
 
@@ -68,7 +68,7 @@ The entry point is `streamlit run shiokmart/app.py`. The backend is in
    silently fall back. Refund policy remains under `data/docs/policies`.
 5. Run `python -m unittest discover -s tests -v` for offline harness evals,
    including the existing label-verification regressions.
-6. Run `streamlit run shiokmart/app.py --server.address 127.0.0.1`.
+6. Run `python -m streamlit run shiokmart/app.py --server.address 127.0.0.1` from the project root (plain `streamlit run` cannot find the `shiokmart` package).
 
 **Private single-operator demo only:** order IDs and conversation URLs are not
 customer authentication. Do not deploy publicly until record-level authorization,

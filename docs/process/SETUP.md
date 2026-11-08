@@ -163,7 +163,7 @@ pytest tests/ -v
 
 ```bash
 # Terminal 1: Start Streamlit app
-streamlit run shiokmart/app.py
+python -m streamlit run shiokmart/app.py
 
 # Terminal 2: Check API is responding
 curl http://localhost:5000/api/health
@@ -200,7 +200,7 @@ curl http://localhost:5000/api/health
 - Check MySQL is running: `mysql -u root -p -e "SELECT 1;"`
 - Check `.env` has correct credentials
 - Check Python environment is activated: `which python` (Unix) or `where python` (Windows)
-- Check logs: `streamlit run shiokmart/app.py 2>&1` (shows errors)
+- Check logs: `python -m streamlit run shiokmart/app.py 2>&1` (shows errors)
 
 ---
 
@@ -240,7 +240,7 @@ lsof -i :8501  # Find process ID
 kill -9 <PID>  # Kill it
 
 # Or start on different port:
-streamlit run shiokmart/app.py --server.port 8502
+python -m streamlit run shiokmart/app.py --server.port 8502
 ```
 
 ---
