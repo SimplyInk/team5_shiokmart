@@ -23,8 +23,9 @@ import sys
 from decimal import Decimal
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parent.parent.parent  # scripts/ocr/ -> repo root
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # label_store.py and spend_log.py live in scripts/
 import label_store  # noqa: E402
 import spend_log  # noqa: E402
 

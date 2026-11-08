@@ -12,8 +12,8 @@ Usage (from the repository root):
 Member name: the SPEND_MEMBER variable in .env if set, otherwise git's user.name.
 
 Budget: the limits live in budget.yaml at the repo root (team cap, demo reserve, team pool,
-buffer, per-member cap). check_budget() refuses a paid call that would pass a member's cap or
-the team pool. The demo reserve is never used for build work.
+per-member maximum = team pool / members). check_budget() refuses a paid call that would pass
+the member's share (API_BUDGET_USD in .env) or the team pool. The demo reserve is never used for build work.
 """
 
 from __future__ import annotations
@@ -40,31 +40,43 @@ class BudgetError(RuntimeError):
     """Raised before a paid call when it would pass a member's cap or the team pool."""
 
 
-def load_budget(path: Path = BUDGET_FILE) -> dict[str, Decimal | bool | int]:
+def load_budget(path: Path = BUDGET_FILE) -> dict[str, Decimal | int]:
     """Read budget.yaml. Missing or invalid values stop the run; they are never guessed."""
     import yaml  # PyYAML: installed in the shiokmart environment
 
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    keys = ["team_cap_usd", "demo_reserve_usd", "team_pool_usd", "buffer_usd", "per_member_usd", "warn_fraction"]
-    missing = [k for k in keys + ["members", "buffer_released"] if k not in raw]
+    keys = ["team_cap_usd", "demo_reserve_usd", "team_pool_usd", "warn_fraction", "members"]
+    missing = [k for k in keys if k not in raw]
     if missing:
         raise BudgetError(f"budget.yaml is missing: {missing}")
-    budget: dict[str, Decimal | bool | int] = {k: Decimal(str(raw[k])) for k in keys}
+    budget: dict[str, Decimal | int] = {k: Decimal(str(raw[k])) for k in keys if k != "members"}
     budget["members"] = int(raw["members"])
-    budget["buffer_released"] = bool(raw["buffer_released"])
-    if budget["team_pool_usd"] + budget["demo_reserve_usd"] + budget["buffer_usd"] > budget["team_cap_usd"]:
-        raise BudgetError("budget.yaml: pool + demo reserve + buffer is more than the team cap")
-    if budget["per_member_usd"] * budget["members"] > budget["team_pool_usd"]:
-        raise BudgetError("budget.yaml: per-member caps add up to more than the team pool")
+    if budget["members"] < 1:
+        raise BudgetError("budget.yaml: members must be at least 1")
+    if budget["team_pool_usd"] + budget["demo_reserve_usd"] > budget["team_cap_usd"]:
+        raise BudgetError("budget.yaml: team pool + demo reserve is more than the team cap")
     return budget
 
 
+def per_member_max(budget: dict) -> Decimal:
+    """Most one person may spend: the team pool shared equally between members."""
+    return budget["team_pool_usd"] / budget["members"]
+
+
+def member_share(member_env: str | None = None) -> Decimal:
+    """This member's share, from API_BUDGET_USD in .env. No default: a missing share stops the run."""
+    raw = os.getenv("API_BUDGET_USD", "") if member_env is None else member_env
+    if not raw:
+        raise BudgetError("API_BUDGET_USD is not set in .env (default is 4.00).")
+    try:
+        return Decimal(raw)
+    except Exception as exc:  # noqa: BLE001 - any bad value is refused
+        raise BudgetError(f"API_BUDGET_USD is not a number: {raw!r}") from exc
+
+
 def team_limit(budget: dict) -> Decimal:
-    """Most the build work may spend: the pool, plus the buffer only once it is released."""
-    limit = budget["team_pool_usd"]
-    if budget["buffer_released"]:
-        limit += budget["buffer_usd"]
-    return limit
+    """Most the build work may spend in total: the team pool."""
+    return budget["team_pool_usd"]
 
 
 def cost_usd(input_tokens: int, output_tokens: int) -> Decimal:
@@ -108,17 +120,26 @@ def member_total_usd(member: str, rows: list[dict] | None = None) -> Decimal:
 def check_budget(next_cost: Decimal, member: str | None = None) -> None:
     """Call before every paid request. Raises BudgetError instead of spending past a limit.
 
-    Two limits apply: this member's cap (per_member_usd) and the team pool (team_pool_usd,
-    plus the buffer once it is released). Warnings are printed as the pool or a cap fills up.
+    Three limits apply:
+      - the member's share (API_BUDGET_USD in .env), which must not exceed per_member_max;
+      - the team pool (team_pool_usd).
+    Warnings are printed as the pool or a share fills up.
     """
     budget = load_budget()
     member = member or member_name()
+    share = member_share()
+    max_each = per_member_max(budget)
+    if share > max_each:
+        raise BudgetError(
+            f"API_BUDGET_USD={share} is above the team maximum of US${max_each} per person "
+            "(budget.yaml). Change it only by team agreement."
+        )
     rows = load_rows()
     mine = member_total_usd(member, rows) + next_cost
     team = total_usd(rows) + next_cost
-    if mine > budget["per_member_usd"]:
+    if mine > share:
         raise BudgetError(
-            f"{member} would reach US${mine}, over the per-member cap of US${budget['per_member_usd']}. "
+            f"{member} would reach US${mine}, over their share of US${share}. "
             "Stop paid calls and check with the team."
         )
     if team > team_limit(budget):
@@ -129,8 +150,8 @@ def check_budget(next_cost: Decimal, member: str | None = None) -> None:
     warn_at = budget["warn_fraction"]
     if team >= warn_at * team_limit(budget):
         print(f"WARNING: team build spend US${team} has passed {warn_at:.0%} of the pool.")
-    if mine >= warn_at * budget["per_member_usd"]:
-        print(f"WARNING: {member} has passed {warn_at:.0%} of their cap (US${mine}).")
+    if mine >= warn_at * share:
+        print(f"WARNING: {member} has passed {warn_at:.0%} of their share (US${mine}).")
 
 
 def record(script: str, labels: int, input_tokens: int | None, output_tokens: int | None,
@@ -185,14 +206,14 @@ def report() -> str:
         "",
         f"**Total so far: US${total}**. Team build pool US${limit} ({total / limit:.0%} used). "
         f"Demo reserve US${budget['demo_reserve_usd']} (not for build work). "
-        f"Buffer US${budget['buffer_usd']}, {'released' if budget['buffer_released'] else 'held'}.",
+        f"Maximum per person US${per_member_max(budget)}.",
         "",
         "| Member | Spent (US$) | Cap (US$) |",
         "|---|---|---|",
     ]
     members = sorted({r["member"] for r in rows})
     for m in members:
-        lines.append(f"| {m} | {member_total_usd(m, rows)} | {budget['per_member_usd']} |")
+        lines.append(f"| {m} | {member_total_usd(m, rows)} | {per_member_max(budget)} (max) |")
     lines.append("")
     return "\n".join(lines)
 
