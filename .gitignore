@@ -203,3 +203,5 @@ Icon?
 
 # generated files
 outputs/
+# Label scan store (durable: scan history and review flags). Never commit.
+db/
