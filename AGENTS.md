@@ -202,8 +202,8 @@ export_usage_report(format='csv'|'json', output_path='reports/usage.csv')
 
 Add to `.env`:
 ```bash
-# Budget limit (prevents overspend)
-API_BUDGET_USD=10.00
+# Your share of the team budget, set in your own .env (default US$4.00; team maximum US$8.00, agreed by the team)
+API_BUDGET_USD=4.00
 
 # Model pricing for budget reservation
 OPENAI_MODEL=gpt-4o-mini

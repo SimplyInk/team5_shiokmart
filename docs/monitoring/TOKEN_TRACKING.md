@@ -73,7 +73,7 @@ Add to `.env`:
 
 ```bash
 # API Budget (USD)
-API_BUDGET_USD=10.00
+API_BUDGET_USD=4.00
 
 # Model pricing (for budget reservation; must match your OpenAI plan)
 OPENAI_MODEL=gpt-4o-mini
