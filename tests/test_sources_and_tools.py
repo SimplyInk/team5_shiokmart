@@ -5,9 +5,9 @@ from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
-from shiokmart_config import settings
-from shiokmart_data import CommerceRepository, SourceError
-from shiokmart_tools import EnquiryTools, money
+from shiokmart.config import settings
+from shiokmart.data import CommerceRepository, SourceError
+from shiokmart.tools import EnquiryTools, money
 from tests.support import FakeRepository, sources_in
 
 

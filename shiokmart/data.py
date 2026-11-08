@@ -10,7 +10,7 @@ from typing import Any
 import pymysql
 from pymysql.cursors import DictCursor
 
-from shiokmart_config import ROOT, Settings, settings
+from shiokmart.config import ROOT, Settings, settings
 
 
 class SourceError(RuntimeError):

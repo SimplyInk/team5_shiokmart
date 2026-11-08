@@ -20,11 +20,11 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 
-from shiokmart_config import settings
-from shiokmart_data import SourceError
-from shiokmart_guardrails import input_guard, output_guard, redact
-from shiokmart_intent import enabled, parse_intent
-from shiokmart_tools import EnquiryTools, ToolResult
+from shiokmart.config import settings
+from shiokmart.data import SourceError
+from shiokmart.guardrails import input_guard, output_guard, redact
+from shiokmart.intent import enabled, parse_intent
+from shiokmart.tools import EnquiryTools, ToolResult
 
 
 class ChatState(TypedDict, total=False):

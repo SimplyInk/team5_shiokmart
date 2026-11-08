@@ -6,9 +6,9 @@ import uuid
 import streamlit as st
 from langchain_core.messages import AIMessage, HumanMessage
 
-from langraph_rag_backend import chatbot, safe_message, spend_summary
-from shiokmart_data import LocalSources, SourceError
-from shiokmart_intent import enabled
+from shiokmart.backend import chatbot, safe_message, spend_summary
+from shiokmart.data import LocalSources, SourceError
+from shiokmart.intent import enabled
 
 st.set_page_config(page_title="ShiokMart CS Assist", page_icon="🛒")
 st.title("ShiokMart CS Assist")

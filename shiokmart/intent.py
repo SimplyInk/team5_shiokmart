@@ -11,9 +11,9 @@ from langchain_openai import ChatOpenAI
 from openai import OpenAIError
 from pydantic import BaseModel, Field, ValidationError
 
-from shiokmart_config import settings
-from shiokmart_data import SourceError
-from shiokmart_guardrails import redact
+from shiokmart.config import settings
+from shiokmart.data import SourceError
+from shiokmart.guardrails import redact
 
 
 class ParsedIntent(BaseModel):

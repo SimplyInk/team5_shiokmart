@@ -8,12 +8,12 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from langraph_rag_backend import build_chatbot, safe_message
+from shiokmart.backend import build_chatbot, safe_message
 from langgraph.checkpoint.sqlite import SqliteSaver
-from shiokmart_config import settings
-from shiokmart_data import SourceError
-from shiokmart_intent import ParsedIntent, parse_intent, prices, reserve
-from shiokmart_tools import EnquiryTools
+from shiokmart.config import settings
+from shiokmart.data import SourceError
+from shiokmart.intent import ParsedIntent, parse_intent, prices, reserve
+from shiokmart.tools import EnquiryTools
 from tests.support import FakeRepository, sources_in
 
 
@@ -115,7 +115,7 @@ class IntentBudgetEvals(unittest.TestCase):
         parse.assert_not_called()
 
     def test_trace_links_actual_usage_to_request(self):
-        from langraph_rag_backend import record_trace
+        from shiokmart.backend import record_trace
 
         reserve(Decimal("1"), Decimal("1"), Decimal("1"), "linked")
         with patch("langraph_rag_backend.settings", self.local):

@@ -2,8 +2,8 @@ from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
-from shiokmart_config import settings
-from shiokmart_data import CommerceRepository, LocalSources
+from shiokmart.config import settings
+from shiokmart.data import CommerceRepository, LocalSources
 
 POLICY = (
     "SHIOKMART RETURNS & REFUNDS POLICY (v3 DRAFT)\n"

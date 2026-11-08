@@ -1,6 +1,6 @@
 import unittest
 
-from shiokmart_guardrails import input_guard, output_guard, redact
+from shiokmart.guardrails import input_guard, output_guard, redact
 
 
 class GuardrailEvals(unittest.TestCase):

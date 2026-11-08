@@ -7,9 +7,9 @@ from unittest.mock import patch
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 
-from langraph_rag_backend import build_chatbot, safe_message
-from shiokmart_data import SourceError
-from shiokmart_tools import EnquiryTools
+from shiokmart.backend import build_chatbot, safe_message
+from shiokmart.data import SourceError
+from shiokmart.tools import EnquiryTools
 from tests.support import FakeRepository, sources_in
 
 

@@ -5,8 +5,8 @@ from decimal import Decimal, InvalidOperation
 import re
 from typing import Any
 
-from shiokmart_data import CommerceRepository, LocalSources, SourceError
-from shiokmart_guardrails import output_guard
+from shiokmart.data import CommerceRepository, LocalSources, SourceError
+from shiokmart.guardrails import output_guard
 
 ORDER_STATUSES = {"DELIVERED", "CANCELLED", "REFUND", "REFUNDED", "PARTIAL_REFUND",
                   "PENDING", "SHIPPED", "PROCESSING"}

@@ -16,9 +16,9 @@ from pathlib import Path
 
 import pymysql
 
-from shiokmart_config import settings
-from shiokmart_data import CommerceRepository, SourceError
-from shiokmart_tools import EnquiryTools
+from shiokmart.config import settings
+from shiokmart.data import CommerceRepository, SourceError
+from shiokmart.tools import EnquiryTools
 from tests.support import sources_in
 
 
