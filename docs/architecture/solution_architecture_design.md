@@ -41,8 +41,7 @@ not resolution of the outstanding production decisions below.
   bypassed. Final wording stays local; model response composition is not used.
 - The supplied dump uses `REFUNDED`, while the design mentions `REFUND`; both
   trigger refunds-table retrieval, with the original orders status preserved.
-- The requested `data/docs/images` and `data/docs/tabular` layout is prepared by
-  `scripts/setup_data_layout.py`; original downloaded sources are preserved.
+- The source files are used where the team zip puts them (`data/images/product_labels/`, `data/tabular/`). Nothing is copied or renamed.
 - Metadata-only request traces record tool, outcome and latency; checkpoint state
   retains redacted chat text. Both live in ignored `outputs/`. Private URLs resume
   the current conversation, but are not authorization. This app must remain a

@@ -119,17 +119,12 @@ class LocalSources:
         self.config = config
 
     def courier_path(self) -> Path:
-        path = self.config.courier_file
-        default = ROOT / "data/docs/tabular/courier_manifest_jun2026.csv"
-        legacy = ROOT / "data/tabular/courier_manifest_jun2026.csv"
-        return legacy if path == default and not path.exists() else path
+        return self.config.courier_file
 
     def image_path(self, sku: str) -> Path | None:
         if not re.fullmatch(r"SMX?-\d{3,6}", sku):
             raise SourceError("Invalid product label identifier.")
         folder = self.config.image_dir
-        if folder == ROOT / "data/docs/images" and not folder.exists():
-            folder = ROOT / "data/images/product_labels"
         for extension in (".jpg", ".jpeg", ".png"):
             path = folder / f"label_{sku}{extension}"
             if path.is_file():

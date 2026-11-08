@@ -115,17 +115,15 @@ The count should be 10931, based on the original MySQL data dump.
 
 ---
 
-## 6. Copy the local source files
+## 6. Check the source data
 
-The label images and courier CSV are client data. Copy them into `data/` by hand from the team zip, then:
+The package from the team zip goes into `data/` exactly as it comes: `data/images/product_labels/`, `data/tabular/`, `data/docs/` and `data/sql/`. Nothing is copied or renamed. Check that the files are where the app expects them:
 
 ```bash
-python scripts/setup/data_layout.py
+python -c "from pathlib import Path; r=Path('data'); print('labels:', len(list((r/'images/product_labels').glob('label_*.jpg'))), '(expect 64)'); print('courier CSV:', (r/'tabular/courier_manifest_jun2026.csv').is_file()); print('reviews:', (r/'docs/reviews/product_reviews.jsonl').is_file()); print('SQL dump:', (r/'sql/shiokmart_commerce.sql').is_file())"
 ```
 
-This copies them into `data/docs/images/` and `data/docs/tabular/`. It never overwrites a different file, and the originals stay where they are.
-
----
+Every line should read `True` (or 64 for the labels). If one is missing, re-copy that file from the zip; do not rename it.
 
 ## 7. Check the environment
 

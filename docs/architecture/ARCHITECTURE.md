@@ -241,7 +241,7 @@ Build a **read-only Q&A and returns agent** that answers customer questions abou
    ├─→ Calls: local_sources.read_label("SM-1001.jpg")
    
 5. DATA ACCESS (shiokmart/data.py)
-   ├─→ Reads: data/docs/images/label_SM-1001.jpg
+   ├─→ Reads: data/images/product_labels/label_SM-1001.jpg
    ├─→ Extracts: "HALAL CERTIFIED" text
    └─→ Returns: ToolResult(
          answer="Yes, halal certified",
@@ -307,9 +307,9 @@ refunds:
 | Source | Format | Location | Update Frequency |
 |--------|--------|----------|------------------|
 | Product Database | MySQL | `localhost:3306` | Manual schema refresh |
-| Product Labels | Images (JPG) | `data/docs/images/` | Manual (when SKU added) |
+| Product Labels | Images (JPG) | `data/images/product_labels/` | Manual (when SKU added) |
 | Returns Policy | Text | `data/docs/policies/returns_policy_v3_draft.txt` | Manual (policy change) |
-| Courier Manifest | CSV | `data/docs/tabular/courier_manifest_jun2026.csv` | Manual (monthly) |
+| Courier Manifest | CSV | `data/tabular/courier_manifest_jun2026.csv` | Manual (monthly) |
 | Customer Reviews | JSONL | `data/docs/reviews.jsonl` | Manual (batch import) |
 | 3PL Stock | XLSX | `data/tabular/3pl_inventory.xlsx` | Manual (inventory sync) |
 
