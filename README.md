@@ -108,10 +108,31 @@ missing delivery/report/condition/photo/expiry evidence and unresolved requireme
 acknowledged rather than incorrectly enforcing seven days. Recorded refund sums
 are checked against the original order value; they are not described as amounts paid.
 
-SQLite checkpoints are in `outputs/chatbot.sqlite`; metadata-only request traces
-(tool, outcome, latency, tokens/cost/reservations) are in `outputs/traces.sqlite`. They contain
-no database credentials, raw tool payloads, names or phones selected from MySQL.
-These local artifacts and the downloaded data remain git-ignored.
+SQLite checkpoints are in `outputs/chatbot.sqlite`; request traces are in
+`outputs/traces.sqlite`. The trace table stores request metadata
+(tool, outcome, latency, tokens/cost/reservations) and an internal audit payload
+(`trace_payload`) with source references and missing-field details.
+Each trace row also stores `review_mode` (`internal` or `customer`).
+PII in trace payload is masked by type: emails keep first 2 characters and replace the rest of the local part with `*` (e.g., `de******@example.com`), phones keep last 4,
+customer names keep first 1 and last 4. Order IDs are not masked.
+These artifacts are local, git-ignored, and intended for internal troubleshooting only.
+
+### Internal trace log access (team only)
+
+Customer mode hides sources and tool-trace UI by default. Internal staff can inspect
+trace details using either the UI toggle or SQLite queries.
+
+1. Open internal UI mode (local staff machine only):
+  - macOS/Linux: `INTERNAL_REVIEW_MODE=true python -m streamlit run shiokmart/app.py`
+  - Windows PowerShell: `$env:INTERNAL_REVIEW_MODE='true'; python -m streamlit run shiokmart/app.py`
+  - In this mode, the app shows the **Tool trace** expander for each reply.
+2. Query the trace database directly (works in any mode):
+  - `sqlite3 outputs/traces.sqlite ".schema requests"`
+  - `sqlite3 outputs/traces.sqlite "SELECT id, datetime(created_at,'unixepoch') AS ts, thread_id, tool, outcome, substr(trace_payload,1,240) FROM requests ORDER BY id DESC LIMIT 20;"`
+3. Filter by one conversation thread when investigating incidents:
+  - `sqlite3 outputs/traces.sqlite "SELECT datetime(created_at,'unixepoch') AS ts, tool, outcome, trace_payload FROM requests WHERE thread_id='YOUR_THREAD_ID' ORDER BY id DESC;"`
+
+Operational note: keep `INTERNAL_REVIEW_MODE` disabled for customer-facing sessions. When disabled, source/trace details remain hidden in the customer UI.
 
 For opt-in real MySQL validation, with Docker running:
 `RUN_MYSQL_INTEGRATION=1 python -m unittest tests.test_mysql_integration -v`.

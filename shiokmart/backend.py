@@ -5,6 +5,8 @@ or model-generated SQL are permitted.
 """
 
 import atexit
+import json
+import os
 import re
 import secrets
 import sqlite3
@@ -50,6 +52,86 @@ class ChatState(TypedDict, total=False):
 
 LABEL_TOPICS = (("halal", r"halal|muis|certified"), ("expiry", r"expiry|expire"),
                 ("ingredients", r"ingredient"), ("label", r"label"))
+
+EMAIL_FIELD_KEYS = {"email", "customer_email"}
+PHONE_FIELD_KEYS = {"phone", "mobile", "contact_phone", "customer_phone"}
+NAME_FIELD_KEYS = {"name", "customer_name", "full_name"}
+
+
+def internal_review_mode_enabled() -> bool:
+    return os.getenv("INTERNAL_REVIEW_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def mask_keep_last4(value: object) -> str:
+    raw = str(value)
+    if len(raw) <= 4:
+        return "*" * len(raw)
+    return "*" * (len(raw) - 4) + raw[-4:]
+
+
+def mask_keep_first4(value: object) -> str:
+    raw = str(value)
+    if len(raw) <= 4:
+        return raw
+    return raw[:4] + "*" * (len(raw) - 4)
+
+
+def mask_email_first2_domain(value: object) -> str:
+    raw = str(value).strip()
+    if "@" not in raw:
+        return mask_keep_first4(raw)
+    local, domain = raw.split("@", 1)
+    if len(local) <= 2:
+        masked_local = local
+    else:
+        masked_local = local[:2] + "*" * (len(local) - 2)
+    return f"{masked_local}@{domain}"
+
+
+def mask_name_first1_last4(value: object) -> str:
+    raw = str(value).strip()
+    if not raw:
+        return raw
+    if len(raw) <= 5:
+        return raw[0] + "*" * (len(raw) - 1)
+    return raw[0] + "*" * (len(raw) - 5) + raw[-4:]
+
+
+def mask_pii_text(text: str) -> str:
+    masked = re.sub(
+        r"\b((?:customer\s+)?name)\s*[:=]?\s*([A-Za-z][A-Za-z .'-]{0,39}?)(?=\s+(?:email|phone|order)\b|[,;]|$)",
+        lambda match: f"{match.group(1)} {mask_name_first1_last4(match.group(2).strip())}",
+        text,
+        flags=re.I,
+    )
+    masked = re.sub(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+        lambda match: mask_email_first2_domain(match.group(0)),
+        masked,
+    )
+    # Mask phone-like numbers while keeping the last 4 digits visible.
+    return re.sub(
+        r"\b(?:\+?65[-\s]?)?\d{8}\b",
+        lambda match: mask_keep_last4(re.sub(r"\D", "", match.group(0))),
+        masked,
+    )
+
+
+def sanitize_trace_payload(payload: object, key: str = "") -> object:
+    if isinstance(payload, dict):
+        return {str(k): sanitize_trace_payload(v, str(k)) for k, v in payload.items()}
+    if isinstance(payload, list):
+        return [sanitize_trace_payload(item, key) for item in payload]
+    lowered = key.lower()
+    if lowered in EMAIL_FIELD_KEYS and payload is not None:
+        return mask_email_first2_domain(payload)
+    if lowered in PHONE_FIELD_KEYS and payload is not None:
+        return mask_keep_last4(payload)
+    if lowered in NAME_FIELD_KEYS and payload is not None:
+        return mask_name_first1_last4(payload)
+    if isinstance(payload, str):
+        return mask_pii_text(payload)
+    return payload
 
 
 def label_topic(text: str) -> str:
@@ -147,11 +229,16 @@ def record_trace(config: RunnableConfig, state: ChatState) -> None:
             "CREATE TABLE IF NOT EXISTS requests ("
             "id INTEGER PRIMARY KEY, created_at REAL, thread_id TEXT, intent TEXT, "
             "tool TEXT, outcome TEXT, latency_ms REAL, tool_latency_ms REAL, "
-            "input_tokens INTEGER, output_tokens INTEGER, cost_usd TEXT, request_id TEXT)"
+            "input_tokens INTEGER, output_tokens INTEGER, cost_usd TEXT, request_id TEXT, "
+            "trace_payload TEXT, review_mode TEXT)"
         )
         columns = {row[1] for row in connection.execute("PRAGMA table_info(requests)")}
         if "request_id" not in columns:
             connection.execute("ALTER TABLE requests ADD COLUMN request_id TEXT")
+        if "trace_payload" not in columns:
+            connection.execute("ALTER TABLE requests ADD COLUMN trace_payload TEXT")
+        if "review_mode" not in columns:
+            connection.execute("ALTER TABLE requests ADD COLUMN review_mode TEXT")
         usage = (0, 0, "0")
         if connection.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='llm_calls'"
@@ -160,14 +247,35 @@ def record_trace(config: RunnableConfig, state: ChatState) -> None:
                 "SELECT input_tokens, output_tokens, cost_usd FROM llm_calls WHERE id=?",
                 (state.get("request_id", ""),),
             ).fetchone() or usage
+        review_mode = "internal" if internal_review_mode_enabled() else "customer"
+        tool_result = state.get("tool_result") if isinstance(state.get("tool_result"), dict) else {}
+        trace_payload_data = {
+            "intent": state.get("intent", ""),
+            "tool": state.get("tool_name", ""),
+            "outcome": state.get("outcome", ""),
+            "tool_latency_ms": state.get("tool_latency_ms", 0),
+            "sources": tool_result.get("sources", []),
+            "missing_fields": tool_result.get("missing_fields", []),
+            "handoff_reason": state.get("handoff_reason", ""),
+            "order_id": tool_result.get("order_id"),
+            "customer_name": tool_result.get("customer_name"),
+            "customer_phone": tool_result.get("customer_phone"),
+            "customer_email": tool_result.get("customer_email"),
+            "image_sku": tool_result.get("image_sku", ""),
+            "review_mode": review_mode,
+        }
+        trace_payload = json.dumps(
+            sanitize_trace_payload(trace_payload_data), ensure_ascii=True, separators=(",", ":")
+        )
         connection.execute(
             "INSERT INTO requests (created_at, thread_id, intent, tool, outcome, "
-            "latency_ms, tool_latency_ms, input_tokens, output_tokens, cost_usd, request_id) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "latency_ms, tool_latency_ms, input_tokens, output_tokens, cost_usd, request_id, trace_payload, review_mode) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (time.time(), str(config.get("configurable", {}).get("thread_id", "")),
              state.get("intent", ""), state.get("tool_name", ""), state.get("outcome", ""),
              round((time.time() - state.get("started_at", time.time())) * 1000, 2),
-             state.get("tool_latency_ms", 0), *usage, state.get("request_id", "")),
+             state.get("tool_latency_ms", 0), *usage, state.get("request_id", ""), trace_payload,
+             review_mode),
         )
 
 
