@@ -1,9 +1,9 @@
 """Decide which label photos need a human check, by comparing the two readings.
 
-Reads   data/images/product_labels/.ocr-tesseract/label_<SKU>.lines.json (lines, words, confidence)
-        data/images/product_labels/.vlm-gpt-4o-mini/label_checked.json
-Writes  data/images/product_labels/.review/review_queue.json
-Reads   data/images/product_labels/.review/manual_flags.json (optional, human-added flags)
+Reads   outputs/ocr-tesseract/label_<SKU>.lines.json (lines, words, confidence)
+        outputs/label_checked.json
+Writes  outputs/review/review_queue.json
+Reads   outputs/review/manual_flags.json (optional, human-added flags)
 
 This script never decides a label is correct. It only says "check this photo, because
 the two readings disagree, a safety word is missing from the OCR, or a date is ambiguous".
@@ -36,9 +36,10 @@ from pathlib import Path
 # REPO = Path(__file__).resolve().parent.parent
 REPO = Path(__file__).resolve().parent.parent.parent
 LABELS = REPO / "data" / "images" / "product_labels"
-OCR_DIR = LABELS / ".ocr-tesseract"
-VLM_FILE = LABELS / ".vlm-gpt-4o-mini" / "label_checked.json"
-REVIEW_DIR = LABELS / ".review"
+OUTPUTS = REPO / "outputs"  # derived files: checked label JSON, OCR output, review queue
+OCR_DIR = OUTPUTS / "ocr-tesseract"
+VLM_FILE = OUTPUTS / "label_checked.json"
+REVIEW_DIR = OUTPUTS / "review"
 QUEUE_FILE = REVIEW_DIR / "review_queue.json"
 
 LOW_CONF = 60  # Tesseract confidence (0-100); a line whose lowest word is below this is not trusted
