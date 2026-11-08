@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from dataclasses import replace
@@ -8,7 +9,7 @@ from unittest.mock import patch
 from shiokmart.config import settings
 from shiokmart.data import CommerceRepository, SourceError
 from shiokmart.tools import EnquiryTools, money
-from tests.support import FakeRepository, sources_in
+from tests.conftest import FakeRepository, sources_in
 
 
 class SourceAndToolEvals(unittest.TestCase):
@@ -146,33 +147,35 @@ class SourceAndToolEvals(unittest.TestCase):
         with self.assertRaisesRegex(SourceError, "policy"):
             self.tools.refund_enquiry_tool(100208)
 
-    def test_unparseable_label_honest_degradation(self):
+    def write_labels(self, rows):
+        path = self.folder / "label_checked.json"
+        path.write_text(json.dumps(rows), encoding="utf-8")
+        self.sources.config = replace(self.sources.config, label_checked_file=path)
+
+    VERIFIED = {"sku": "SM-1010", "verified": True, "halal_status": "NON HALAL",
+                "ingredients": "Pork, soy", "best_before": "05 Mar 2027",
+                "source_file": "label_SM-1010.jpg"}
+
+    def test_verified_label_returns_facts_and_citation(self):
+        self.write_labels([self.VERIFIED])
+        result = self.sources.label("SM-1010")
+        self.assertIn("Halal: NON HALAL", result["text"])
+        self.assertEqual(result["source"], "label_SM-1010.jpg")
+
+    def test_unverified_or_missing_label_is_refused(self):
+        self.write_labels([{**self.VERIFIED, "sku": "SM-1011", "verified": False}])
+        with self.assertRaisesRegex(SourceError, "No verified label"):
+            self.sources.label("SM-1011")
+        with self.assertRaisesRegex(SourceError, "No verified label"):
+            self.sources.label("SM-1012")
+
+    def test_missing_label_file_honest_degradation(self):
+        self.sources.config = replace(self.sources.config,
+                                      label_checked_file=self.folder / "absent.json")
         result = self.tools.product_enquiry_tool("SM-1001", True, True)
         self.assertEqual(result.outcome, "undetermined")
-        self.assertIn("No product label image", result.render())
+        self.assertIn("Verified label data is not available", result.render())
         self.assertIn("SGD 3.50", result.render())
-
-    def test_uncertain_ocr_keeps_manual_review_reason(self):
-        from PIL import Image
-
-        image = self.folder / "label_SM-1001.jpg"
-        Image.new("RGB", (20, 20)).save(image)
-        with patch("pytesseract.image_to_data", return_value={
-            "text": ["SM-1001", "unclear"], "conf": [95, 59],
-        }), self.assertRaisesRegex(SourceError, "uncertain"):
-            self.sources.label("SM-1001")
-
-    def test_ocr_verified_sku_and_citation(self):
-        from PIL import Image
-
-        image = self.folder / "label_SM-1001.jpg"
-        Image.new("RGB", (20, 20)).save(image)
-        with patch("pytesseract.image_to_data", return_value={
-            "text": ["SM-1001", "Demo"], "conf": [95, 90],
-        }):
-            result = self.sources.label("SM-1001")
-        self.assertEqual(result["text"], "SM-1001 Demo")
-        self.assertEqual(result["source"], "label_SM-1001.jpg")
 
     def test_missing_mysql_password_explicit(self):
         repo = CommerceRepository(replace(settings, mysql_password=""))

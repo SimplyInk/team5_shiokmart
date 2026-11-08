@@ -95,9 +95,9 @@ class EnquiryTools:
         if read_label:
             try:
                 label = self.sources.label(row["sku"])
-                # Do not turn OCR into automated safety claims or expiry guarantees.
+                # Verified label facts are quoted, never turned into safety claims or expiry guarantees.
                 answer += (
-                    f"\nLabel transcription (unverified): {label['text']}\n{label['warning']}"
+                    f"\nLabel (verified): {label['text']}\n{label['warning']}"
                     "\nIf the label and catalog differ, neither is silently substituted; "
                     "customer support must verify the physical batch."
                 )

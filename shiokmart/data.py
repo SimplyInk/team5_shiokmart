@@ -2,6 +2,7 @@
 
 import csv
 import hashlib
+import json
 import re
 import time
 from pathlib import Path
@@ -177,33 +178,22 @@ class LocalSources:
                 "source": str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else path.name}
 
     def label(self, sku: str) -> dict[str, object]:
-        from PIL import Image, UnidentifiedImageError
-        import pytesseract
-
-        if self.config.tesseract_cmd:
-            from shiokmart_config import local_path
-            pytesseract.pytesseract.tesseract_cmd = str(local_path(self.config.tesseract_cmd))
-        path = self.image_path(sku)
-        if path is None:
-            raise SourceError("No product label image is available for this SKU.")
+        """Return the team-verified label facts for a SKU (never raw OCR)."""
         try:
-            with Image.open(path) as image:
-                data = pytesseract.image_to_data(
-                    image.convert("L"), lang="eng", config="--psm 6",
-                    output_type=pytesseract.Output.DICT, timeout=10,
-                )
-                words = [(word, float(conf)) for word, conf in zip(data["text"], data["conf"])
-                         if word.strip() and float(conf) >= 0]
-                if not words or any(conf < 60 for _, conf in words):
-                    raise SourceError("Label OCR is uncertain; inspect the photo with customer support.")
-                text = " ".join(word for word, _ in words)
-                if sku not in text:
-                    raise SourceError("OCR could not verify the label SKU; manual review is needed.")
-                return {"text": text, "source": str(path.relative_to(ROOT))
-                        if path.is_relative_to(ROOT) else path.name,
-                        "warning": "OCR is a transcription, not safety or batch-expiry certification."}
-        except SourceError:
-            raise
-        except (OSError, UnidentifiedImageError, RuntimeError,
-                pytesseract.TesseractError, pytesseract.TesseractNotFoundError) as exc:
-            raise SourceError("I couldn't read the product label image; check the image and local Tesseract.") from exc
+            rows = json.loads(self.config.label_checked_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise SourceError("Verified label data is not available; manual review is needed.") from exc
+        row = next((r for r in rows if isinstance(r, dict) and r.get("sku") == sku), None)
+        if row is None or row.get("verified") is not True:
+            raise SourceError("No verified label is available for this SKU.")
+        fields = [
+            ("Ingredients", "ingredients"), ("Contains", "allergens_contains"),
+            ("May contain", "allergens_may_contain"), ("Halal", "halal_status"),
+            ("Best before", "best_before"), ("Batch", "batch"),
+            ("Storage", "storage"), ("Net weight", "net_weight"),
+        ]
+        text = "; ".join(f"{name}: {row[key]}" for name, key in fields if row.get(key))
+        return {"text": text,
+                "source": row.get("source_file") or f"label_{sku}.jpg",
+                "warning": "Read from the team-verified label record, not a safety or "
+                           "batch-expiry guarantee."}
