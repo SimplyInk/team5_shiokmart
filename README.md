@@ -26,7 +26,7 @@ All Python dependencies live in [conda-env.yml](conda-env.yml). Do not install p
 - **When you add a new dependency:** add it to `conda-env.yml` in the right section, commit the file, then run `conda env update -f conda-env.yml --prune` locally so your environment matches. Tell the team in the commit message so they run the update too.
 - **Activate:** `conda activate shiokmart`
 
-If you set up earlier with `pip install`, a `.venv`, or a `shiokmartenv`, see [setup-dev.md](setup-dev.md) (section 3, "Upgrading from an earlier setup") to move over. The same file has the dependency tests and troubleshooting.
+If you set up earlier with `pip install`, a `.venv`, or a `shiokmartenv`, see [docs/process/SETUP.md](docs/process/SETUP.md) (section 3, "Upgrading from an earlier setup") to move over. The same file has the dependency tests and troubleshooting.
 
 Tesseract (the OCR engine) is installed by conda as part of this env. You don't install it separately on Windows, macOS, or Ubuntu.
 
@@ -37,7 +37,7 @@ python -c "import langgraph, langchain, langchain_openai, openai, dotenv, pandas
 tesseract --version
 ```
 
-The full set of checks (imports, OCR, API key) is in [setup-dev.md](setup-dev.md).
+The full set of checks (imports, OCR, API key) is in [docs/process/SETUP.md](docs/process/SETUP.md).
 
 To check OCR on a product label:
 
@@ -47,9 +47,9 @@ python -c "from PIL import Image; import pytesseract; print(pytesseract.image_to
 
 ## CS Assist application
 
-The entry point is `streamlit run streamlit_rag_frontend.py`. The backend is
-[langraph_rag_backend.py](langraph_rag_backend.py); the three enquiry tools are in
-[shiokmart_tools.py](shiokmart_tools.py).
+The entry point is `streamlit run shiokmart/app.py`. The backend is in
+[shiokmart/backend.py](shiokmart/backend.py); the three enquiry tools are in
+[shiokmart/tools.py](shiokmart/tools.py).
 
 1. Update the environment using `conda env update -f conda-env.yml`.
 2. Copy `.env.example` to `.env` **only if `.env` does not already exist**.
@@ -68,7 +68,7 @@ The entry point is `streamlit run streamlit_rag_frontend.py`. The backend is
    silently fall back. Refund policy remains under `data/docs/policies`.
 5. Run `python -m unittest discover -s tests -v` for offline harness evals,
    including the existing label-verification regressions.
-6. Run `streamlit run streamlit_rag_frontend.py --server.address 127.0.0.1`.
+6. Run `streamlit run shiokmart/app.py --server.address 127.0.0.1`.
 
 **Private single-operator demo only:** order IDs and conversation URLs are not
 customer authentication. Do not deploy publicly until record-level authorization,
