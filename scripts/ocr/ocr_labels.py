@@ -90,7 +90,7 @@ def main() -> int:
         print(f"No label_*.jpg files found in {SRC}", file=sys.stderr)
         return 1
 
-    OUT.mkdir(exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
     index = {}
     for path in images:
         sku = path.stem.removeprefix("label_")
