@@ -1,0 +1,13 @@
+# Team API budget. Read by scripts/spend_log.py before every paid call.
+# Hard cap for the project: US$50, including demo day. Keep these numbers in step with the cap.
+# Changing a number here is a team decision; record it in docs/spend_log.md.
+
+team_cap_usd: 50          # hard cap for the whole project, including demo day
+demo_reserve_usd: 10      # kept back for the live demo and rehearsals; never used for build work
+team_pool_usd: 20         # build allowance shared by the team; refuse once it is reached
+buffer_usd: 20            # held back; only usable after buffer_released is set to true
+buffer_released: false    # set true only by team agreement (e.g. after the golden test run is costed)
+members: 5
+per_member_usd: 4         # team_pool_usd / members; each person's sandbox API_BUDGET_USD should match
+
+warn_fraction: 0.8        # warn at 80% of the team pool or a member's cap
