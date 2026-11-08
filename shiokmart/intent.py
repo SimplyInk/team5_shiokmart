@@ -74,11 +74,17 @@ def parse_intent(message: str, call_id: str) -> tuple[ParsedIntent, str]:
         base_url=os.getenv("OPENAI_BASE_URL") or None,
         temperature=0, max_tokens=256, timeout=15, max_retries=0,
     )
+    # The model only labels the question (intent + identifiers). It never writes the answer.
     classifier = llm.with_structured_output(ParsedIntent, include_raw=True)
     try:
         response = classifier.invoke([
             ("system", "Extract only intent and an explicitly supplied identifier or product name. "
              "Intents: product, order, refund, unsupported. Never invent an identifier. "
+             # Without this line the model refused label questions as "unsupported".
+             # Allergy and nutrition questions never get here: code guardrails stop them first.
+             "Questions about a product's price, weight, storage, expiry, halal status, "
+             "ingredients or label are product questions. "
+             "Return only the product name in product_query, not the question words. "
              "Never answer the question or make business decisions."),
             ("human", redact(message)),
         ])
