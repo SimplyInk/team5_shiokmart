@@ -34,8 +34,9 @@ from pathlib import Path
 import pytesseract
 from PIL import Image
 
-REPO = Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parent.parent.parent  # scripts/ocr/ -> repo root
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # label_store.py and spend_log.py live in scripts/
 import label_store  # noqa: E402
 
 SRC = REPO / "data" / "images" / "product_labels"
@@ -104,6 +105,8 @@ def main() -> int:
 
     OUT.mkdir(exist_ok=True)
     conn = label_store.connect(DB_PATH)
+    index_path = OUT / "index.json"
+    previous = json.loads(index_path.read_text(encoding="utf-8")) if index_path.exists() else {}
     index = {}
     skipped = 0
     for path in images:
@@ -111,6 +114,9 @@ def main() -> int:
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         if label_store.ocr_done(conn, path.name, digest):
             skipped += 1
+            # keep the earlier summary for an unchanged image, so a rerun does not wipe index.json
+            if previous.get(key, {}).get("file_hash") == digest:
+                index[key] = previous[key]
             print(f"{key}: already OCR'd, same content; skipped")
             continue
         try:
@@ -149,7 +155,7 @@ def main() -> int:
         print(f"{key}: {len(words)} words, mean {mean_conf:.1f}, lowest word {min_conf:.1f}")
 
     conn.close()
-    (OUT / "index.json").write_text(json.dumps(index, indent=2), encoding="utf-8")
+    index_path.write_text(json.dumps(index, indent=2), encoding="utf-8")
     flagged = [k for k, v in index.items() if v["words_below_threshold"]]
     print(f"Done: {len(index)} read, {skipped} skipped. Images with words below {LOW_CONF}: {flagged or 'none'}")
     return 0

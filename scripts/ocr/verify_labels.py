@@ -33,7 +33,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parent.parent.parent  # scripts/ocr/ -> repo root
 LABELS = REPO / "data" / "images" / "product_labels"
 OCR_DIR = LABELS / ".ocr-tesseract"
 VLM_FILE = LABELS / ".vlm-gpt-4o-mini" / "label_checked.json"
