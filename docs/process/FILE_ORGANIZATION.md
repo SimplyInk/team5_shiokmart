@@ -2,27 +2,43 @@
 
 **Purpose:** Determine which root-level files should be reorganized into directories for better clarity and findability.
 
-**Current Status:** Analysis completed 2026-11-08  
-**Recommended Implementation:** Before demo rehearsal (Fri 20 Nov)
+**Analysis:** 2026-11-08 · **Last updated:** 2026-11-09 (current layout, data rule, status below)
+**Source of truth for the layout:** this file's "Current Structure" section. Older proposals below are history.
 
 ---
 
-## Current Root-Level Files (12 files)
+## Status (9 Nov 2026)
+
+| Item from the 8 Nov proposal | Status |
+|---|---|
+| `setup-dev.md` → `docs/process/SETUP.md` | Done. One setup guide, merged into `SETUP.md`. |
+| Docs moved out of root into `docs/` subfolders | Done, in subfolders (`architecture/`, `process/`, `project-brief/`, `monitoring/`, `data/`, `review/`), not flat in `docs/`. |
+| `DECISIONS.md`, `ARCHITECTURE.md` | Done, at `docs/decisions/` and `docs/architecture/`. |
+| `TEAM_CHARTER.md`, `RISK_LOG.md`, `TIMELINE.md` | Done, at `docs/process/`. |
+| `DOCUMENTATION.md` root index | Not created. `docs/INDEX.md` is the index. |
+| `shiokmart_app.py` at root | Not done. The app is `shiokmart/app.py`, run with `python -m streamlit run shiokmart/app.py`. |
+| `setup_data_layout.py` / `data/docs/` copies | Removed. `data/` now uses the zip's own layout (see the data rule below). |
+| Derived files in `data/` | Moved to `outputs/` (git-ignored). |
+
+---
+
+## Current Root-Level Files (9 Nov 2026)
 
 ```
 team5_shiokmart/
-├── README.md                        → Multi-purpose (too broad)
-├── AGENTS.md                        → Team development standards
-├── CHECKPOINTS.md                   → Progress tracking
-├── CLIENT_BRIEF.md                  → Client requirements
-├── FOLDER_STRUCTURE_REVIEW.md       → Code hygiene audit
-├── HARNESS_CHECKLIST.md            → Demo requirements
-├── setup-dev.md                     → Developer setup guide
-├── conda-env.yml                    → (Keep at root) Python env
-├── docker-compose.yml               → (Keep at root) Docker config
-├── .env.example                     → (Keep at root) Env template
-├── .gitignore                       → (Keep at root) Git rules
-└── shiokmart_app.py                 → (Keep at root) Entry point
+├── README.md            → Project overview and first-run steps
+├── AGENTS.md            → Team development standards and agent rules
+├── .instructions.md     → Short instructions for AI agents (points to AGENTS.md)
+├── conda-env.yml        → Python environment (single source of dependencies)
+├── docker-compose.yml   → MySQL for local development (port 3307)
+├── .env.example         → Environment template (copy to .env, never commit .env)
+├── .gitignore           → Git rules
+├── shiokmart/           → Application package (app, backend, data, tools)
+├── scripts/             → Setup, OCR, monitoring utilities
+├── tests/               → Test suite
+├── docs/                → All documentation
+├── data/                → Client source data from the team zip (git-ignored)
+└── outputs/             → Derived run output (git-ignored)
 ```
 
 ---
@@ -99,46 +115,54 @@ See [SETUP.md](docs/SETUP.md) for detailed instructions.
 
 ---
 
-## Proposed Final Structure
-
-### Root Level (Clean & Minimal)
+## Current Structure (9 Nov 2026)
 
 ```
-team5_shiokmart/
-├── DOCUMENTATION.md           ← NEW: Master index
-├── README.md                  ← Keep (project identity)
-├── shiokmart_app.py           ← Entry point
-├── conda-env.yml              ← Environment
-├── docker-compose.yml         ← Infrastructure
-├── .env.example               ← Config template
-├── .gitignore                 ← Git rules
-│
-├── shiokmart/                 ← Application package
-├── scripts/                   ← Utilities
-├── tests/                     ← Test suite
-│
-└── docs/                      ← All documentation
-    ├── INDEX.md               ← Doc index
-    ├── SETUP.md               ← (from setup-dev.md)
-    ├── ARCHITECTURE.md        ← NEW: System design
-    ├── DECISIONS.md           ← NEW: Design decisions
-    ├── AGENTS.md              ← Team standards
-    ├── CLIENT_BRIEF.md        ← Client requirements
-    ├── CHECKPOINTS.md         ← Progress tracking
-    ├── HARNESS_CHECKLIST.md   ← Demo requirements
-    ├── FOLDER_STRUCTURE_REVIEW.md ← Code hygiene
-    ├── solution_architecture_design.md
-    ├── er_diagram.md
-    ├── domain_model.md
-    ├── data_quality_report.md
-    └── spend_log.md
+docs/
+├── INDEX.md                         ← Index of all docs
+├── architecture/                    ARCHITECTURE.md, solution_architecture_design.md,
+│                                    domain_model.md, customer_path.mmd
+├── decisions/                       DECISIONS.md (ADRs)
+├── monitoring/                      spend_log.md, TOKEN_TRACKING.md
+├── process/                         SETUP.md, TEAM_CHARTER.md, RISK_LOG.md,
+│                                    TIMELINE.md, FILE_ORGANIZATION.md
+├── project-brief/                   CLIENT_BRIEF.md, CHECKPOINTS.md,
+│                                    HARNESS_CHECKLIST.md, README.md
+│   └── source/                      Course PDFs (instructor material, committed)
+├── data/                            Data audit, quality report, ER diagram, refund report
+└── review/                          Historical review documents (not current)
+
+shiokmart/                           app.py, backend.py, data.py, tools.py, config.py,
+                                     guardrails.py, intent.py, monitoring.py
+scripts/
+├── setup/                           mysql_schema.sql, run_mysql_tests.py
+├── ocr/                             ocr_labels.py, extract_labels.py, verify_labels.py
+├── monitoring/                      check_api.py
+└── label_store.py, spend_log.py     (on feat/label-store; not yet on main)
+tests/                               unit/, integration/, test_*.py, golden_test_cases.md
 ```
 
-**Benefits:**
-- ✅ Root is uncluttered (8 files vs. 12)
-- ✅ Clear purpose for each file
-- ✅ Documentation grouped logically
-- ✅ Easier navigation (index at top)
+### Data and derived files
+
+The team zip is the single source of truth for source data, and its layout is used as delivered:
+
+```
+data/                                ← git-ignored, from the team zip, never edited
+├── sql/shiokmart_commerce.sql
+├── tabular/                         3pl_stock_on_hand.xlsx, courier_manifest_jun2026.csv
+├── images/product_labels/           label_<SKU>.jpg (64)
+└── docs/                            policies/, reviews/, emails/
+
+outputs/                             ← git-ignored, derived by our scripts
+├── label_checked.json               extraction output (Whale's file)
+├── ocr-tesseract/                   OCR text and line data per label
+├── review/                          review queue and manual flags
+├── label_extract.json               extraction run output
+├── chatbot.sqlite                   LangGraph checkpoints
+└── traces.sqlite                    request traces and cost
+```
+
+Rules are in [AGENTS.md](../../AGENTS.md) ("Data & Derived Files"). Nothing is copied or renamed in `data/`, and nothing under `data/` or `outputs/` is committed.
 
 ---
 

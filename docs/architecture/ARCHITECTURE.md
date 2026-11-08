@@ -310,8 +310,8 @@ refunds:
 | Product Labels | Images (JPG) | `data/images/product_labels/` | Manual (when SKU added) |
 | Returns Policy | Text | `data/docs/policies/returns_policy_v3_draft.txt` | Manual (policy change) |
 | Courier Manifest | CSV | `data/tabular/courier_manifest_jun2026.csv` | Manual (monthly) |
-| Customer Reviews | JSONL | `data/docs/reviews.jsonl` | Manual (batch import) |
-| 3PL Stock | XLSX | `data/tabular/3pl_inventory.xlsx` | Manual (inventory sync) |
+| Customer Reviews | JSONL | `data/docs/reviews/product_reviews.jsonl` | Manual (batch import) |
+| 3PL Stock | XLSX | `data/tabular/3pl_stock_on_hand.xlsx` | Manual (inventory sync) |
 
 **Conflict Resolution:**
 - Product name: Database > Labels > Reviews

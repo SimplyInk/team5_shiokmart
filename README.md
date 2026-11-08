@@ -55,15 +55,13 @@ The entry point is `python -m streamlit run shiokmart/app.py`. The backend is in
 2. Copy `.env.example` to `.env` **only if `.env` does not already exist**.
    The local template uses `127.0.0.1:3306`, schema `shiokmart`, and user
    `shiokmart_reader`. Enter its password locally; never send it in chat or commit it.
-3. Import the supplied commerce SQL using MySQL Workbench, then run
-   [scripts/setup_readonly_mysql.sql](scripts/setup_readonly_mysql.sql) as an administrator.
-   Set a strong password for that account using Workbench and unlock it. The script
-   creates a locked account and grants only SELECT on the four approved tables.
-   Do not run the application's queries with a root account.
-4. Put the zip's contents into `data/` as they are (see [SETUP.md](docs/process/SETUP.md), step 6). Nothing is copied or renamed; without overwriting different
-   files or deleting originals. The app also supports the original package layout
-   if the default docs folders are absent. Explicit `.env` path overrides never
-   silently fall back. Refund policy remains under `data/docs/policies`.
+3. Load the commerce dump, then run [scripts/setup/mysql_schema.sql](scripts/setup/mysql_schema.sql)
+   as root (SETUP.md, step 5). It creates `shiokmart_reader` with column-level SELECT only, so
+   customer names, phone numbers and refund reasons are not readable. The app does not run
+   with the root account.
+4. Put the zip's contents into `data/` exactly as they come (see [SETUP.md](docs/process/SETUP.md),
+   step 6). Nothing is copied or renamed. The app reads only these paths and never falls back
+   to other folders; see the Data & Derived Files rule in [AGENTS.md](AGENTS.md).
 5. Run `python -m unittest discover -s tests -v` for offline harness evals,
    including the existing label-verification regressions.
 6. Run `python -m streamlit run shiokmart/app.py --server.address 127.0.0.1` from the project root (plain `streamlit run` cannot find the `shiokmart` package).
