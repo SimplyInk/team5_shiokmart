@@ -1,7 +1,7 @@
 # ShiokMart — AI Engineering Capstone (team5_shiokmart)
 
 Your team is the forward-deployed engineering unit for **ShiokMart**. Your job: build the
-product Q&A and returns agent described in [CLIENT_BRIEF.md](CLIENT_BRIEF.md) and survive a live demo with the
+product Q&A and returns agent described in [CLIENT_BRIEF.md](docs/project-brief/CLIENT_BRIEF.md) and survive a live demo with the
 customer on **Sat 21 Nov 2026**.
 
 ## Quick start
@@ -135,7 +135,7 @@ It never changes the configured ShiokMart database.
 1. **No client data in git.** `data/` is git-ignored; keep it that way. Same for `.env` and your API key.
 2. **Five-way contribution.** Team-process marks are graded from commit history — every member commits real work. Pair-programming is fine; say so in commit messages (`Co-authored-by:`).
 3. **Budget.** Your API key has a hard budget. Watch your spend; a burned key is not replaced.
-4. **Cite everything.** Answers your app gives must say where the fact came from. See [HARNESS_CHECKLIST.md](HARNESS_CHECKLIST.md) — it is the grading rubric in checklist form.
+4. **Cite everything.** Answers your app gives must say where the fact came from. See [HARNESS_CHECKLIST.md](docs/project-brief/HARNESS_CHECKLIST.md) — it is the grading rubric in checklist form.
 
 ## Deliverables
 
@@ -147,4 +147,4 @@ It never changes the configured ShiokMart database.
 
 ## Timeline
 
-Briefing Sat 31 Oct · Week-1 checkpoint Thu 5 Nov · Week-2 checkpoint Sat 14 Nov · Final sprint Fri 20 Nov · **Demo Sat 21 Nov** (per-team slots to be scheduled). Details: [CHECKPOINTS.md](CHECKPOINTS.md).
+Briefing Sat 31 Oct · Week-1 checkpoint Thu 5 Nov · Week-2 checkpoint Sat 14 Nov · Final sprint Fri 20 Nov · **Demo Sat 21 Nov** (per-team slots to be scheduled). Details: [CHECKPOINTS.md](docs/project-brief/CHECKPOINTS.md).
