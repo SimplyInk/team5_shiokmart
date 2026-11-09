@@ -257,7 +257,13 @@ def record_trace(config: RunnableConfig, state: ChatState) -> None:
                 "SELECT input_tokens, output_tokens, cost_usd FROM llm_calls WHERE id=?",
                 (state.get("request_id", ""),),
             ).fetchone() or usage
-        review_mode = "internal" if internal_review_mode_enabled() else "customer"
+        configurable_mode = config.get("configurable", {}).get("internal_review_mode")
+        is_internal = (
+            configurable_mode
+            if isinstance(configurable_mode, bool)
+            else internal_review_mode_enabled()
+        )
+        review_mode = "internal" if is_internal else "customer"
         tool_result = state.get("tool_result") if isinstance(state.get("tool_result"), dict) else {}
         trace_payload_data = {
             "intent": state.get("intent", ""),
