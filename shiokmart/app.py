@@ -3,6 +3,7 @@
 import logging
 import os
 import json
+import re
 import sqlite3
 import uuid
 from decimal import Decimal
@@ -25,13 +26,216 @@ EXPLICIT_INTERNAL_REVIEW_MODE = os.getenv("INTERNAL_REVIEW_MODE", "").strip().lo
 INTERNAL_REVIEW_MODE = EXPLICIT_INTERNAL_REVIEW_MODE
 
 
-def customer_visible_answer(text: str) -> str:
-    """Hide internal citations in customer-facing mode while keeping them in logs."""
-    if INTERNAL_REVIEW_MODE:
+def friendly_source_label(raw_source: str) -> str:
+    """Convert a technical table/file source into a customer-friendly citation label."""
+    src = raw_source.strip()
+    lowered = src.lower()
+    sku_match = re.search(r"label_(SMX?-\d{3,6})\.(?:jpg|jpeg|png)", src, re.I)
+    if sku_match:
+        return f"Product label for {sku_match.group(1).upper()}"
+    if lowered == "shiokmart.catalog":
+        return "Product catalog"
+    if lowered in {"shiokmart.orders", "shiokmart.order_items"}:
+        return "Your order record"
+    if lowered == "shiokmart.refunds":
+        return "Refund record"
+    if "courier" in lowered or lowered.endswith(".csv"):
+        return "Courier delivery record"
+    if "policy" in lowered:
+        return "Returns policy"
+    return src
+
+
+def customer_visible_answer(text: str, internal_mode: bool | None = None) -> str:
+    """Show technical sources in internal mode and customer-friendly labels in client mode."""
+    is_internal = INTERNAL_REVIEW_MODE if internal_mode is None else internal_mode
+    if is_internal:
         return text
     marker = "\n\nSources: "
     index = text.find(marker)
-    return text if index < 0 else text[:index]
+    if index < 0:
+        return text
+    body = text[:index]
+    raw_sources = [s.strip() for s in text[index + len(marker):].split(";") if s.strip()]
+    friendly_sources: list[str] = []
+    for raw in raw_sources:
+        label = friendly_source_label(raw)
+        if label not in friendly_sources:
+            friendly_sources.append(label)
+    if not friendly_sources:
+        return body
+    return f"{body}\n\nSources: {'; '.join(friendly_sources)}"
+
+
+def apply_theme(internal_mode: bool) -> None:
+    """Apply Dark Mode for Internal (Staff) and Light Mode for External (Client)."""
+    mode_label = "🛠️ Internal (Staff)" if internal_mode else "🛍️ External (Client)"
+    if internal_mode:
+        palette = {
+            "scheme": "dark",
+            "bg": "#0e1117",
+            "secondary_bg": "#1a1f2c",
+            "surface_bg": "#161b26",
+            "text": "#f0f4f8",
+            "muted_text": "#9fb0c7",
+            "border": "#3b475e",
+            "button_border": "#4b5b78",
+            "accent": "#4da3ff",
+            "badge_bg": "#1e293b",
+            "badge_text": "#93c5fd",
+            "badge_border": "#3b82f6",
+            "toggle_track_bg": "#2563eb",
+            "toggle_track_border": "#93c5fd",
+            "toggle_thumb_bg": "#ffffff",
+            "toggle_thumb_border": "#1e3a8a",
+        }
+    else:
+        palette = {
+            "scheme": "light",
+            "bg": "#ffffff",
+            "secondary_bg": "#f4f6f9",
+            "surface_bg": "#f8fafc",
+            "text": "#1e293b",
+            "muted_text": "#475569",
+            "border": "#cbd5e1",
+            "button_border": "#94a3b8",
+            "accent": "#0284c7",
+            "badge_bg": "#f0f9ff",
+            "badge_text": "#0369a1",
+            "badge_border": "#38bdf8",
+            "toggle_track_bg": "#cbd5e1",
+            "toggle_track_border": "#475569",
+            "toggle_thumb_bg": "#ffffff",
+            "toggle_thumb_border": "#334155",
+        }
+
+    st.markdown(
+        f"""
+        <style>
+            :root, .stApp {{
+                color-scheme: {palette["scheme"]};
+                --background-color: {palette["bg"]};
+                --secondary-background-color: {palette["secondary_bg"]};
+                --text-color: {palette["text"]};
+                background-color: {palette["bg"]} !important;
+                color: {palette["text"]} !important;
+            }}
+            header[data-testid="stHeader"] {{
+                background-color: {palette["bg"]} !important;
+            }}
+            section[data-testid="stSidebar"] {{
+                background-color: {palette["secondary_bg"]} !important;
+                border-right: 1px solid {palette["border"]} !important;
+            }}
+            section[data-testid="stSidebar"] * {{
+                color: {palette["text"]};
+            }}
+            .stApp h1, .stApp h2, .stApp h3, .stApp p, .stApp span, .stApp label,
+            .stApp [data-testid="stMarkdownContainer"],
+            .stApp [data-testid="stText"],
+            .stApp [data-testid="stMetricValue"],
+            .stApp [data-testid="stMetricLabel"] {{
+                color: {palette["text"]} !important;
+            }}
+            .stApp [data-testid="stCaptionContainer"],
+            .stApp [data-testid="stCaptionContainer"] * {{
+                color: {palette["muted_text"]} !important;
+            }}
+            .stApp [data-testid="stChatMessage"] {{
+                background-color: {palette["surface_bg"]} !important;
+                border: 1px solid {palette["border"]} !important;
+                border-radius: 0.5rem;
+            }}
+            .stApp [data-testid="stExpander"] details {{
+                background-color: {palette["surface_bg"]} !important;
+                border: 1px solid {palette["border"]} !important;
+                border-radius: 0.5rem;
+            }}
+            .stApp [data-testid="stBottom"],
+            .stApp [data-testid="stBottom"] > div {{
+                background-color: {palette["bg"]} !important;
+            }}
+            .stApp [data-testid="stChatInput"] {{
+                background-color: {palette["secondary_bg"]} !important;
+                border: 1.5px solid {palette["button_border"]} !important;
+                border-radius: 0.75rem !important;
+            }}
+            .stApp [data-testid="stChatInput"] > div,
+            .stApp [data-testid="stChatInput"] [data-baseweb="textarea"],
+            .stApp [data-testid="stChatInput"] [data-baseweb="base-input"] {{
+                background-color: {palette["secondary_bg"]} !important;
+                color: {palette["text"]} !important;
+                border-color: transparent !important;
+            }}
+            .stApp [data-testid="stChatInput"] textarea {{
+                color: {palette["text"]} !important;
+                caret-color: {palette["text"]} !important;
+                -webkit-text-fill-color: {palette["text"]} !important;
+                background-color: transparent !important;
+            }}
+            .stApp [data-testid="stChatInput"] textarea::placeholder {{
+                color: {palette["muted_text"]} !important;
+                -webkit-text-fill-color: {palette["muted_text"]} !important;
+                opacity: 1 !important;
+            }}
+            .stApp .stButton > button,
+            .stApp .stDownloadButton > button {{
+                background-color: {palette["secondary_bg"]} !important;
+                color: {palette["text"]} !important;
+                border: 1.5px solid {palette["button_border"]} !important;
+            }}
+            /* Unified blue pill capsule wrapping both the toggle switch and status label */
+            .stApp [data-testid="stCheckbox"] {{
+                display: flex;
+                justify-content: flex-end;
+            }}
+            .stApp [data-testid="stCheckbox"] > label,
+            .stApp [data-testid="stCheckbox"] label[data-baseweb="checkbox"] {{
+                display: inline-flex !important;
+                align-items: center !important;
+                gap: 0.55rem !important;
+                padding: 0.35rem 0.9rem !important;
+                border-radius: 999px !important;
+                background-color: {palette["badge_bg"]} !important;
+                border: 1.5px solid {palette["badge_border"]} !important;
+                box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+                cursor: pointer !important;
+                margin: 0 !important;
+            }}
+            /* Toggle switch track outline and background */
+            .stApp [data-testid="stCheckbox"] > label > span:first-of-type,
+            .stApp [data-testid="stCheckbox"] > label > div:first-of-type:not([data-testid="stWidgetLabel"]) {{
+                background-color: {palette["toggle_track_bg"]} !important;
+                border: 1.5px solid {palette["toggle_track_border"]} !important;
+                box-sizing: border-box !important;
+            }}
+            /* Toggle switch knob (thumb) outline and background */
+            .stApp [data-testid="stCheckbox"] > label > span:first-of-type > div,
+            .stApp [data-testid="stCheckbox"] > label > span:first-of-type > span,
+            .stApp [data-testid="stCheckbox"] > label > div:first-of-type:not([data-testid="stWidgetLabel"]) > div,
+            .stApp [data-testid="stCheckbox"] > label > div:first-of-type:not([data-testid="stWidgetLabel"]) > span {{
+                background-color: {palette["toggle_thumb_bg"]} !important;
+                border: 1.5px solid {palette["toggle_thumb_border"]} !important;
+                box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25) !important;
+                box-sizing: border-box !important;
+            }}
+            /* Status text inside the blue pill */
+            .stApp [data-testid="stCheckbox"] [data-testid="stWidgetLabel"] p {{
+                font-size: 0 !important;
+                margin: 0 !important;
+                line-height: 1.2 !important;
+            }}
+            .stApp [data-testid="stCheckbox"] [data-testid="stWidgetLabel"] p::after {{
+                content: "{mode_label}";
+                font-size: 0.85rem !important;
+                font-weight: 600 !important;
+                color: {palette["badge_text"]} !important;
+                white-space: nowrap;
+            }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 def trace_history(thread_id: str, limit: int = 20) -> list[dict[str, object]]:
@@ -62,7 +266,22 @@ def trace_history(thread_id: str, limit: int = 20) -> list[dict[str, object]]:
     return history
 
 st.set_page_config(page_title="ShiokMart CS Assist", page_icon="🛒")
-st.title("ShiokMart CS Assist")
+
+if "internal_review_mode" not in st.session_state:
+    st.session_state.internal_review_mode = EXPLICIT_INTERNAL_REVIEW_MODE
+
+title_col, toggle_col = st.columns([3, 1.35], vertical_alignment="center")
+with title_col:
+    st.title("ShiokMart CS Assist")
+with toggle_col:
+    INTERNAL_REVIEW_MODE = st.toggle(
+        "Internal (Staff) Mode",
+        key="internal_review_mode",
+    )
+
+os.environ["INTERNAL_REVIEW_MODE"] = "true" if INTERNAL_REVIEW_MODE else "false"
+apply_theme(INTERNAL_REVIEW_MODE)
+
 st.caption("Read-only product, order and refund enquiries, grounded in approved sources.")
 st.warning(
     "Private, single-operator demo only. Customer verification is not implemented. "
@@ -98,7 +317,12 @@ for index, tid in enumerate(st.session_state.chat_threads):
         select_thread(tid)
         st.rerun()
 select_thread(st.session_state.thread_id)
-config = {"configurable": {"thread_id": st.session_state.thread_id}}
+config = {
+    "configurable": {
+        "thread_id": st.session_state.thread_id,
+        "internal_review_mode": INTERNAL_REVIEW_MODE,
+    }
+}
 
 try:
     state = chatbot.get_state(config).values
@@ -163,83 +387,84 @@ if INTERNAL_REVIEW_MODE:
             label = f"{entry['timestamp']} | {entry['tool'] or 'n/a'} | {entry['outcome'] or 'n/a'}"
             with st.expander(label):
                 st.json(entry["details"])
-try:
-    usage = spend_summary()
-    
-    # Monitoring section in sidebar
-    with st.sidebar.expander("📊 Usage & Monitoring", expanded=False):
-        st.caption("This conversation thread:")
-        thread_cost = cost_by_thread(st.session_state.thread_id)
-        st.metric("Requests", thread_cost["request_count"])
-        col1, col2 = st.columns(2)
-        with col1:
-            st.metric("Input Tokens", thread_cost["input_tokens"])
-        with col2:
-            st.metric("Output Tokens", thread_cost["output_tokens"])
-        st.metric("Cost (USD)", f"${thread_cost['cost_usd']}")
+
+    try:
+        usage = spend_summary()
         
-        if thread_cost["tools_used"]:
-            st.caption(f"Tools used: {', '.join(thread_cost['tools_used'])}")
-        
-        # Budget status (if API_BUDGET_USD is set)
-        try:
-            budget = os.getenv("API_BUDGET_USD", "")
-            if budget:
-                budget_status = get_budget_status(Decimal(budget))
-                st.caption("Budget Status:")
-                st.progress(
-                    min(float(budget_status["percent_used"]) / 100, 1.0),
-                    text=f"{budget_status['percent_used']:.1f}% used"
-                )
-                status_col1, status_col2 = st.columns(2)
-                with status_col1:
-                    st.metric("Remaining", f"${budget_status['remaining_usd']}")
-                with status_col2:
-                    st.metric("Status", budget_status["status"].upper())
-                
-                if budget_status["days_until_exhausted"]:
-                    st.caption(
-                        f"At current rate: {budget_status['days_until_exhausted']:.1f} days remaining"
+        # Monitoring section in sidebar
+        with st.sidebar.expander("📊 Usage & Monitoring", expanded=False):
+            st.caption("This conversation thread:")
+            thread_cost = cost_by_thread(st.session_state.thread_id)
+            st.metric("Requests", thread_cost["request_count"])
+            col1, col2 = st.columns(2)
+            with col1:
+                st.metric("Input Tokens", thread_cost["input_tokens"])
+            with col2:
+                st.metric("Output Tokens", thread_cost["output_tokens"])
+            st.metric("Cost (USD)", f"${thread_cost['cost_usd']}")
+            
+            if thread_cost["tools_used"]:
+                st.caption(f"Tools used: {', '.join(thread_cost['tools_used'])}")
+            
+            # Budget status (if API_BUDGET_USD is set)
+            try:
+                budget = os.getenv("API_BUDGET_USD", "")
+                if budget:
+                    budget_status = get_budget_status(Decimal(budget))
+                    st.caption("Budget Status:")
+                    st.progress(
+                        min(float(budget_status["percent_used"]) / 100, 1.0),
+                        text=f"{budget_status['percent_used']:.1f}% used"
                     )
-        except (ValueError, TypeError):
-            pass  # Budget not configured or invalid
+                    status_col1, status_col2 = st.columns(2)
+                    with status_col1:
+                        st.metric("Remaining", f"${budget_status['remaining_usd']}")
+                    with status_col2:
+                        st.metric("Status", budget_status["status"].upper())
+                    
+                    if budget_status["days_until_exhausted"]:
+                        st.caption(
+                            f"At current rate: {budget_status['days_until_exhausted']:.1f} days remaining"
+                        )
+            except (ValueError, TypeError):
+                pass  # Budget not configured or invalid
+            
+            # Export button
+            col1, col2 = st.columns(2)
+            with col1:
+                csv_report = export_usage_report(format="csv")
+                st.download_button(
+                    label="📥 Download CSV",
+                    data=csv_report,
+                    file_name=f"shiokmart_usage_{st.session_state.thread_id[:8]}.csv",
+                    mime="text/csv",
+                )
+            with col2:
+                json_report = export_usage_report(format="json")
+                st.download_button(
+                    label="📥 Download JSON",
+                    data=json_report,
+                    file_name=f"shiokmart_usage_{st.session_state.thread_id[:8]}.json",
+                    mime="application/json",
+                )
+            
+            # Daily trend
+            try:
+                trend = cost_trend(days=7)
+                if trend:
+                    st.caption("7-day cost trend:")
+                    trend_data = {t["date"]: float(t["cost_usd"]) for t in trend}
+                    st.line_chart(trend_data, x_label="Date", y_label="Cost (USD)")
+            except Exception:
+                pass  # Trend unavailable
         
-        # Export button
-        col1, col2 = st.columns(2)
-        with col1:
-            csv_report = export_usage_report(format="csv")
-            st.download_button(
-                label="📥 Download CSV",
-                data=csv_report,
-                file_name=f"shiokmart_usage_{st.session_state.thread_id[:8]}.csv",
-                mime="text/csv",
-            )
-        with col2:
-            json_report = export_usage_report(format="json")
-            st.download_button(
-                label="📥 Download JSON",
-                data=json_report,
-                file_name=f"shiokmart_usage_{st.session_state.thread_id[:8]}.json",
-                mime="application/json",
-            )
-        
-        # Daily trend
-        try:
-            trend = cost_trend(days=7)
-            if trend:
-                st.caption("7-day cost trend:")
-                trend_data = {t["date"]: float(t["cost_usd"]) for t in trend}
-                st.line_chart(trend_data, x_label="Date", y_label="Cost (USD)")
-        except Exception:
-            pass  # Trend unavailable
-    
-    st.sidebar.caption(
-        f"All-time totals: {usage['requests']} requests · "
-        f"API tokens: {usage['input_tokens']} in / {usage['output_tokens']} out · "
-        f"Spend: USD {usage['cost_usd']}\n"
-        + ("Optional LLM intent parsing; all business facts stay local."
-           if enabled() else "Local routing enabled; no new model calls.")
-    )
-except Exception as exc:
-    logging.getLogger(__name__).error("Usage read failed (%s)", type(exc).__name__)
-    st.sidebar.error("Usage monitoring is unavailable.")
+        st.sidebar.caption(
+            f"All-time totals: {usage['requests']} requests · "
+            f"API tokens: {usage['input_tokens']} in / {usage['output_tokens']} out · "
+            f"Spend: USD {usage['cost_usd']}\n"
+            + ("Optional LLM intent parsing; all business facts stay local."
+               if enabled() else "Local routing enabled; no new model calls.")
+        )
+    except Exception as exc:
+        logging.getLogger(__name__).error("Usage read failed (%s)", type(exc).__name__)
+        st.sidebar.error("Usage monitoring is unavailable.")
