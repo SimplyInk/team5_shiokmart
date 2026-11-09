@@ -59,7 +59,8 @@ def export(conn, outdir: Path, current: dict[str, str]) -> dict[str, int]:
     _write(ocr_dir / "index.json", json.dumps(index, indent=2) + "\n")
 
     vlm_rows = [r for r in conn.execute(
-        f"""SELECT v.filename, v.file_hash, {", ".join("v." + f for f in VLM_FIELDS)}, v.model, v.scanned_at
+        f"""SELECT v.filename, v.file_hash, {", ".join("v." + f for f in VLM_FIELDS)}, v.model, v.scanned_at,
+                  v.id, v.verified
             FROM vlm_scans v
             WHERE v.status='ok'
               AND v.id = (SELECT MAX(id) FROM vlm_scans t WHERE t.filename=v.filename AND t.status='ok')
@@ -69,6 +70,10 @@ def export(conn, outdir: Path, current: dict[str, str]) -> dict[str, int]:
         name = r[0]
         row = dict(zip(VLM_FIELDS, r[2:2 + len(VLM_FIELDS)]))
         row.update({"source_file": name, "model": r[2 + len(VLM_FIELDS)], "scanned_at": r[3 + len(VLM_FIELDS)]})
+        # Drafts stay drafts: verified is 0 until a person sets it, and problems travel with the row.
+        row["verified"] = bool(r[5 + len(VLM_FIELDS)])
+        row["problems"] = [p for (p,) in conn.execute(
+            "SELECT problem FROM vlm_problems WHERE scan_id=? ORDER BY rowid", (r[4 + len(VLM_FIELDS)],))]
         extract.append(row)
     # Guard: never replace a non-empty file with an empty list. An empty store (no VLM rows yet)
     # must not wipe rows written by an earlier run, such as the legacy extraction.

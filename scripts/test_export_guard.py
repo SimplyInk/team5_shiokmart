@@ -64,5 +64,20 @@ class ExportGuard(unittest.TestCase):
         self.assertEqual(counts["vlm_kept"], 1)
 
 
+    def test_export_keeps_draft_flag_and_problems(self):
+        name = "label_SM-1052.jpg"
+        digest = "b" * 64
+        row = {"sku": "SM-1052", "sku_check": "not_in_filename", "product_name": "Test", "halal_status": None,
+               "problems": ["sku does not match file name"]}
+        label_store.record_vlm(self.conn, name, digest, model="m", row=row)
+
+        stage1_export.export(self.conn, self.out, {name: digest})
+
+        exported = json.loads((self.out / "label_extract.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(exported), 1)
+        self.assertIs(exported[0]["verified"], False)
+        self.assertEqual(exported[0]["problems"], ["sku does not match file name"])
+
+
 if __name__ == "__main__":
     unittest.main()
