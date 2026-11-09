@@ -2,6 +2,10 @@
 
 Owner: ngys9919 (git user; full name not stated). Last reviewed: 2026-11-08.
 
+Paths in backticks are relative to the repository root. Links below are relative to this document.
+
+Related documentation: [Client brief](../project-brief/CLIENT_BRIEF.md), [architecture](../architecture/ARCHITECTURE.md), [domain model](../architecture/domain_model.md), [data quality report](data_quality_report.md), [review data audit](review_data_audit.md), and [architecture decisions](../decisions/DECISIONS.md).
+
 How to read this file:
 
 - **Governing source**: the source the app must answer from for that kind of fact.

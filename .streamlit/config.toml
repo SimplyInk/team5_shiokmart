@@ -1,0 +1,14 @@
+# Streamlit configuration for ShiokMart
+# Disable telemetry and email prompt for smooth startup
+
+[logger]
+level = "info"
+
+[browser]
+# Don't try to open the browser automatically (running headless/detached)
+gatherUsageStats = false
+
+[server]
+# Allow running without authentication
+port = 8501
+headless = true

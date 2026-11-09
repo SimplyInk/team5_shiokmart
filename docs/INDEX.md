@@ -26,6 +26,7 @@
 - [customer_path.mmd](#architecture) — User interaction flow (Mermaid)
 
 ### 📊 For Understanding Data
+- [source-rules.md](data/source-rules.md) — Source precedence, evidence, and unresolved data conflicts
 - [data_audit.md](#data-quality) — What data issues were found
 - [data_quality_report.md](#data-quality) — How we fixed them (Demo requirement)
 - [review_data_audit.md](#data-quality) — Detailed audit findings
@@ -70,7 +71,7 @@
 
 ### Data Model & Schema
 
-**Files:** 2 diagrams + 4 quality reports
+**Files:** 2 diagrams + 5 quality reports
 
 | File | Size | Purpose |
 |------|------|---------|
@@ -79,11 +80,13 @@
 | **data_quality_report.md** | 40 lines | How issues were resolved (**Demo requirement #4**) |
 | **review_data_audit.md** | 37 lines | Detailed audit findings |
 | **refund_exceeds_order_report.md** | 52 lines | Bonus finding: refunds > order value |
+| **source-rules.md** | Source guide | Governing sources, precedence rationale, and open conflicts |
 
 **How to Use:**
 - Reference `er_diagram.md` for DB schema questions
 - Use `data_quality_report.md` for demo (shows you handled messy data)
 - Check `review_data_audit.md` for technical details
+- Consult `source-rules.md` for fact-specific source precedence and unresolved conflicts
 
 **Best For:** Judges (demo), developers (schema reference), data team
 
