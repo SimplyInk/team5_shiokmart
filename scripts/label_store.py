@@ -219,6 +219,8 @@ def connect(path: Path) -> sqlite3.Connection:
         conn.executescript(ALL_SCHEMA)
         _ensure_column(conn, "vlm_scans", "config_hash", "TEXT")
         _ensure_column(conn, "vlm_scans", "temperature", "REAL")
+        _ensure_column(conn, "ocr_scans", "tool_version", "TEXT")
+        _ensure_column(conn, "images", "relative_path", "TEXT")
         _ensure_constraints(conn)
         print(f"Label store: created new store at {path}")
         return conn
@@ -239,6 +241,8 @@ def connect(path: Path) -> sqlite3.Connection:
     _ensure_column(conn, "ocr_scans", "low_conf_threshold", "INTEGER")
     _ensure_column(conn, "vlm_scans", "config_hash", "TEXT")
     _ensure_column(conn, "vlm_scans", "temperature", "REAL")
+    _ensure_column(conn, "ocr_scans", "tool_version", "TEXT")
+    _ensure_column(conn, "images", "relative_path", "TEXT")
     try:
         _ensure_constraints(conn)
     except StoreError:
@@ -281,6 +285,17 @@ def _touch_image(conn: sqlite3.Connection, name: str, digest: str) -> None:
         "ON CONFLICT(filename) DO UPDATE SET file_hash=excluded.file_hash, status='current', last_seen=excluded.last_seen",
         (name, digest, _now()),
     )
+
+
+def set_image_location(conn: sqlite3.Connection, name: str, digest: str, relative_path: str) -> None:
+    """Record where the photo sits, relative to the repository root, so a citation can be opened."""
+    with conn:
+        conn.execute(
+            "INSERT INTO images (filename, file_hash, status, last_seen, relative_path) "
+            "VALUES (?, ?, 'current', ?, ?) "
+            "ON CONFLICT(filename) DO UPDATE SET relative_path=excluded.relative_path",
+            (name, digest, _now(), relative_path),
+        )
 
 
 def record_vlm(conn: sqlite3.Connection, name: str, digest: str, *, model: str,
@@ -331,7 +346,7 @@ def record_vlm(conn: sqlite3.Connection, name: str, digest: str, *, model: str,
 def record_ocr(conn: sqlite3.Connection, name: str, digest: str, *, status: str, summary: dict | None = None,
                text: str | None = None, psm: int | None = None, lang: str | None = None,
                engine: str = "tesseract", lines: list[dict] | None = None,
-               threshold: int | None = None) -> int:
+               threshold: int | None = None, tool_version: str | None = None) -> int:
     """Store one OCR result: the label-level summary and text, the confidence threshold used,
     and (if given) each line with its words, in the same transaction."""
     if status not in ("ok", "failed"):
@@ -344,10 +359,11 @@ def record_ocr(conn: sqlite3.Connection, name: str, digest: str, *, status: str,
         s = summary or {}
         cur = conn.execute(
             "INSERT INTO ocr_scans (filename, file_hash, scanned_at, engine, psm, lang, status, mean_conf, "
-            "min_word_conf, words_below_threshold, word_count, text, low_conf_threshold) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "min_word_conf, words_below_threshold, word_count, text, low_conf_threshold, tool_version) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (name, digest, _now(), engine, psm, lang, status, s.get("mean_confidence"),
-             s.get("min_word_confidence"), s.get("words_below_threshold"), s.get("words"), text, threshold),
+             s.get("min_word_confidence"), s.get("words_below_threshold"), s.get("words"), text, threshold,
+             tool_version),
         )
         scan_id = cur.lastrowid
         add_ocr_lines(conn, scan_id, lines or [])

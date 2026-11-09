@@ -13,8 +13,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / "stage1"))
 import label_store  # noqa: E402
-import stage1_export  # noqa: E402
+import export as stage1_export  # noqa: E402
 
 
 class ExportGuard(unittest.TestCase):

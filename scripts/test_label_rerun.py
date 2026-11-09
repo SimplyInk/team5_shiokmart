@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "stage1"))
 import label_pipeline as lp  # noqa: E402
 import label_store as ls  # noqa: E402
 
@@ -169,7 +170,7 @@ class RerunTests(unittest.TestCase):
 
     def test_export_writes_current_results_and_skips_failures(self):
         import json as js
-        import stage1_export as ex
+        import export as ex
         self.run_once()
         self.write("label_SM-1002.jpg", b"changed-after-ocr")   # its scan no longer matches the photo
         out = self.root / "outputs"

@@ -247,7 +247,7 @@ def main() -> None:
 
     db_path = label_store.default_db_path()
     if not db_path.exists():
-        st.error(f"Label store not found at {db_path}. Run scripts/run_stage1.py first.")
+        st.error(f"Label store not found at {db_path}. Run scripts/stage1/run.py first.")
         return
     conn = label_store.connect(db_path)
     photos = load_photos(conn)

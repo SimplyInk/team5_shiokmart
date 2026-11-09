@@ -48,11 +48,12 @@ def _load_ocr(conn, name: str, digest: str, root: Path) -> str:
             label_store.record_ocr(conn, name, digest, status="ok", summary=result["summary"],
                                    text=result["text"], psm=result["psm"], lang=result["lang"],
                                    engine=result["engine"], lines=result["lines"],
-                                   threshold=result["threshold"])
+                                   threshold=result["threshold"],
+                                   tool_version=result.get("tool_version"))
         return "ok"
     if not _has_scan(conn, "ocr_scans", name, digest, "failed"):
         label_store.record_ocr(conn, name, digest, status="failed", psm=result.get("psm"),
-                               lang=result.get("lang"))
+                               lang=result.get("lang"), tool_version=result.get("tool_version"))
     return "failed"
 
 
@@ -84,6 +85,15 @@ def _load_vlm(conn, name: str, digest: str, root: Path) -> str:
     return "failed"
 
 
+def _relative_to_repo(path: Path) -> str:
+    """Path from the repository root, with forward slashes, so a citation opens on any machine.
+    A photo outside the repository (for example in a test) is recorded by file name only."""
+    try:
+        return path.resolve().relative_to(REPO.resolve()).as_posix()
+    except ValueError:
+        return path.name
+
+
 def ingest(conn, folder: Path = LABELS, root: Path = flatfiles.STAGE1_OUT) -> dict[str, int]:
     """Load every current photo's finished results. Returns counts of what the store now holds."""
     counts = {"ocr_ok": 0, "ocr_failed": 0, "ocr_pending": 0, "vlm_ok": 0, "vlm_failed": 0, "vlm_pending": 0}
@@ -91,6 +101,7 @@ def ingest(conn, folder: Path = LABELS, root: Path = flatfiles.STAGE1_OUT) -> di
     for path in sorted(folder.glob("*.jpg")):
         name, digest = path.name, flatfiles.sha256_of(path)
         present.add(name)
+        label_store.set_image_location(conn, name, digest, _relative_to_repo(path))
         ocr = _load_ocr(conn, name, digest, root)
         vlm = _load_vlm(conn, name, digest, vlm_one.config_root(root))
         counts[f"ocr_{ocr}"] += 1

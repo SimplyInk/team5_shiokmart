@@ -20,12 +20,21 @@ import flatfiles  # noqa: E402
 import ocr_labels  # noqa: E402  (ocr_one, group_lines, PSM, LANG, LOW_CONF)
 
 
+def tool_version() -> str | None:
+    """Version of the tesseract program that will read the photo, e.g. '5.5.3'. None if it cannot be read."""
+    try:
+        import pytesseract
+        return str(pytesseract.get_tesseract_version())
+    except Exception:
+        return None
+
+
 def produce(path: Path, root: Path = flatfiles.STAGE1_OUT) -> Path:
     """Run OCR on one photo and write its flat file. An OCR error is written as a failed
     result, so the batch carries on and the failure is visible to the ingester."""
     digest = flatfiles.sha256_of(path)
-    base = {"filename": path.name, "engine": "tesseract", "psm": ocr_labels.PSM,
-            "lang": ocr_labels.LANG, "threshold": ocr_labels.LOW_CONF}
+    base = {"filename": path.name, "engine": "tesseract", "tool_version": tool_version(),
+            "psm": ocr_labels.PSM, "lang": ocr_labels.LANG, "threshold": ocr_labels.LOW_CONF}
     try:
         text, words = ocr_labels.ocr_one(path)
     except Exception as exc:  # honest failure: record the error type, not the message

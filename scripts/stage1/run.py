@@ -1,16 +1,16 @@
 """Stage 1 orchestrator: make the missing OCR and VLM flat files, load them into the store, export.
 
-    python scripts/run_stage1.py                       # no calls: load finished results into the store, export to outputs/
-    python scripts/run_stage1.py --dry-run             # show what would run; no calls, no writes
-    python scripts/run_stage1.py --ocr                 # make missing OCR results (local, free), then load and export
-    python scripts/run_stage1.py --vlm --confirm-spend # make missing VLM results (paid, budget checked per call), then load and export
+    python scripts/stage1/run.py                       # no calls: load finished results into the store, export to outputs/
+    python scripts/stage1/run.py --dry-run             # show what would run; no calls, no writes
+    python scripts/stage1/run.py --ocr                 # make missing OCR results (local, free), then load and export
+    python scripts/stage1/run.py --vlm --confirm-spend # make missing VLM results (paid, budget checked per call), then load and export
     add --retry-failed to run again the photos whose earlier attempt failed
 
 The pieces, each with one job:
   scripts/ocr/ocr_labels.py + scripts/stage1/ocr_one.py   one photo -> outputs/stage1/ocr/<sha256>.json
-  scripts/ocr/extract_labels.py                           one photo -> outputs/stage1/vlm/<sha256>.json
+  scripts/stage1/vlm_one.py                               one photo -> outputs/stage1/vlm/<sha256>.json
   scripts/stage1/ingest.py                                flat files -> store (the only writer of stage 1 results)
-  scripts/stage1_export.py                                store -> outputs/ in the older formats
+  scripts/stage1/export.py                                 store -> outputs/ in the older formats
 
 A photo that already has a finished result for its exact content is never called again.
 """
@@ -21,15 +21,16 @@ import argparse
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent / "stage1"))
-sys.path.insert(0, str(Path(__file__).resolve().parent / "ocr"))
+HERE = Path(__file__).resolve().parent  # scripts/stage1
+REPO = HERE.parent.parent  # repository root
+sys.path.insert(0, str(HERE))  # flatfiles, ingest, export
+sys.path.insert(0, str(HERE.parent))  # scripts/: label_store, spend_log, label_pipeline
+sys.path.insert(0, str(HERE.parent / "ocr"))  # extract_labels, ocr_labels
 import flatfiles  # noqa: E402
 import ingest  # noqa: E402
 import label_store  # noqa: E402
 import spend_log  # noqa: E402
-import stage1_export  # noqa: E402
+import export as stage1_export  # noqa: E402
 import label_pipeline as lp  # noqa: E402  (hash_files)
 
 LABELS = REPO / "data" / "images" / "product_labels"

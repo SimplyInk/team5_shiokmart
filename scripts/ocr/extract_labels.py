@@ -2,7 +2,7 @@
 
 The one-photo logic lives in scripts/stage1/vlm_one.py. This file only chooses which photos
 to run, in SKU order, and calls produce() for each. The names below are re-exported so that
-existing imports (ingest, run_stage1, tests) keep working.
+existing imports (ingest, stage1/run.py, tests) keep working.
 
 Reads   data/images/product_labels/label_<SKU>.jpg
 Writes  outputs/stage1/vlm/<sha256 of the photo>.json   (via vlm_one.produce)
