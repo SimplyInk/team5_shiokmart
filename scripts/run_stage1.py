@@ -114,6 +114,8 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         conn.close()
     print(f"Exported to outputs/: {counts['ocr']} OCR labels, {counts['vlm']} VLM rows")
+    if counts.get("vlm_kept"):
+        print("WARNING: the store has no VLM rows, so outputs/label_extract.json was left unchanged.")
     return 0
 
 

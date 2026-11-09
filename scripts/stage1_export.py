@@ -70,6 +70,24 @@ def export(conn, outdir: Path, current: dict[str, str]) -> dict[str, int]:
         row = dict(zip(VLM_FIELDS, r[2:2 + len(VLM_FIELDS)]))
         row.update({"source_file": name, "model": r[2 + len(VLM_FIELDS)], "scanned_at": r[3 + len(VLM_FIELDS)]})
         extract.append(row)
-    _write(outdir / "label_extract.json", json.dumps(extract, indent=2, ensure_ascii=False) + "\n")
+    # Guard: never replace a non-empty file with an empty list. An empty store (no VLM rows yet)
+    # must not wipe rows written by an earlier run, such as the legacy extraction.
+    extract_path = outdir / "label_extract.json"
+    if not extract and _has_rows(extract_path):
+        counts["vlm_kept"] = 1
+    else:
+        _write(extract_path, json.dumps(extract, indent=2, ensure_ascii=False) + "\n")
     counts["vlm"] = len(extract)
     return counts
+
+
+def _has_rows(path: Path) -> bool:
+    """True if the file exists and holds a non-empty JSON list. Unreadable files count as
+    having rows, so they are never overwritten silently."""
+    if not path.exists():
+        return False
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return True
+    return not isinstance(data, list) or len(data) > 0
