@@ -17,6 +17,7 @@
 ### ✅ For Demo Preparation
 - [docs/project-brief/HARNESS_CHECKLIST.md](project-brief/HARNESS_CHECKLIST.md) — 8 grading criteria (Grounding, citations, guardrails, error handling, state, human-in-loop, observability, evals)
 - [docs/project-brief/CHECKPOINTS.md](project-brief/CHECKPOINTS.md) — Week-by-week milestones (Week 1 ✅ | Week 2 🟡 | Week 3 ⬜ | Demo 📅)
+- [docs/review/checkpoint2/README.md](review/checkpoint2/README.md) — Checkpoint 2 evidence screenshots
 
 ### 🏗️ For Understanding Architecture
 - [ARCHITECTURE.md](#architecture) — System design, layers, data flow
