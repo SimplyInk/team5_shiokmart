@@ -1,7 +1,7 @@
 # ShiokMart — Data Engineering Deep Analysis & Recommendations
 
 **Scope:** Data Engineering Architecture, Single Source of Truth (SSOT) Enforcement, Sanitization Pipeline, Vector Search & Embeddings (FAISS), and Citation Provenance.  
-**Reviewed Against:** [CLIENT_BRIEF.md](../project-brief/CLIENT_BRIEF.md), [HARNESS_CHECKLIST.md](../project-brief/HARNESS_CHECKLIST.md), [source-rules.md](source-rules.md), and `shiokmart/` implementation.  
+**Reviewed Against:** [CLIENT_BRIEF.md](../project-brief/CLIENT_BRIEF.md), [HARNESS_CHECKLIST.md](../project-brief/HARNESS_CHECKLIST.md), [source-rules.md](../data/source-rules.md), and `shiokmart/` implementation.  
 **Last Updated:** 2026-11-10
 
 ---
@@ -79,7 +79,7 @@ The current MySQL enforcement is strong and should be highlighted to the judges 
 
 ### 3.2 Data Sanitization & Normalization Pipeline (Before Storage/Embedding)
 
-Raw data in this capstone has **7 planted landmines** documented in [data_quality_report.md](data_quality_report.md). If we embed raw text without sanitizing first, vector search will retrieve polluted or contradictory chunks ("Garbage In, Garbage Out").
+Raw data in this capstone has **7 planted landmines** documented in [data_quality_report.md](../data/data_quality_report.md). If we embed raw text without sanitizing first, vector search will retrieve polluted or contradictory chunks ("Garbage In, Garbage Out").
 
 Here is the exact sanitization specification required per data source before indexing:
 
@@ -89,7 +89,7 @@ Here is the exact sanitization specification required per data source before ind
 | **2. Customer Reviews** (`2,200 rows .jsonl`) | 1 exact duplicate (`60589` & `62060`); 2,061 generic repeats across 87 phrases; unverified customer claims about halal/allergens/weight (`60018` prawn claim on `SM-1046`). | 1. **Deduplicate** on the 4-field key `(review, channel, date, sku)`.<br>2. **PII Scrub:** Pass all review text through `redact()` (phones, emails).<br>3. **Tag Opinion vs. Fact:** Prepend every embedded review chunk with `[CUSTOMER OPINION - NOT OFFICIAL CERTIFICATION OR ALLERGEN FACT]` so the LLM never treats a review as ground truth.<br>4. **Down-weight generic repeats:** Flag rows where text frequency > 5 with `is_generic_repeat: true` so vector search prioritizes substantive reviews. |
 | **3. 3PL Stock** (`3pl_stock_on_hand.xlsx`) | Title in row 1, headers in row 3; weights in **kg** (catalog is **grams**); truncated 30-char uppercase names; `QC hold` / `damaged` in remarks; 24 expired batches. | 1. Parse starting at row 3; join with `catalog` on `sku` to attach full `product_name`.<br>2. **Convert weight:** `unit_weight_g = int(round(unit_weight_kg * 1000))` and tag unit explicitly (`g`).<br>3. Parse `expiry_nearest_batch` (`DD/MM/YYYY`) to ISO `YYYY-MM-DD`.<br>4. Extract structured hold flags from `remarks` (`has_qc_hold`, `has_damaged`, `is_short_dated`) so the agent never promises held stock as available. Save to `outputs/stock_cleaned.json`. |
 | **4. Product Catalog** (`MySQL catalog`) | 6 `SMX-` legacy duplicate SKUs with `NULL` weights and conflicting storage (`SMX-612` ambient vs `SM-1025` frozen). | Keep the current twin-linking logic in `CommerceRepository.products()`, which suppresses `SMX-` duplicates when an `SM-` exists while preserving `twins` metadata to surface storage conflicts. |
-| **5. Policies** (`returns_policy_v3_draft.txt`) | Draft status; internal legal note about v2 (14-day window) vs v3 (7-day / 24h window). | Split by numbered clause (`1.` to `6.`) + attach the governing rule from [source-rules.md](source-rules.md) (*"honour the more generous of v2 and v3"*). Compute SHA-256 hash (`version`) at ingestion. |
+| **5. Policies** (`returns_policy_v3_draft.txt`) | Draft status; internal legal note about v2 (14-day window) vs v3 (7-day / 24h window). | Split by numbered clause (`1.` to `6.`) + attach the governing rule from [source-rules.md](../data/source-rules.md) (*"honour the more generous of v2 and v3"*). Compute SHA-256 hash (`version`) at ingestion. |
 
 ---
 
@@ -213,7 +213,7 @@ policy_doc = Document(
 
 1. **Generate and Verify `outputs/label_checked.json`:**
    - Currently, `outputs/label_checked.json` is missing from `outputs/`, causing all label lookups in `LocalSources.label()` to fail with `SourceError`.
-   - Resolve Open Item #1 in [source-rules.md](source-rules.md): ensure the 36 flagged labels in `review_queue.json` are reconciled against the physical `.jpg` files so `verified: true` is genuine.
+   - Resolve Open Item #1 in [source-rules.md](../data/source-rules.md): ensure the 36 flagged labels in `review_queue.json` are reconciled against the physical `.jpg` files so `verified: true` is genuine.
 2. **Add Missing Readers for `3pl_stock_on_hand.xlsx` and `product_reviews.jsonl`:**
    - **Client Brief Deliverable #2** explicitly requires: *"Ingestion of ALL data source types in this package (SQL, tabular, images, documents)."*
    - Right now, `shiokmart/data.py` only reads MySQL, `courier_manifest_jun2026.csv`, `returns_policy_v3_draft.txt`, and `label_checked.json`. It has **no method** to query `3pl_stock_on_hand.xlsx` (stock/warehouse expiry/QC hold) or `product_reviews.jsonl` (customer reviews).
@@ -236,10 +236,10 @@ policy_doc = Document(
 
 ### 🟢 Priority 3: Reconcile Documentation Contradictions Before Demo Day
 
-As noted in [source-rules.md](source-rules.md), the judging panel will look for consistency across docs and code:
+As noted in [source-rules.md](../data/source-rules.md), the judging panel will look for consistency across docs and code:
 1. **Unify the "Refunds Exceeding Order Value" Count:**
    - `domain_model.md` says **29**, `refund_exceeds_order_report.md` says **26** (or **22** with shipping, **36** with rejected), and `RISK_LOG.md` says **3**.
-   - **Recommendation:** Standardize all docs to quote the exact breakdown from [refund_exceeds_order_report.md](refund_exceeds_order_report.md): **26 non-rejected refunds exceed `order_total` (22 exceed `order_total + shipping_fee`; 36 total if including rejected; 29 if comparing all 1,310 refunds against `order_total + shipping_fee`)**.
+   - **Recommendation:** Standardize all docs to quote the exact breakdown from [refund_exceeds_order_report.md](../data/refund_exceeds_order_report.md): **26 non-rejected refunds exceed `order_total` (22 exceed `order_total + shipping_fee`; 36 total if including rejected; 29 if comparing all 1,310 refunds against `order_total + shipping_fee`)**.
 2. **Fix Policy Rule in `ARCHITECTURE.md`:**
    - Line 80 of [ARCHITECTURE.md](../architecture/ARCHITECTURE.md) says *"Policies are versioned; system uses latest"*. Update it to match the Client Brief: *"System honours whichever of v2 (website) and v3 (draft) is more generous to the customer."*
 3. **Update `ARCHITECTURE.md` Schema Names:**
