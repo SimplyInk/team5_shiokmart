@@ -58,8 +58,9 @@ dependencies:
   - pip
 
   # --- System tools (conda-managed, so everyone gets the same binary) -----
-  # OCR engine used by pytesseract to read data/images/product_labels/*.jpg
-  - tesseract
+  # OCR engine used by pytesseract to read data/images/product_labels/*.jpg.
+  # Pinned: OCR results depend on the engine version. Upgrade only with a re-run of the OCR step.
+  - tesseract==5.5.3
 
   - pip:
       # ======================================================================
