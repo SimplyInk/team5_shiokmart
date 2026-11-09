@@ -1,7 +1,8 @@
-"""Golden cases: real MySQL + real verified labels, model off.
+"""Golden cases: real MySQL + real verified labels. Follows .env: set
+ENABLE_LLM_ROUTING=false to keep the model (and API spend) out of the run.
 
 Run: python -m unittest tests.test_golden -v   (needs the MySQL container up)
-Add a case by adding a row to tests/golden_cases.json.
+Add a case by adding a row to tests/golden_cases.json with the next free id (T024...).
 """
 
 import json
@@ -52,4 +53,5 @@ def make_test(case):
 
 
 for _case in CASES:
-    setattr(GoldenCases, "test_" + _case["id"].replace("-", "_"), make_test(_case))
+    # Test name = id + description, e.g. test_T001_expiry_ambiguous_date
+    setattr(GoldenCases, f"test_{_case['id']}_{_case['description']}".replace("-", "_"), make_test(_case))
