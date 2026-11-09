@@ -27,6 +27,7 @@
 - [customer_path.mmd](#architecture) — User interaction flow (Mermaid)
 
 ### 📊 For Understanding Data
+- [DATA_ENGINEERING_REVIEW.md](data/DATA_ENGINEERING_REVIEW.md) — Deep-dive Data Engineering review, SSOT, sanitization pipeline, and FAISS vector search design
 - [source-rules.md](data/source-rules.md) — Source precedence, evidence, and unresolved data conflicts
 - [data_audit.md](#data-quality) — What data issues were found
 - [data_quality_report.md](#data-quality) — How we fixed them (Demo requirement)
