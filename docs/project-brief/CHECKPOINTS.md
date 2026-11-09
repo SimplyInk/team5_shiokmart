@@ -10,10 +10,10 @@ Tick items as your team completes them; the instructor reviews this file at each
 - [Y] Everyone has committed at least once
 
 ## Week 2 — due Sat 14 Nov 2026
-- [ ] Ingestion + retrieval working end-to-end on at least 2 source types (one must be images)
-- [ ] One demonstrable answer WITH citation of its source
-- [ ] Vision/OCR pipeline extracting from the scanned documents
-- [ ] API spend checked against budget
+- [Y] Ingestion + retrieval working end-to-end on at least 2 source types (one must be images) — [evidence](../review/checkpoint2/README.md)
+- [Y] One demonstrable answer WITH citation of its source — [evidence](../review/checkpoint2/README.md)
+- [Y] Vision/OCR pipeline extracting from the scanned documents — [evidence](../review/checkpoint2/README.md)
+- [Y] API spend checked against budget — [evidence](../review/checkpoint2/README.md)
 
 ## Week 3 — demo hardening (final sprint Fri 20 Nov)
 - [ ] Agent/tool-use layer complete; cross-source questions answered at query time
