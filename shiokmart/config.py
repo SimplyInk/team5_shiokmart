@@ -25,6 +25,7 @@ class Settings:
     mysql_ssl_ca: str = os.getenv("MYSQL_SSL_CA", "")
     mysql_timeout: int = int(os.getenv("MYSQL_TIMEOUT_SECONDS", "5"))
     image_dir: Path = local_path(os.getenv("PRODUCT_LABEL_DIR", "data/images/product_labels"))
+    label_db: Path = local_path(os.getenv("LABEL_DB", "db/product_labels.db"))
     label_checked_file: Path = local_path(
         os.getenv("LABEL_CHECKED_JSON", "outputs/label_checked.json")
     )

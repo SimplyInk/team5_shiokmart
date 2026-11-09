@@ -6,6 +6,7 @@ Run from the repository root:
 """
 
 import base64
+import hashlib
 import json
 import sqlite3
 import sys
@@ -18,7 +19,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "ocr"))  # extract_labels moved to scripts/ocr/
+sys.path.insert(0, str(Path(__file__).resolve().parent / "stage1"))  # flatfiles
 import extract_labels as ex  # noqa: E402
+import flatfiles  # noqa: E402
 import label_store as ls  # noqa: E402
 import spend_log  # noqa: E402
 
@@ -196,8 +199,7 @@ class ExtractRunTests(unittest.TestCase):
         root = Path(self.tmp.name)
         self.labels = root / "labels"
         self.labels.mkdir()
-        self.db = root / "store.db"
-        self.out = root / "out.json"
+        self.root = root / "flat"  # flat result files (outputs/stage1/ in real use)
         self.spend_dir = root / "spend"
         self.patches = [
             mock.patch.object(spend_log, "SPEND_DIR", self.spend_dir),
@@ -221,38 +223,37 @@ class ExtractRunTests(unittest.TestCase):
             b"img-3": good_row(sku_for_third),
         })
 
-    def test_batch_survives_failure_and_records_each_row(self):
+    def test_batch_survives_failure_and_writes_each_result(self):
         client = self.client(sku_for_third=None)
-        ex.run(client, self.labels, self.db, self.out, limit=0)
-        results = json.loads(self.out.read_text(encoding="utf-8"))
-        self.assertEqual(len(results), 3)
-        by_name = {r["source_file"]: r for r in results}
-        self.assertEqual(by_name["label_SM-1002.jpg"]["status"], "failed")
-        self.assertIn("sku is missing", by_name["label_SM-1003.jpg"]["problems"])
-        conn = sqlite3.connect(self.db)
-        self.assertEqual(conn.execute("SELECT COUNT(*) FROM vlm_scans WHERE status='ok'").fetchone()[0], 2)
-        self.assertEqual(conn.execute("SELECT COUNT(*) FROM vlm_scans WHERE status='failed'").fetchone()[0], 1)
-        conn.close()
+        counts = ex.run(client, self.labels, limit=0, root=self.root)
+        self.assertEqual(counts, {"ok": 2, "failed": 1, "skipped": 0})
+        results = {name: flatfiles.read_result("vlm", hashlib.sha256(data).hexdigest(), self.root)
+                   for name, data in self.bytes.items()}
+        self.assertEqual(results["label_SM-1002.jpg"]["status"], "failed")
+        self.assertIn("sku is missing", results["label_SM-1003.jpg"]["row"]["problems"])
+        # every paid call, including the failed one, is in the spend log
         spend = (self.spend_dir / "tester.jsonl").read_text(encoding="utf-8").splitlines()
-        self.assertEqual(len(spend), 1)
+        self.assertEqual(len(spend), 3)
 
-    def test_second_run_only_retries_the_failure(self):
-        ex.run(self.client(), self.labels, self.db, self.out, limit=0)
+    def test_second_run_makes_no_calls_and_leaves_failure_for_a_person(self):
+        ex.run(self.client(), self.labels, limit=0, root=self.root)
         client = self.client()
-        ex.run(client, self.labels, self.db, self.out, limit=0)
-        self.assertEqual(client.calls, 1)  # only the failed image
+        counts = ex.run(client, self.labels, limit=0, root=self.root)
+        self.assertEqual(client.calls, 0)  # finished photos are skipped; the failure is not retried by accident
+        self.assertEqual(counts["skipped"], 1)
 
     def test_budget_stops_before_any_call(self):
         spend_log.record("x.py", 1, None, None, Decimal("44.995"), estimated=True)
         client = self.client()
-        ex.run(client, self.labels, self.db, self.out, limit=0)
+        ex.run(client, self.labels, limit=0, root=self.root)
         self.assertEqual(client.calls, 0)
 
-    def test_missing_file_is_reported_not_deleted(self):
-        ex.run(self.client(), self.labels, self.db, self.out, limit=0)
+    def test_finished_file_survives_when_photo_is_removed(self):
+        ex.run(self.client(), self.labels, limit=0, root=self.root)
+        digest = hashlib.sha256(self.bytes["label_SM-1003.jpg"]).hexdigest()
         (self.labels / "label_SM-1003.jpg").unlink()
-        result = ex.run(FakeClient({}), self.labels, self.db, self.out, limit=0)
-        self.assertEqual(result["gone"], ["label_SM-1003.jpg"])
+        ex.run(FakeClient({}), self.labels, limit=0, root=self.root)
+        self.assertIsNotNone(flatfiles.read_result("vlm", digest, self.root))
 
 
 class OcrDedupeTests(unittest.TestCase):

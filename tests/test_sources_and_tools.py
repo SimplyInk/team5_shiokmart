@@ -1,4 +1,5 @@
 import json
+import sys
 import tempfile
 import unittest
 from dataclasses import replace
@@ -179,16 +180,33 @@ class SourceAndToolEvals(unittest.TestCase):
 
     def test_halal_question_gets_only_the_halal_answer(self):
         self.write_labels([{**self.VERIFIED, "sku": "SM-1001"}])
-        text = self.tools.product_enquiry_tool("SM-1001", False, "halal").render()
+        text = self._tools_with_check("SM-1001", "halal").product_enquiry_tool("SM-1001", False, "halal").render()
         self.assertIn("Halal: NON HALAL", text)
-        self.assertIn("label_SM-1010.jpg", text)
+        self.assertIn("manual check", text)
         for extra in ("SGD 3.50", "Ingredients", "Batch"):
             self.assertNotIn(extra, text)
 
     def test_topic_missing_from_label_is_said_plainly(self):
         self.write_labels([{"sku": "SM-1001", "verified": True, "halal_status": "NON HALAL"}])
-        text = self.tools.product_enquiry_tool("SM-1001", False, "expiry").render()
-        self.assertIn("Best before is not on the label record", text)
+        text = self._tools_with_check("SM-1001", "expiry").product_enquiry_tool("SM-1001", False, "expiry").render()
+        self.assertIn("Best before: not stated on the label", text)
+
+    def _tools_with_check(self, sku, field):
+        """Tools whose label gate has a confirmed manual check for this SKU and field."""
+        import sqlite3, tempfile
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+        import label_store
+        from shiokmart.manual_checks import ManualCheckReader
+        folder = Path(tempfile.mkdtemp())
+        db = folder / "store.db"
+        conn = label_store.connect(db)
+        label_store._touch_image(conn, f"label_{sku}.jpg", "hash-a")
+        conn.commit(); conn.close()
+        conn = sqlite3.connect(db)
+        label_store.record_manual_check(conn, sku=sku, filename=f"label_{sku}.jpg", file_hash="hash-a",
+                                        field=field, verdict="confirmed", reviewer="Test")
+        conn.close()
+        return EnquiryTools(self.tools.repository, self.tools.sources, ManualCheckReader(db))
 
     def test_missing_mysql_password_explicit(self):
         repo = CommerceRepository(replace(settings, mysql_password=""))

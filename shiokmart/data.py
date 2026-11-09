@@ -188,6 +188,15 @@ class LocalSources:
         return {"text": text, "version": hashlib.sha256(text.encode()).hexdigest()[:12],
                 "source": str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else path.name}
 
+    def label_record(self, sku: str) -> dict[str, object] | None:
+        """The raw label row for a SKU, whatever its verified flag says. Used only to
+        read the value a person has confirmed; never answered without a current check."""
+        try:
+            rows = json.loads(self.config.label_checked_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise SourceError("Label data is not available; manual review is needed.") from exc
+        return next((r for r in rows if isinstance(r, dict) and r.get("sku") == sku), None)
+
     def label(self, sku: str) -> dict[str, object]:
         """Return the team-verified label facts for a SKU (never raw OCR)."""
         try:

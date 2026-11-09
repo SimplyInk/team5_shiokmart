@@ -87,14 +87,93 @@ CREATE TABLE IF NOT EXISTS ocr_scans (
     min_word_conf         REAL,
     words_below_threshold INTEGER,
     word_count            INTEGER,
-    text                  TEXT             -- client data: never print or commit
+    text                  TEXT,            -- client data: never print or commit
+    low_conf_threshold    INTEGER          -- the threshold used for words_below_threshold
 );
 """
 
+MANUAL_SCHEMA = """
+CREATE TABLE IF NOT EXISTS manual_checks (
+    id              INTEGER PRIMARY KEY,
+    sku             TEXT NOT NULL,
+    filename        TEXT NOT NULL,
+    file_hash       TEXT NOT NULL,       -- the photo the reviewer looked at
+    field           TEXT NOT NULL,       -- halal | expiry | ingredients
+    verdict         TEXT NOT NULL CHECK (verdict IN ('confirmed', 'corrected', 'unclear')),
+    corrected_value TEXT,
+    reviewer        TEXT NOT NULL,
+    decided_at      TEXT NOT NULL,
+    note            TEXT
+);
+CREATE TRIGGER IF NOT EXISTS manual_checks_no_update BEFORE UPDATE ON manual_checks
+BEGIN SELECT RAISE(ABORT, 'manual_checks is append-only: add a new check instead'); END;
+CREATE TRIGGER IF NOT EXISTS manual_checks_no_delete BEFORE DELETE ON manual_checks
+BEGIN SELECT RAISE(ABORT, 'manual_checks is append-only: add a new check instead'); END;
+"""
+LINES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS ocr_lines (
+    id          INTEGER PRIMARY KEY,
+    scan_id     INTEGER NOT NULL REFERENCES ocr_scans(id),
+    line_no     INTEGER NOT NULL,        -- order of the line on the photo
+    block       INTEGER,
+    par         INTEGER,
+    line        INTEGER,                 -- Tesseract's line number inside the paragraph
+    text        TEXT NOT NULL,           -- client data: never print or commit
+    min_conf    REAL,                    -- lowest word on the line
+    mean_conf   REAL,
+    words_json  TEXT                     -- [{"text": ..., "conf": ...}, ...]
+);
+CREATE INDEX IF NOT EXISTS ocr_lines_scan ON ocr_lines (scan_id);
+"""
+MANIFEST_SCHEMA = """
+CREATE TABLE IF NOT EXISTS manifest (
+    filename    TEXT PRIMARY KEY,
+    file_hash   TEXT NOT NULL,           -- the photo the stage states below refer to
+    present     INTEGER NOT NULL,        -- 1 on disk now, 0 removed from data/
+    ocr_state   TEXT NOT NULL,           -- pending | ok | failed
+    vlm_state   TEXT NOT NULL,           -- pending | ok | failed
+    flag        TEXT,                    -- why a person should look (failed stage), or NULL
+    updated_at  TEXT NOT NULL
+);
+"""
+ALL_SCHEMA = SCHEMA + MANUAL_SCHEMA + MANIFEST_SCHEMA + LINES_SCHEMA
+
+# At most one finished result per photo content. Failed attempts are not limited, so a
+# failure can be recorded again before a later success. Enforced by the database, so a
+# second writer cannot create a duplicate even if its own check is wrong.
+UNIQUE_SCHEMA = """
+CREATE UNIQUE INDEX IF NOT EXISTS ux_ocr_one_ok ON ocr_scans(filename, file_hash) WHERE status = 'ok';
+CREATE UNIQUE INDEX IF NOT EXISTS ux_vlm_one_ok ON vlm_scans(filename, file_hash) WHERE status = 'ok';
+"""
+
+# "Current" = the finished result whose hash is the photo's hash in the manifest, for a photo
+# still on disk. A changed photo's old results drop out of these views without any row being
+# edited. Views are dropped and recreated on each connect, so their definition stays in step.
+CURRENT_VIEWS = """
+DROP VIEW IF EXISTS current_ocr_scans;
+CREATE VIEW current_ocr_scans AS
+  SELECT s.* FROM ocr_scans s
+  JOIN manifest m ON m.filename = s.filename AND m.file_hash = s.file_hash
+  WHERE s.status = 'ok' AND m.present = 1;
+DROP VIEW IF EXISTS current_vlm_scans;
+CREATE VIEW current_vlm_scans AS
+  SELECT s.* FROM vlm_scans s
+  JOIN manifest m ON m.filename = s.filename AND m.file_hash = s.file_hash
+  WHERE s.status = 'ok' AND m.present = 1;
+"""
+CHECK_FIELDS = ("halal", "expiry", "ingredients", "storage", "allergens")
 VLM_FIELDS = [
     "product_name", "net_weight", "ingredients", "allergens_contains", "allergens_may_contain",
     "halal_status", "best_before", "batch", "sku", "storage",
 ]
+
+
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, decl: str) -> None:
+    """Add a column to a store created before it existed. Existing rows keep NULL."""
+    cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+        conn.commit()
 
 
 def _now() -> str:
@@ -108,6 +187,24 @@ class StoreError(RuntimeError):
     """The store file is not a usable label store. Nothing was changed."""
 
 
+def _ensure_constraints(conn: sqlite3.Connection) -> None:
+    """Add the one-finished-result index and the current views.
+
+    If the store already holds two finished results for one photo content, the index cannot
+    be added. Then StoreError is raised and nothing is changed: the duplicates must be
+    resolved by a person first, since choosing one would be a guess."""
+    for table in ("ocr_scans", "vlm_scans"):
+        dup = conn.execute(
+            f"SELECT filename, file_hash, COUNT(*) FROM {table} WHERE status = 'ok' "
+            "GROUP BY filename, file_hash HAVING COUNT(*) > 1 LIMIT 5").fetchall()
+        if dup:
+            raise StoreError(f"{table} has more than one finished result for the same photo content "
+                             f"({[(d[0], d[1][:12], d[2]) for d in dup]}). The store was not changed; "
+                             "resolve the duplicates first.")
+    conn.executescript(UNIQUE_SCHEMA)
+    conn.executescript(CURRENT_VIEWS)
+
+
 def connect(path: Path) -> sqlite3.Connection:
     """Open the global store, checking the file before deciding what to do with it.
 
@@ -119,7 +216,8 @@ def connect(path: Path) -> sqlite3.Connection:
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(path, timeout=5)
-        conn.executescript(SCHEMA)
+        conn.executescript(ALL_SCHEMA)
+        _ensure_constraints(conn)
         print(f"Label store: created new store at {path}")
         return conn
 
@@ -135,7 +233,13 @@ def connect(path: Path) -> sqlite3.Connection:
         conn.close()
         raise StoreError(f"{path} exists but is not a label store (missing {sorted(missing)}). "
                          "It was not changed. Move it aside and rerun to create a new store.")
-    conn.executescript(SCHEMA)  # no-op for existing tables; adds nothing that is missing
+    conn.executescript(ALL_SCHEMA)  # no-op for existing tables; adds only the missing tables
+    _ensure_column(conn, "ocr_scans", "low_conf_threshold", "INTEGER")
+    try:
+        _ensure_constraints(conn)
+    except StoreError:
+        conn.close()
+        raise
     scans = conn.execute("SELECT COUNT(*) FROM vlm_scans").fetchone()[0]
     print(f"Label store: using existing store at {path} ({scans} VLM scans)")
     return conn
@@ -217,8 +321,10 @@ def record_vlm(conn: sqlite3.Connection, name: str, digest: str, *, model: str,
 
 def record_ocr(conn: sqlite3.Connection, name: str, digest: str, *, status: str, summary: dict | None = None,
                text: str | None = None, psm: int | None = None, lang: str | None = None,
-               engine: str = "tesseract") -> int:
-    """Store one OCR result. summary holds the numbers from ocr_labels.py's index.json entry."""
+               engine: str = "tesseract", lines: list[dict] | None = None,
+               threshold: int | None = None) -> int:
+    """Store one OCR result: the label-level summary and text, the confidence threshold used,
+    and (if given) each line with its words, in the same transaction."""
     if status not in ("ok", "failed"):
         raise ValueError("status must be ok or failed")
     with conn:
@@ -229,12 +335,26 @@ def record_ocr(conn: sqlite3.Connection, name: str, digest: str, *, status: str,
         s = summary or {}
         cur = conn.execute(
             "INSERT INTO ocr_scans (filename, file_hash, scanned_at, engine, psm, lang, status, mean_conf, "
-            "min_word_conf, words_below_threshold, word_count, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "min_word_conf, words_below_threshold, word_count, text, low_conf_threshold) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (name, digest, _now(), engine, psm, lang, status, s.get("mean_confidence"),
-             s.get("min_word_confidence"), s.get("words_below_threshold"), s.get("words"), text),
+             s.get("min_word_confidence"), s.get("words_below_threshold"), s.get("words"), text, threshold),
         )
+        scan_id = cur.lastrowid
+        add_ocr_lines(conn, scan_id, lines or [])
         _touch_image(conn, name, digest)
-    return cur.lastrowid
+    return scan_id
+
+
+def add_ocr_lines(conn: sqlite3.Connection, scan_id: int, lines: list[dict]) -> None:
+    """Insert the lines of one OCR scan. The caller owns the transaction."""
+    for n, ln in enumerate(lines, start=1):
+        conn.execute(
+            "INSERT INTO ocr_lines (scan_id, line_no, block, par, line, text, min_conf, mean_conf, words_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (scan_id, n, ln.get("block"), ln.get("par"), ln.get("line"), ln.get("text", ""),
+             ln.get("min_conf"), ln.get("mean_conf"), json.dumps(ln.get("words", []), ensure_ascii=False)),
+        )
 
 
 def ocr_done(conn: sqlite3.Connection, name: str, digest: str) -> bool:
@@ -242,3 +362,47 @@ def ocr_done(conn: sqlite3.Connection, name: str, digest: str) -> bool:
     return conn.execute(
         "SELECT 1 FROM ocr_scans WHERE filename=? AND file_hash=? AND status='ok'", (name, digest)
     ).fetchone() is not None
+
+
+def record_manual_check(conn: sqlite3.Connection, *, sku: str, filename: str, file_hash: str,
+                        field: str, verdict: str, reviewer: str,
+                        corrected_value: str | None = None, note: str = "") -> int:
+    """Append one human check. Never updates or deletes an earlier check."""
+    if field not in CHECK_FIELDS:
+        raise ValueError(f"field must be one of {CHECK_FIELDS}")
+    if verdict not in ("confirmed", "corrected", "unclear"):
+        raise ValueError("verdict must be confirmed, corrected or unclear")
+    if verdict == "corrected" and not corrected_value:
+        raise ValueError("a corrected verdict needs the corrected value")
+    if not reviewer.strip():
+        raise ValueError("a reviewer name is required")
+    cur = conn.execute(
+        "INSERT INTO manual_checks (sku, filename, file_hash, field, verdict, corrected_value, "
+        "reviewer, decided_at, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (sku, filename, file_hash, field, verdict, corrected_value, reviewer.strip(), _now(), note),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def load_manifest(conn: sqlite3.Connection) -> dict[str, dict]:
+    rows = conn.execute("SELECT filename, file_hash, present, ocr_state, vlm_state, flag FROM manifest").fetchall()
+    return {r[0]: {"file_hash": r[1], "present": r[2], "ocr_state": r[3], "vlm_state": r[4], "flag": r[5]}
+            for r in rows}
+
+
+def save_manifest(conn: sqlite3.Connection, name: str, *, file_hash: str, present: int,
+                  ocr_state: str, vlm_state: str, flag: str | None) -> None:
+    """The manifest is the current state, so it is updated in place (unlike the result tables)."""
+    for label, value in (("ocr_state", ocr_state), ("vlm_state", vlm_state)):
+        if value not in ("pending", "ok", "failed"):
+            raise ValueError(f"{label} must be pending, ok or failed")
+    conn.execute(
+        "INSERT INTO manifest (filename, file_hash, present, ocr_state, vlm_state, flag, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(filename) DO UPDATE SET file_hash=excluded.file_hash, "
+        "present=excluded.present, ocr_state=excluded.ocr_state, vlm_state=excluded.vlm_state, "
+        "flag=excluded.flag, updated_at=excluded.updated_at",
+        (name, file_hash, present, ocr_state, vlm_state, flag, _now()),
+    )
+    conn.commit()
+

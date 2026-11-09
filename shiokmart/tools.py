@@ -6,8 +6,10 @@ from decimal import Decimal, InvalidOperation
 import re
 from typing import Any
 
+from shiokmart.config import settings
 from shiokmart.data import CommerceRepository, LocalSources, SourceError
 from shiokmart.guardrails import output_guard
+from shiokmart.manual_checks import ManualCheckReader
 
 ORDER_STATUSES = {"DELIVERED", "CANCELLED", "REFUND", "REFUNDED", "PARTIAL_REFUND",
                   "PENDING", "SHIPPED", "PROCESSING"}
@@ -100,9 +102,11 @@ def date_note(value: object) -> str:
 
 class EnquiryTools:
     def __init__(self, repository: CommerceRepository | None = None,
-                 sources: LocalSources | None = None):
+                 sources: LocalSources | None = None,
+                 checks: ManualCheckReader | None = None):
         self.repository = repository or CommerceRepository()
         self.sources = sources or LocalSources()
+        self.checks = checks or ManualCheckReader(settings.label_db)
 
     def product_enquiry_tool(self, query: str, confirmed: bool = False,
                              read_label: str | bool = "") -> ToolResult:
@@ -160,17 +164,32 @@ class EnquiryTools:
         return result
 
     def label_fact(self, row: dict[str, Any], topic: str) -> ToolResult:
-        """Answer only the label fact that was asked, from the verified record."""
+        """Answer a label fact only from a current human check of the photo.
+
+        Without a current check (or with an 'unclear' verdict) the answer is refused.
+        The team's label file is never trusted on its own: it supplies the value only
+        after a person has confirmed it, or is replaced by the person's correction.
+        """
         key, name = LABEL_FACTS[topic]
-        title = f"{row['product_name']} ({row['sku']})"
-        try:
-            label = self.sources.label(row["sku"])
-        except SourceError as exc:
-            return ToolResult("undetermined", f"{title}\n{exc}", ["shiokmart.catalog"],
-                              sku=row["sku"])
-        value = label["facts"].get(key)
-        answer = f"{title}\n{name}: {value}" if value else f"{title}\n{name} is not on the label record."
-        sources = [str(label["source"])]
+        sku = row["sku"]
+        title = f"{row['product_name']} ({sku})"
+        source = f"label_{sku}.jpg"
+        check = self.checks.current(sku, topic)
+        if check is None or check["verdict"] == "unclear":
+            answer = f"{title}\n{name}: not yet manually verified. Please ask our staff."
+            return self.with_image(ToolResult("undetermined", answer, [source], sku=sku), sku)
+        if check["verdict"] == "corrected":
+            value = check["corrected_value"]
+        else:  # confirmed: the person confirmed the value recorded in the team's label file
+            record = self.sources.label_record(sku)
+            if record is None:
+                answer = f"{title}\n{name}: not yet manually verified. Please ask our staff."
+                return self.with_image(ToolResult("undetermined", answer, [source], sku=sku), sku)
+            value = record.get(key)
+        cite = f"manual check {check['decided_at'][:10]} by {check['reviewer']}"
+        shown = value if value else "not stated on the label"
+        answer = f"{title}\n{name}: {shown}"
+        sources = [cite]
         if value and topic == "expiry":
             answer += date_note(value)  # warn when the label date is ambiguous
         if value and topic == "storage":
@@ -180,11 +199,11 @@ class EnquiryTools:
             # More than one kind (e.g. frozen and ambient) means the sources conflict:
             # report all of them and cite both, instead of picking one.
             if len({storage_kind(value)} | {storage_kind(c) for _, c in catalog}) > 1:
-                lines = "\n".join(f"- Catalog {sku}: {kind}" for sku, kind in catalog)
+                lines = "\n".join(f"- Catalog {csku}: {kind}" for csku, kind in catalog)
                 answer = (f"{title}\nSources disagree on storage:\n- Label: {value}\n{lines}\n"
                           "We cannot confirm which is right. Please check the pack or contact customer support.")
                 sources.append("shiokmart.catalog")
-        return self.with_image(ToolResult("found", answer, sources), row["sku"])
+        return self.with_image(ToolResult("found", answer, sources, sku=sku), sku)
 
     def _order_context(self, order_id: int | None, consignment: str | None
                        ) -> tuple[dict[str, Any] | None, list[dict[str, str]], list[str]]:

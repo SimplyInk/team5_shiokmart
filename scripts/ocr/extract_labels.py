@@ -1,39 +1,53 @@
-"""Read label photos with gpt-4o-mini, save the fields to JSON and to the SQLite label store.
+"""Read label photos with gpt-4o-mini (course endpoint) and write each result to a flat file.
 
 The output is a DRAFT. Check each row against its photo before using it,
 especially allergens.
 
-Reads   data/images/product_labels/*.jpg
-Writes  outputs/label_extract.json  (this run's rows, for human checking; overwritten each run)
-        db/product_labels.db        (global store: scans keyed by filename + SHA-256; only new or changed files are read)
-        docs/spend/<member>.jsonl   (this run's spend, via scripts/spend_log.py)
+Reads   data/images/product_labels/label_<SKU>.jpg
+Writes  outputs/stage1/vlm/<sha256 of the photo>.json   (one file per photo content; never overwritten)
+        docs/spend/<member>.jsonl                        (each paid call, via scripts/spend_log.py)
 
-Usage (from the repository root):
-    python scripts/extract_labels.py --limit 3     # default: first 3 pending labels
-    python scripts/extract_labels.py --limit 0     # all pending labels
+It does not write to the database. scripts/stage1/ingest.py loads these files into the store.
+
+Usage (from the repository root, shiokmart environment active):
+    python scripts/ocr/extract_labels.py --limit 1    # first pending label (a cheap test)
+    python scripts/ocr/extract_labels.py --limit 0    # all pending labels
+    python scripts/ocr/extract_labels.py --file data/images/product_labels/label_SM-1001.jpg
+
+"Pending" means no finished result exists yet for that exact photo content, so a rerun
+skips photos that are already done and costs nothing for them.
+
+Configuration (.env, never committed):
+    OPENAI_API_KEY   the team's course key (required)
+    OPENAI_BASE_URL  leave unset for the default endpoint. If set, it must be a full
+                     URL starting with https://; an empty value stops the run.
+
+Cost: each paid call is checked against the budget first (budget.yaml) and recorded in the
+member's spend log afterwards. The printed estimate uses the list price ($0.15 per 1M input
+tokens, $0.60 per 1M output tokens). Check current pricing before a full run.
+
+Label text and model output are client data. Do not commit or paste it into shared logs.
 """
 from __future__ import annotations
 
 import argparse
 import base64
-import hashlib
 import json
 import re
 import sys
 from decimal import Decimal
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent.parent  # scripts/ocr/ -> repo root
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # label_store.py and spend_log.py live in scripts/
-import label_store  # noqa: E402
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))  # scripts/: spend_log.py
+sys.path.insert(0, str(HERE.parent / "stage1"))  # flatfiles.py
+import flatfiles  # noqa: E402
 import spend_log  # noqa: E402
 
+REPO = HERE.parent.parent
 LABELS = REPO / "data" / "images" / "product_labels"
-OUT_JSON = REPO / "outputs" / "label_extract.json"
-DB_PATH = label_store.default_db_path()
 MODEL = "gpt-4o-mini"
-SCRIPT = "scripts/extract_labels.py"
+SCRIPT = "scripts/ocr/extract_labels.py"
 # Worst case per label (about 25k input tokens plus output). Checked before each paid call.
 RESERVE_USD = Decimal("0.01")
 
@@ -45,10 +59,6 @@ PROMPT = (
     "batch, sku, storage. Copy the text exactly as printed. Use null if a field is missing."
 )
 DATE_FORMATS = r"(\d{2}/)?\d{2}/\d{4}|\d{1,2} [A-Z][a-z]{2} \d{4}|\d{2}/\d{2}/\d{2}"
-
-
-def sha256_of(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def sku_check(sku: object, stem: str) -> str:
@@ -94,74 +104,85 @@ def read_label(client, path: Path) -> tuple[dict, int, int]:
     return row, reply.usage.prompt_tokens, reply.usage.completion_tokens
 
 
-def run(client, labels_dir: Path, db_path: Path, out_json: Path, limit: int) -> dict:
-    """Process pending labels. Each label is handled on its own: one failure never stops the batch."""
-    files = sorted(labels_dir.glob("*.jpg"))
-    hashes = {p.name: sha256_of(p) for p in files}
-    conn = label_store.connect(db_path)
-    gone = label_store.mark_missing(conn, set(hashes))
-    todo = label_store.pending(conn, hashes)
+def produce(client, path: Path, root: Path = flatfiles.STAGE1_OUT, retry_failed: bool = False) -> str:
+    """Make one photo's VLM result, unless a result for this exact content already exists.
+
+    Returns 'skipped' (no call), 'ok', or 'failed'. A failed call is written as a failed result,
+    so it is visible to the ingester. A failed result is retried only with retry_failed=True.
+    Raises spend_log.BudgetError before any call if the budget would be exceeded.
+    """
+    digest = flatfiles.sha256_of(path)
+    existing = flatfiles.read_result("vlm", digest, root)
+    if existing is not None and (existing["status"] == "ok" or not retry_failed):
+        return "skipped"
+    spend_log.check_budget(RESERVE_USD)
+    try:
+        row, t_in, t_out = read_label(client, path)
+    except Exception as exc:  # graceful: record the failure, keep going
+        # The failed call may still have been billed, so the reservation is counted.
+        spend_log.record(SCRIPT, labels=1, input_tokens=0, output_tokens=0, est_cost=RESERVE_USD,
+                         note=f"failed: {path.name}")
+        flatfiles.write_result("vlm", digest, {
+            "filename": path.name, "status": "failed", "model": MODEL,
+            "error_type": type(exc).__name__, "est_cost_usd": str(RESERVE_USD)}, root)
+        return "failed"
+
+    cost = spend_log.cost_usd(t_in, t_out)
+    spend_log.record(SCRIPT, labels=1, input_tokens=t_in, output_tokens=t_out, est_cost=cost,
+                     note=f"stage 1: {path.name}")
+    row["sku_check"] = sku_check(row.get("sku"), Path(path.name).stem)
+    row["problems"] = checks(row)
+    row["verified"] = False  # a human sets this to True after checking the photo
+    flatfiles.write_result("vlm", digest, {
+        "filename": path.name, "status": "ok", "model": MODEL, "row": row,
+        "input_tokens": t_in, "output_tokens": t_out,
+        "est_cost_usd": str(cost.quantize(Decimal("0.0001")))}, root)
+    print("done:", path.name, row["problems"] or "")
+    return "ok"
+
+
+def pending(labels_dir: Path, root: Path = flatfiles.STAGE1_OUT) -> list[Path]:
+    """Photos with no finished VLM result for their current content, in SKU order."""
+    out = []
+    for p in sorted(labels_dir.glob("*.jpg")):
+        existing = flatfiles.read_result("vlm", flatfiles.sha256_of(p), root)
+        if existing is None or existing.get("status") != "ok":
+            out.append(p)
+    return out
+
+
+def run(client, labels_dir: Path, limit: int, root: Path = flatfiles.STAGE1_OUT) -> dict:
+    """Batch mode. Each photo is handled on its own: one failure never stops the batch."""
+    todo = pending(labels_dir, root)
     if limit > 0:
         todo = todo[:limit]
-
-    results, total_in, total_out, total_cost, paid_calls = [], 0, 0, Decimal(0), 0
-    for name in todo:
+    counts = {"ok": 0, "failed": 0, "skipped": 0}
+    for path in todo:
         try:
-            spend_log.check_budget(RESERVE_USD)
+            counts[produce(client, path, root)] += 1
         except spend_log.BudgetError as exc:
             print(f"STOP: {exc}")
             break
-        paid_calls += 1
-        try:
-            row, t_in, t_out = read_label(client, labels_dir / name)
-        except Exception as exc:  # graceful: record the failure, keep going
-            # The failed call may still have been billed, so the reservation is counted.
-            total_cost += RESERVE_USD
-            label_store.record_vlm(conn, name, hashes[name], model=MODEL, error_type=type(exc).__name__,
-                                   est_cost_usd=str(RESERVE_USD))
-            results.append({"source_file": name, "file_hash": hashes[name], "status": "failed",
-                            "error_type": type(exc).__name__})
-            print(f"failed: {name} ({type(exc).__name__})")
-            continue
-
-        cost = spend_log.cost_usd(t_in, t_out)
-        total_in += t_in
-        total_out += t_out
-        total_cost += cost
-        row["source_file"] = name
-        row["file_hash"] = hashes[name]
-        row["sku_check"] = sku_check(row.get("sku"), Path(name).stem)
-        row["problems"] = checks(row)
-        row["status"] = "ok"
-        row["verified"] = False  # a human sets this to True after checking the photo
-        label_store.record_vlm(conn, name, hashes[name], model=MODEL, row=row, input_tokens=t_in,
-                               output_tokens=t_out, est_cost_usd=str(cost.quantize(Decimal("0.0001"))))
-        results.append(row)
-        print("done:", name, row["problems"] or "")
-
-    conn.close()
-    if paid_calls:
-        spend_log.record(SCRIPT, labels=paid_calls, input_tokens=total_in, output_tokens=total_out,
-                         est_cost=total_cost, note=f"{len(todo)} pending, {len(gone)} missing on disk")
-    out_json.parent.mkdir(parents=True, exist_ok=True)
-    out_json.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f"tokens: {total_in} in, {total_out} out, about US${total_cost:.4f}")
-    if gone:
-        print(f"not on disk any more (marked missing, not deleted): {gone}")
-    return {"read": len(results), "gone": gone, "cost": total_cost}
+    print(f"VLM: {counts['ok']} ok, {counts['failed']} failed, {counts['skipped']} already done")
+    return counts
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Read product label photos with gpt-4o-mini.")
     parser.add_argument("--limit", type=int, default=3,
                         help="how many pending labels to read, in SKU order; 0 means all (default: 3)")
+    parser.add_argument("--file", type=Path, help="read one photo instead of a batch")
     args = parser.parse_args(argv)
 
     from dotenv import load_dotenv
     from openai import OpenAI
 
     load_dotenv()  # loads OPENAI_API_KEY from .env
-    run(OpenAI(), LABELS, DB_PATH, OUT_JSON, args.limit)
+    client = OpenAI()
+    if args.file:
+        print(produce(client, args.file))
+        return 0
+    run(client, LABELS, args.limit)
     return 0
 
 
