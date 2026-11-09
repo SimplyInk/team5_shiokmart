@@ -875,7 +875,15 @@ from shiokmart.backend import chatbot, safe_message, build_chatbot
 
 ### Test Commands
 
+Run every Python command, test and script through the project environment, which holds the pinned dependencies and `tesseract`. Do not use the system `python` or `tesseract`.
+
 ```bash
+# Interactive shell: activate once, then run as usual
+conda activate shiokmart
+
+# Agents and scripts: run without activating (see docs/process/SETUP.md, section 2)
+conda run -n shiokmart pytest tests/ -v
+
 # Run all tests
 pytest tests/ -v
 
