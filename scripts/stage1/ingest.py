@@ -28,6 +28,7 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parent / "ocr"))
 import flatfiles  # noqa: E402
 import label_store  # noqa: E402
+import vlm_one  # noqa: E402  (config_root: one VLM folder per config)
 
 REPO = HERE.parent.parent
 LABELS = REPO / "data" / "images" / "product_labels"
@@ -55,20 +56,31 @@ def _load_ocr(conn, name: str, digest: str, root: Path) -> str:
     return "failed"
 
 
+def _has_vlm_scan(conn, name: str, digest: str, status: str, config_hash: str | None) -> bool:
+    """A scan counts as stored only for the same photo, status and config. A new config is a new reading."""
+    return conn.execute(
+        "SELECT 1 FROM vlm_scans WHERE filename=? AND file_hash=? AND status=? "
+        "AND config_hash IS ? LIMIT 1", (name, digest, status, config_hash)).fetchone() is not None
+
+
 def _load_vlm(conn, name: str, digest: str, root: Path) -> str:
+    """root is the VLM config folder (vlm_one.config_root). Each result carries its own config hash."""
     result = flatfiles.read_result("vlm", digest, root)
     if result is None:
         return "pending"
+    config_hash = result.get("config_hash")  # None for legacy imports
     if result["status"] == "ok":
-        if not _has_scan(conn, "vlm_scans", name, digest, "ok"):
+        if not _has_vlm_scan(conn, name, digest, "ok", config_hash):
             label_store.record_vlm(conn, name, digest, model=result["model"], row=result["row"],
                                    input_tokens=result.get("input_tokens"),
                                    output_tokens=result.get("output_tokens"),
-                                   est_cost_usd=result.get("est_cost_usd"))
+                                   est_cost_usd=result.get("est_cost_usd"),
+                                   config_hash=config_hash, temperature=result.get("temperature"))
         return "ok"
-    if not _has_scan(conn, "vlm_scans", name, digest, "failed"):
+    if not _has_vlm_scan(conn, name, digest, "failed", config_hash):
         label_store.record_vlm(conn, name, digest, model=result.get("model", ""),
-                               error_type=result.get("error_type", "unknown"))
+                               error_type=result.get("error_type", "unknown"),
+                               config_hash=config_hash, temperature=result.get("temperature"))
     return "failed"
 
 
@@ -80,7 +92,7 @@ def ingest(conn, folder: Path = LABELS, root: Path = flatfiles.STAGE1_OUT) -> di
         name, digest = path.name, flatfiles.sha256_of(path)
         present.add(name)
         ocr = _load_ocr(conn, name, digest, root)
-        vlm = _load_vlm(conn, name, digest, root)
+        vlm = _load_vlm(conn, name, digest, vlm_one.config_root(root))
         counts[f"ocr_{ocr}"] += 1
         counts[f"vlm_{vlm}"] += 1
         flags = [f"{stage} failed" for stage, state in (("ocr", ocr), ("vlm", vlm)) if state == "failed"]
@@ -105,7 +117,7 @@ def import_legacy(conn, legacy_json: Path, folder: Path = LABELS, root: Path = f
             counts["no_photo"] += 1
             continue
         digest = flatfiles.sha256_of(photo)
-        if flatfiles.read_result("vlm", digest, root) is not None:
+        if flatfiles.read_result("vlm", digest, vlm_one.config_root(root)) is not None:
             counts["already"] += 1
             continue
         if photo.stat().st_mtime > legacy_time:
@@ -113,10 +125,14 @@ def import_legacy(conn, legacy_json: Path, folder: Path = LABELS, root: Path = f
             continue
         body = {k: v for k, v in row.items() if k not in ("source_file", "file_hash", "status")}
         body["sku_check"] = ex.sku_check(body.get("sku"), Path(name).stem)
+        # Legacy rows have no config hash: they were not made with the current config, so they are
+        # stored as legacy and the current config reads the photo again.
         flatfiles.write_result("vlm", digest, {
             "filename": name, "status": "ok", "model": ex.MODEL, "row": body,
+            "config_hash": None, "temperature": None,
             "legacy": True, "input_tokens": None, "output_tokens": None, "est_cost_usd": None,
-            "note": f"imported from {legacy_json.name}; photo not modified after it was written"}, root)
+            "note": f"imported from {legacy_json.name}; photo not modified after it was written"},
+            vlm_one.config_root(root))
         counts["imported"] += 1
     return counts
 

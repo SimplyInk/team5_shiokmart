@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import re
 import sys
@@ -54,6 +55,21 @@ PROMPT = (
     "batch, sku, storage. Copy the text exactly as printed. Use null if a field is missing."
 )
 DATE_FORMATS = r"(\d{2}/)?\d{2}/\d{4}|\d{1,2} [A-Z][a-z]{2} \d{4}|\d{2}/\d{2}/\d{2}"
+
+# Temperature 0 asks the model for its most repeatable reading. The API does not promise
+# identical output, so results are still stored with their settings.
+TEMPERATURE = 0
+RESPONSE_FORMAT = "json_object"  # forces valid JSON back
+# Everything that changes the reading. Its hash is the config hash: a change to any of these
+# (model, temperature, response format or prompt wording) gives a new hash, so every photo is read again.
+CONFIG = {"model": MODEL, "temperature": TEMPERATURE, "response_format": RESPONSE_FORMAT, "prompt": PROMPT}
+CONFIG_HASH = hashlib.sha256(json.dumps(CONFIG, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def config_root(root: Path) -> Path:
+    """Folder for results made with the current config. Each config has its own folder, so
+    old readings are kept and never overwritten by a new config."""
+    return Path(root) / f"cfg-{CONFIG_HASH[:12]}"
 
 
 def sku_check(sku: object, stem: str) -> str:
@@ -87,7 +103,8 @@ def read_label(client, path: Path) -> tuple[dict, int, int]:
     image = base64.b64encode(path.read_bytes()).decode()
     reply = client.chat.completions.create(
         model=MODEL,
-        response_format={"type": "json_object"},  # forces valid JSON back
+        temperature=TEMPERATURE,
+        response_format={"type": RESPONSE_FORMAT},
         messages=[{"role": "user", "content": [
             {"type": "text", "text": PROMPT},
             {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image}"}},
@@ -104,11 +121,14 @@ def produce(client, path: Path, root: Path = flatfiles.STAGE1_OUT, retry_failed:
 
     Returns 'skipped' (no call), 'ok', or 'failed'. A failed call is written as a failed result,
     so it is visible to the ingester. A failed result is retried only with retry_failed=True.
+    A result made with a different config (prompt, model, temperature) is not skipped: the photo is read again.
     Raises spend_log.BudgetError before any call if the budget would be exceeded.
     """
+    root = config_root(root)  # results for the current config only
     digest = flatfiles.sha256_of(path)
     existing = flatfiles.read_result("vlm", digest, root)
-    if existing is not None and (existing["status"] == "ok" or not retry_failed):
+    current = existing is not None and existing.get("config_hash") == CONFIG_HASH
+    if current and (existing["status"] == "ok" or not retry_failed):
         return "skipped"
     spend_log.check_budget(RESERVE_USD)
     try:
@@ -118,8 +138,9 @@ def produce(client, path: Path, root: Path = flatfiles.STAGE1_OUT, retry_failed:
         spend_log.record(SCRIPT, labels=1, input_tokens=0, output_tokens=0, est_cost=RESERVE_USD,
                          note=f"failed: {path.name}")
         flatfiles.write_result("vlm", digest, {
-            "filename": path.name, "status": "failed", "model": MODEL,
-            "error_type": type(exc).__name__, "est_cost_usd": str(RESERVE_USD)}, root)
+            "filename": path.name, "status": "failed", "model": MODEL, "config_hash": CONFIG_HASH,
+            "temperature": TEMPERATURE, "error_type": type(exc).__name__,
+            "est_cost_usd": str(RESERVE_USD)}, root)
         return "failed"
 
     cost = spend_log.cost_usd(t_in, t_out)
@@ -130,6 +151,7 @@ def produce(client, path: Path, root: Path = flatfiles.STAGE1_OUT, retry_failed:
     row["verified"] = False  # a human sets this to True after checking the photo
     flatfiles.write_result("vlm", digest, {
         "filename": path.name, "status": "ok", "model": MODEL, "row": row,
+        "config_hash": CONFIG_HASH, "temperature": TEMPERATURE,
         "input_tokens": t_in, "output_tokens": t_out,
         "est_cost_usd": str(cost.quantize(Decimal("0.0001")))}, root)
     print("done:", path.name, row["problems"] or "")

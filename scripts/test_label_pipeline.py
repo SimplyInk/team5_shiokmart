@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "ocr"))  # extract_labe
 sys.path.insert(0, str(Path(__file__).resolve().parent / "stage1"))  # flatfiles
 import extract_labels as ex  # noqa: E402
 import flatfiles  # noqa: E402
+import vlm_one  # noqa: E402
 import label_store as ls  # noqa: E402
 import spend_log  # noqa: E402
 
@@ -227,7 +228,7 @@ class ExtractRunTests(unittest.TestCase):
         client = self.client(sku_for_third=None)
         counts = ex.run(client, self.labels, limit=0, root=self.root)
         self.assertEqual(counts, {"ok": 2, "failed": 1, "skipped": 0})
-        results = {name: flatfiles.read_result("vlm", hashlib.sha256(data).hexdigest(), self.root)
+        results = {name: flatfiles.read_result("vlm", hashlib.sha256(data).hexdigest(), vlm_one.config_root(self.root))
                    for name, data in self.bytes.items()}
         self.assertEqual(results["label_SM-1002.jpg"]["status"], "failed")
         self.assertIn("sku is missing", results["label_SM-1003.jpg"]["row"]["problems"])
@@ -253,7 +254,7 @@ class ExtractRunTests(unittest.TestCase):
         digest = hashlib.sha256(self.bytes["label_SM-1003.jpg"]).hexdigest()
         (self.labels / "label_SM-1003.jpg").unlink()
         ex.run(FakeClient({}), self.labels, limit=0, root=self.root)
-        self.assertIsNotNone(flatfiles.read_result("vlm", digest, self.root))
+        self.assertIsNotNone(flatfiles.read_result("vlm", digest, vlm_one.config_root(self.root)))
 
 
 class OcrDedupeTests(unittest.TestCase):

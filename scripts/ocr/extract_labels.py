@@ -43,8 +43,9 @@ def pending(labels_dir: Path, root: Path = flatfiles.STAGE1_OUT) -> list[Path]:
     """Photos with no finished VLM result for their current content, in SKU order."""
     out = []
     for p in sorted(labels_dir.glob("*.jpg")):
-        existing = flatfiles.read_result("vlm", flatfiles.sha256_of(p), root)
-        if existing is None or existing.get("status") != "ok":
+        existing = flatfiles.read_result("vlm", flatfiles.sha256_of(p), vlm_one.config_root(root))
+        done = existing is not None and existing.get("status") == "ok" and existing.get("config_hash") == vlm_one.CONFIG_HASH
+        if not done:
             out.append(p)
     return out
 

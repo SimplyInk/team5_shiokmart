@@ -19,6 +19,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE / "stage1"))
 sys.path.insert(0, str(HERE / "ocr"))
 import flatfiles  # noqa: E402
+import vlm_one  # noqa: E402
 import ingest  # noqa: E402
 import label_store  # noqa: E402
 import extract_labels as ex  # noqa: E402
@@ -100,7 +101,7 @@ class VlmProducerTests(Base):
         client = FakeClient()
         self.assertEqual(ex.produce(client, p, self.root), "ok")
         digest = flatfiles.sha256_of(p)
-        result = flatfiles.read_result("vlm", digest, self.root)
+        result = flatfiles.read_result("vlm", digest, vlm_one.config_root(self.root))
         self.assertEqual(result["row"]["sku_check"], "ok")
         self.assertIs(result["row"]["verified"], False)
         self.assertEqual(client.calls, 1)
@@ -116,7 +117,7 @@ class VlmProducerTests(Base):
         p = self.photo()
         self.assertEqual(ex.produce(FakeClient(fail=True), p, self.root), "failed")
         digest = flatfiles.sha256_of(p)
-        self.assertEqual(flatfiles.read_result("vlm", digest, self.root)["error_type"], "RuntimeError")
+        self.assertEqual(flatfiles.read_result("vlm", digest, vlm_one.config_root(self.root))["error_type"], "RuntimeError")
         client = FakeClient()
         self.assertEqual(ex.produce(client, p, self.root), "skipped")
         self.assertEqual(ex.produce(client, p, self.root, retry_failed=True), "ok")

@@ -217,6 +217,8 @@ def connect(path: Path) -> sqlite3.Connection:
         path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(path, timeout=5)
         conn.executescript(ALL_SCHEMA)
+        _ensure_column(conn, "vlm_scans", "config_hash", "TEXT")
+        _ensure_column(conn, "vlm_scans", "temperature", "REAL")
         _ensure_constraints(conn)
         print(f"Label store: created new store at {path}")
         return conn
@@ -235,6 +237,8 @@ def connect(path: Path) -> sqlite3.Connection:
                          "It was not changed. Move it aside and rerun to create a new store.")
     conn.executescript(ALL_SCHEMA)  # no-op for existing tables; adds only the missing tables
     _ensure_column(conn, "ocr_scans", "low_conf_threshold", "INTEGER")
+    _ensure_column(conn, "vlm_scans", "config_hash", "TEXT")
+    _ensure_column(conn, "vlm_scans", "temperature", "REAL")
     try:
         _ensure_constraints(conn)
     except StoreError:
@@ -282,8 +286,10 @@ def _touch_image(conn: sqlite3.Connection, name: str, digest: str) -> None:
 def record_vlm(conn: sqlite3.Connection, name: str, digest: str, *, model: str,
                row: dict | None = None, error_type: str | None = None,
                input_tokens: int | None = None, output_tokens: int | None = None,
-               est_cost_usd: str | None = None) -> int:
-    """Store one VLM read (row set) or one failure (error_type set). Returns the new scan id."""
+               est_cost_usd: str | None = None, config_hash: str | None = None,
+               temperature: float | None = None) -> int:
+    """Store one VLM read (row set) or one failure (error_type set). Returns the new scan id.
+    config_hash and temperature record the settings the reading was made with (None for legacy rows)."""
     if (row is None) == (error_type is None):
         raise ValueError("pass exactly one of row or error_type")
     with conn:
@@ -295,8 +301,10 @@ def record_vlm(conn: sqlite3.Connection, name: str, digest: str, *, model: str,
         if row is None:
             cur = conn.execute(
                 "INSERT INTO vlm_scans (filename, file_hash, scanned_at, model, status, error_type, "
-                "input_tokens, output_tokens, est_cost_usd) VALUES (?, ?, ?, ?, 'failed', ?, ?, ?, ?)",
-                (name, digest, _now(), model, error_type, input_tokens, output_tokens, est_cost_usd),
+                "input_tokens, output_tokens, est_cost_usd, config_hash, temperature) "
+                "VALUES (?, ?, ?, ?, 'failed', ?, ?, ?, ?, ?, ?)",
+                (name, digest, _now(), model, error_type, input_tokens, output_tokens, est_cost_usd,
+                 config_hash, temperature),
             )
             scan_id = cur.lastrowid
         else:
@@ -305,10 +313,11 @@ def record_vlm(conn: sqlite3.Connection, name: str, digest: str, *, model: str,
             cur = conn.execute(
                 "INSERT INTO vlm_scans (filename, file_hash, scanned_at, model, status, sku_vision, sku_check, "
                 "product_name, net_weight, ingredients, allergens_contains, allergens_may_contain, halal_status, "
-                "best_before, batch, storage, verified, input_tokens, output_tokens, est_cost_usd) "
-                "VALUES (?, ?, ?, ?, 'ok', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+                "best_before, batch, storage, verified, input_tokens, output_tokens, est_cost_usd, "
+                "config_hash, temperature) "
+                "VALUES (?, ?, ?, ?, 'ok', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)",
                 (name, digest, _now(), model, values[8], row.get("sku_check"), *values[:8], values[9],
-                 input_tokens, output_tokens, est_cost_usd),
+                 input_tokens, output_tokens, est_cost_usd, config_hash, temperature),
             )
             scan_id = cur.lastrowid
             conn.executemany(
