@@ -136,7 +136,27 @@ CREATE TABLE IF NOT EXISTS manifest (
     updated_at  TEXT NOT NULL
 );
 """
-ALL_SCHEMA = SCHEMA + MANUAL_SCHEMA + MANIFEST_SCHEMA + LINES_SCHEMA
+VERIFICATION_SCHEMA = """
+CREATE TABLE IF NOT EXISTS verification (
+    id              INTEGER PRIMARY KEY,
+    file_hash       TEXT NOT NULL,
+    filename        TEXT NOT NULL,
+    field           TEXT NOT NULL,
+    class           TEXT NOT NULL CHECK (class IN ('safety', 'standard')),
+    status          TEXT NOT NULL,
+    reason          TEXT NOT NULL,
+    ocr_value       TEXT,
+    vlm_value       TEXT,
+    lowest_conf     REAL,
+    evidence_line_id INTEGER,
+    check_date      TEXT NOT NULL,
+    rule_version    TEXT NOT NULL,
+    checked_at      TEXT NOT NULL,
+    UNIQUE (file_hash, field, check_date, rule_version)
+);
+"""
+
+ALL_SCHEMA = SCHEMA + MANUAL_SCHEMA + MANIFEST_SCHEMA + LINES_SCHEMA + VERIFICATION_SCHEMA
 
 # At most one finished result per photo content. Failed attempts are not limited, so a
 # failure can be recorded again before a later success. Enforced by the database, so a
