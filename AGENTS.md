@@ -498,6 +498,8 @@ Example:
 
 **Why:** Keep root level clean; makes navigation predictable for team and judges; enables proper organization of 20+ documentation files.
 
+**Data-backed behavior:** When changing product facts, label data, order/refund answers, or returns-policy behavior, consult [docs/data/source-rules.md](docs/data/source-rules.md). Treat items marked **Needs review** as unresolved, not as approved decisions.
+
 **Filing Decision Tree:**
 
 ```
@@ -664,7 +666,7 @@ git mv <filename> docs/<category>/<filename>
 
 **✅ GOOD:**
 ```python
-# shiokmart_app.py (root level)
+# shiokmart/app.py (entry point)
 from shiokmart.backend import chatbot
 from shiokmart.data import LocalSources
 from shiokmart.intent import enabled
@@ -672,7 +674,7 @@ from shiokmart.intent import enabled
 
 **❌ BAD:**
 ```python
-# shiokmart_app.py
+# shiokmart/app.py
 from .shiokmart.backend import chatbot  # Wrong: no package above root
 ```
 
@@ -855,7 +857,7 @@ from shiokmart.backend import chatbot, safe_message, build_chatbot
 | Purpose | Location |
 |---------|----------|
 | Application logic | `shiokmart/` |
-| Entry point (UI) | `shiokmart_app.py` |
+| Entry point (UI) | `python -m streamlit run shiokmart/app.py` |
 | Configuration | `shiokmart/config.py` |
 | Database | `shiokmart/data.py` |
 | Business tools | `shiokmart/tools.py` |
