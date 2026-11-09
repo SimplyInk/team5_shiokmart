@@ -48,8 +48,10 @@ class ChatState(TypedDict, total=False):
     request_id: str
 
 
+# Which fact a customer is asking about, found by keyword. First match wins.
 LABEL_TOPICS = (("halal", r"halal|muis|certified"), ("expiry", r"expiry|expire"),
-                ("ingredients", r"ingredient"), ("label", r"label"))
+                ("ingredients", r"ingredient"), ("storage", r"\bstor(?:e|age)\b"),
+                ("label", r"label"))
 
 
 def label_topic(text: str) -> str:
@@ -57,6 +59,7 @@ def label_topic(text: str) -> str:
 
 
 def product_query(text: str) -> str:
+    """Reduce a question to just the product name (or SKU) to search for."""
     sku = re.search(r"\bSMX?-\d{3,4}\b", text, re.I)
     if sku:
         return sku[0].upper()
@@ -64,12 +67,14 @@ def product_query(text: str) -> str:
         r"\b(?:please|can|could|you|tell|me|about|show|find|product|products|"
         r"price|cost|how|much|does|what|is|are|the|of|a|an|label|"
         r"ingredients?|weight|storage|for|information|on|buy|its|it|this|that|"
-        r"when|expiry|expires?|expired|halal|muis|certified)\b", " ", text, flags=re.I
+        r"when|expiry|expires?|expired|halal|muis|certified|store|should|i)\b", " ", text, flags=re.I
     )
     return " ".join(re.findall(r"[\w'-]+", cleaned))[:160]
 
 
 def route(state: ChatState) -> dict[str, Any]:
+    """Decide what the customer is asking, in plain code (regex), before any lookup.
+    Order: guardrails -> order/refund -> product pick or confirmation -> product name."""
     text = str(state["messages"][-1].content).strip()
     common: dict[str, Any] = {
         "started_at": time.time(), "tool_name": "", "tool_latency_ms": 0,
@@ -78,6 +83,7 @@ def route(state: ChatState) -> dict[str, Any]:
         "routing_warning": "",
         "request_id": secrets.token_hex(16),
     }
+    # 1. Guardrails first: refuse or hand off unsafe requests before any tool runs.
     blocked = input_guard(text)
     if blocked:
         outcome, answer = blocked
@@ -85,6 +91,7 @@ def route(state: ChatState) -> dict[str, Any]:
                 "handoff_reason": answer if outcome == "handoff" else ""}
     if not text:
         return {**common, "outcome": "clarification", "answer": "Please enter an enquiry."}
+    # 2. Order / refund enquiries: needs exactly one order ID or consignment number.
     order_matches = re.findall(r"(?<![\w-])(?:SM-)?(\d{5,10})(?!\w)", text, re.I)
     consignments = re.findall(r"\bSG\d{10}\b", text, re.I)
     if len(set(order_matches)) > 1 or len(set(consignments)) > 1 or (order_matches and consignments):
@@ -110,6 +117,7 @@ def route(state: ChatState) -> dict[str, Any]:
         return {**common, "intent": intent, "order_id": order_id,
                 "consignment": consignment, "candidates": [], "confirmed_sku": ""}
 
+    # 3. Product enquiries. If we offered candidates last turn, accept a SKU or "yes".
     candidates = state.get("candidates", [])
     selected = re.search(r"\bSMX?-\d{3,4}\b", text, re.I)
     confirmation = bool(re.fullmatch(r"(?:yes|y|confirm|correct|that's right)[.! ]*", text, re.I))
@@ -126,13 +134,15 @@ def route(state: ChatState) -> dict[str, Any]:
     if re.fullmatch(r"(?:no|n|nope)[.! ]*", text, re.I):
         return {**common, "candidates": [], "confirmed_sku": "", "outcome": "clarification",
                 "answer": "Please provide the correct product name or SKU."}
-    followup = bool(re.search(r"\b(price|weight|storage|ingredients?|label|expiry|expire|cost|halal|muis)\b", text, re.I))
+    # A follow-up like "what is the price?" reuses the product confirmed earlier.
+    followup = bool(re.search(r"\b(price|weight|storage|ingredients?|label|expiry|expire|cost|halal|muis|store)\b", text, re.I))
     query = product_query(text)
     sku = state.get("confirmed_sku", "")
     if sku and followup and not query:
         return {**common, "intent": "product", "product_query": sku,
                 "customer_confirmation": True,
                 "read_label": label_topic(text)}
+    # Otherwise treat the remaining words as a product name to search.
     if query and text.lower() not in {"hi", "hello", "thanks", "thank you", "yes"}:
         return {**common, "intent": "product", "product_query": query,
                 "confirmed_sku": "", "candidates": [], "read_label": label_topic(text)}
