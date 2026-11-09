@@ -1,16 +1,65 @@
 """Single-operator demo UI. Do not expose this app publicly without authorization."""
 
 import logging
+import os
+import json
+import sqlite3
 import uuid
 from decimal import Decimal
+from contextlib import closing
+from datetime import datetime
 
 import streamlit as st
 from langchain_core.messages import AIMessage, HumanMessage
 
 from shiokmart.backend import chatbot, safe_message, spend_summary
+from shiokmart.config import settings
 from shiokmart.data import LocalSources, SourceError
 from shiokmart.intent import enabled
 from shiokmart.monitoring import cost_by_thread, cost_trend, get_budget_status, export_usage_report
+
+
+EXPLICIT_INTERNAL_REVIEW_MODE = os.getenv("INTERNAL_REVIEW_MODE", "").strip().lower() in {
+    "1", "true", "yes", "on"
+}
+INTERNAL_REVIEW_MODE = EXPLICIT_INTERNAL_REVIEW_MODE
+
+
+def customer_visible_answer(text: str) -> str:
+    """Hide internal citations in customer-facing mode while keeping them in logs."""
+    if INTERNAL_REVIEW_MODE:
+        return text
+    marker = "\n\nSources: "
+    index = text.find(marker)
+    return text if index < 0 else text[:index]
+
+
+def trace_history(thread_id: str, limit: int = 20) -> list[dict[str, object]]:
+    """Return persisted trace history for one thread (latest first)."""
+    if not settings.trace_file.exists() or not thread_id:
+        return []
+    try:
+        with closing(sqlite3.connect(settings.trace_file)) as connection, connection:
+            rows = connection.execute(
+                "SELECT created_at, tool, outcome, trace_payload "
+                "FROM requests WHERE thread_id = ? ORDER BY id DESC LIMIT ?",
+                (thread_id, limit),
+            ).fetchall()
+    except sqlite3.Error:
+        return []
+    history: list[dict[str, object]] = []
+    for created_at, tool, outcome, payload in rows:
+        details: dict[str, object] = {}
+        if isinstance(payload, str) and payload:
+            try:
+                decoded = json.loads(payload)
+                if isinstance(decoded, dict):
+                    details = decoded
+            except ValueError:
+                details = {}
+        timestamp = datetime.utcfromtimestamp(created_at).strftime("%Y-%m-%d %H:%M:%S UTC")
+        history.append({"timestamp": timestamp, "tool": tool or "", "outcome": outcome or "", "details": details})
+    return history
 
 st.set_page_config(page_title="ShiokMart CS Assist", page_icon="🛒")
 st.title("ShiokMart CS Assist")
@@ -61,7 +110,8 @@ except Exception as exc:
 for message in state.get("messages", []):
     if isinstance(message, (HumanMessage, AIMessage)) and message.content:
         with st.chat_message("user" if isinstance(message, HumanMessage) else "assistant"):
-            st.text(str(message.content))
+            text = str(message.content)
+            st.text(customer_visible_answer(text) if isinstance(message, AIMessage) else text)
 
 user_input = st.chat_input("Ask about a product, order ID, or refund status")
 for candidate in state.get("candidates", []):
@@ -86,7 +136,7 @@ if user_input:
     st.rerun()
 
 result = state.get("tool_result", {})
-if result.get("image_sku"):
+if INTERNAL_REVIEW_MODE and result.get("image_sku"):
     try:
         image = LocalSources().image_path(result["image_sku"])
         if image:
@@ -95,7 +145,7 @@ if result.get("image_sku"):
     except SourceError as exc:
         st.error(str(exc))
 
-if state.get("tool_name"):
+if INTERNAL_REVIEW_MODE and state.get("tool_name"):
     with st.expander("Tool trace"):
         st.json({
             "tool": state["tool_name"], "outcome": state.get("outcome"),
@@ -103,6 +153,16 @@ if state.get("tool_name"):
             "sources": result.get("sources", []),
             "missing_fields": result.get("missing_fields", []),
         })
+
+if INTERNAL_REVIEW_MODE:
+    with st.expander("Trace history (current conversation)"):
+        history = trace_history(st.session_state.thread_id)
+        if not history:
+            st.caption("No persisted trace entries for this conversation yet.")
+        for entry in history:
+            label = f"{entry['timestamp']} | {entry['tool'] or 'n/a'} | {entry['outcome'] or 'n/a'}"
+            with st.expander(label):
+                st.json(entry["details"])
 try:
     usage = spend_summary()
     
@@ -122,7 +182,6 @@ try:
             st.caption(f"Tools used: {', '.join(thread_cost['tools_used'])}")
         
         # Budget status (if API_BUDGET_USD is set)
-        import os
         try:
             budget = os.getenv("API_BUDGET_USD", "")
             if budget:
