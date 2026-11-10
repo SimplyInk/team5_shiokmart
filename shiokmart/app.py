@@ -70,17 +70,28 @@ def customer_visible_answer(text: str, internal_mode: bool | None = None) -> str
 def apply_theme(internal_mode: bool) -> None:
     """Apply Dark Mode for Internal (Staff) and Light Mode for External (Client)."""
     mode_label = "🛠️ Internal (Staff)" if internal_mode else "🛍️ External (Client)"
+    try:
+        st._config.set_option("theme.base", "dark" if internal_mode else "light")
+    except Exception:
+        pass
     if internal_mode:
         palette = {
             "scheme": "dark",
             "bg": "#0e1117",
             "secondary_bg": "#1a1f2c",
             "surface_bg": "#161b26",
+            "json_bg": "#0d1117",
             "text": "#f0f4f8",
             "muted_text": "#9fb0c7",
             "border": "#3b475e",
             "button_border": "#4b5b78",
             "accent": "#4da3ff",
+            "json_key": "#93c5fd",
+            "json_string": "#86efac",
+            "json_number": "#fcd34d",
+            "alert_bg": "#2c2410",
+            "alert_text": "#fef3c7",
+            "alert_border": "#d97706",
             "badge_bg": "#1e293b",
             "badge_text": "#93c5fd",
             "badge_border": "#3b82f6",
@@ -95,11 +106,18 @@ def apply_theme(internal_mode: bool) -> None:
             "bg": "#ffffff",
             "secondary_bg": "#f4f6f9",
             "surface_bg": "#f8fafc",
+            "json_bg": "#f1f5f9",
             "text": "#1e293b",
             "muted_text": "#475569",
             "border": "#cbd5e1",
             "button_border": "#94a3b8",
             "accent": "#0284c7",
+            "json_key": "#0369a1",
+            "json_string": "#15803d",
+            "json_number": "#b45309",
+            "alert_bg": "#fffbeb",
+            "alert_text": "#78350f",
+            "alert_border": "#f59e0b",
             "badge_bg": "#f0f9ff",
             "badge_text": "#0369a1",
             "badge_border": "#38bdf8",
@@ -112,8 +130,9 @@ def apply_theme(internal_mode: bool) -> None:
     st.markdown(
         f"""
         <style>
-            :root, .stApp {{
+            :root, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {{
                 color-scheme: {palette["scheme"]};
+                --primary-color: {palette["accent"]};
                 --background-color: {palette["bg"]};
                 --secondary-background-color: {palette["secondary_bg"]};
                 --text-color: {palette["text"]};
@@ -123,7 +142,8 @@ def apply_theme(internal_mode: bool) -> None:
             header[data-testid="stHeader"] {{
                 background-color: {palette["bg"]} !important;
             }}
-            section[data-testid="stSidebar"] {{
+            section[data-testid="stSidebar"],
+            section[data-testid="stSidebar"] > div {{
                 background-color: {palette["secondary_bg"]} !important;
                 border-right: 1px solid {palette["border"]} !important;
             }}
@@ -133,23 +153,117 @@ def apply_theme(internal_mode: bool) -> None:
             .stApp h1, .stApp h2, .stApp h3, .stApp p, .stApp span, .stApp label,
             .stApp [data-testid="stMarkdownContainer"],
             .stApp [data-testid="stText"],
+            .stApp [data-testid="stText"] *,
             .stApp [data-testid="stMetricValue"],
             .stApp [data-testid="stMetricLabel"] {{
                 color: {palette["text"]} !important;
             }}
             .stApp [data-testid="stCaptionContainer"],
-            .stApp [data-testid="stCaptionContainer"] * {{
+            .stApp [data-testid="stCaptionContainer"] *,
+            .stApp [data-testid="stImageCaption"],
+            .stApp [data-testid="stImageCaption"] * {{
                 color: {palette["muted_text"]} !important;
+            }}
+            .stApp [data-testid="stAlert"],
+            .stApp [data-baseweb="notification"] {{
+                background-color: {palette["alert_bg"]} !important;
+                color: {palette["alert_text"]} !important;
+                border: 1px solid {palette["alert_border"]} !important;
+                border-radius: 0.5rem !important;
+            }}
+            .stApp [data-testid="stAlert"] *,
+            .stApp [data-baseweb="notification"] * {{
+                color: {palette["alert_text"]} !important;
             }}
             .stApp [data-testid="stChatMessage"] {{
                 background-color: {palette["surface_bg"]} !important;
                 border: 1px solid {palette["border"]} !important;
                 border-radius: 0.5rem;
             }}
+            .stApp [data-testid="stChatMessage"] pre,
+            .stApp [data-testid="stChatMessage"] code {{
+                color: {palette["text"]} !important;
+                background-color: transparent !important;
+            }}
+            /* Expanders (Tool trace, Trace history, product photo, sidebar monitoring) */
+            .stApp [data-testid="stExpander"],
+            .stApp [data-testid="stExpander"] > details,
             .stApp [data-testid="stExpander"] details {{
                 background-color: {palette["surface_bg"]} !important;
                 border: 1px solid {palette["border"]} !important;
-                border-radius: 0.5rem;
+                border-radius: 0.5rem !important;
+                color: {palette["text"]} !important;
+            }}
+            .stApp [data-testid="stExpander"] summary,
+            .stApp [data-testid="stExpander"] details > summary,
+            .stApp [data-testid="stExpander"] details[open] > summary,
+            .stApp [data-testid="stExpander"] summary:hover,
+            .stApp [data-testid="stExpander"] summary:focus,
+            .stApp [data-testid="stExpander"] summary:active {{
+                background-color: {palette["secondary_bg"]} !important;
+                color: {palette["text"]} !important;
+                border-radius: 0.5rem !important;
+            }}
+            .stApp [data-testid="stExpander"] details[open] > summary {{
+                border-bottom: 1px solid {palette["border"]} !important;
+                border-bottom-left-radius: 0 !important;
+                border-bottom-right-radius: 0 !important;
+            }}
+            .stApp [data-testid="stExpander"] summary *,
+            .stApp [data-testid="stExpander"] summary p,
+            .stApp [data-testid="stExpander"] summary span,
+            .stApp [data-testid="stExpander"] summary svg {{
+                color: {palette["text"]} !important;
+                fill: {palette["text"]} !important;
+                background-color: transparent !important;
+            }}
+            .stApp [data-testid="stExpanderDetails"],
+            .stApp [data-testid="stExpander"] details > div {{
+                background-color: {palette["surface_bg"]} !important;
+                color: {palette["text"]} !important;
+                border-bottom-left-radius: 0.5rem !important;
+                border-bottom-right-radius: 0.5rem !important;
+            }}
+            /* JSON viewer inside Tool trace and Trace history (overrides react-json-view inline styles) */
+            .stApp [data-testid="stJson"],
+            .stApp [data-testid="stJson"] > div,
+            .stApp [data-testid="stJson"] .react-json-view {{
+                background-color: {palette["json_bg"]} !important;
+                color: {palette["text"]} !important;
+                border: 1px solid {palette["border"]} !important;
+                border-radius: 0.375rem !important;
+                padding: 0.5rem !important;
+            }}
+            .stApp [data-testid="stJson"] .react-json-view * {{
+                background-color: transparent !important;
+                color: {palette["text"]} !important;
+            }}
+            .stApp [data-testid="stJson"] .object-key,
+            .stApp [data-testid="stJson"] .object-key *,
+            .stApp [data-testid="stJson"] .array-key,
+            .stApp [data-testid="stJson"] .array-key * {{
+                color: {palette["json_key"]} !important;
+            }}
+            .stApp [data-testid="stJson"] .variable-value,
+            .stApp [data-testid="stJson"] .variable-value * {{
+                color: {palette["json_number"]} !important;
+            }}
+            .stApp [data-testid="stJson"] .string-value,
+            .stApp [data-testid="stJson"] .string-value * {{
+                color: {palette["json_string"]} !important;
+            }}
+            .stApp [data-testid="stJson"] .brace-row,
+            .stApp [data-testid="stJson"] .brace-row *,
+            .stApp [data-testid="stJson"] .node-ellipsis,
+            .stApp [data-testid="stJson"] .object-meta-data,
+            .stApp [data-testid="stJson"] .object-meta-data *,
+            .stApp [data-testid="stJson"] .colon {{
+                color: {palette["muted_text"]} !important;
+            }}
+            .stApp [data-testid="stJson"] svg,
+            .stApp [data-testid="stJson"] svg * {{
+                fill: {palette["muted_text"]} !important;
+                color: {palette["muted_text"]} !important;
             }}
             .stApp [data-testid="stBottom"],
             .stApp [data-testid="stBottom"] > div {{
