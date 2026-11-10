@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
-RULE_VERSION = "2026-11-10.3"  # bump on every rule change: old rows would otherwise be kept
+RULE_VERSION = "2026-11-10.5"  # bump on every rule change: old rows would otherwise be kept
 DEFAULT_THRESHOLD = 60  # Tesseract word confidence, 0-100. Provisional (spec S6).
 
 SAFETY_FIELDS = ("halal", "allergens_contains", "allergens_may_contain", "ingredients", "best_before", "storage")
@@ -40,6 +40,7 @@ class Result:
     vlm_value: str | None = None
     lowest_conf: float | None = None
     evidence_line_id: int | None = None
+    clean: bool = False  # the rule found the readings agreeing (a safety field then stays 'unchecked')
 
 
 def norm(s: str | None) -> str:
@@ -70,10 +71,11 @@ def _cls(field: str) -> str:
 
 
 def _result(field, status, reason, *, ocr=None, vlm=None, line: Line | None = None, threshold=DEFAULT_THRESHOLD):
-    if status == "clean":  # a clean reading, from a rule
+    clean = status == "clean"  # a clean reading, from a rule
+    if clean:
         status = "unchecked" if _cls(field) == "safety" else "pass"
     return Result(field, _cls(field), status, reason, ocr, vlm,
-                  line.min_conf if line is not None else None, line.id if line is not None else None)
+                  line.min_conf if line is not None else None, line.id if line is not None else None, clean)
 
 
 # ---------------------------------------------------------------- halal (spec 4.1)

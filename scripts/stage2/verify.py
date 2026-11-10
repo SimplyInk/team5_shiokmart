@@ -33,9 +33,14 @@ REPO = HERE.parent.parent
 LABELS = REPO / "data" / "images" / "product_labels"
 OUT = REPO / "outputs" / "stage2"
 
-# The manual-check field that clears each rule field (spec 6, D2).
-CHECK_FIELD = {"halal": "halal", "best_before": "expiry", "ingredients": "ingredients", "storage": "storage",
-               "allergens_contains": "allergens", "allergens_may_contain": "allergens"}
+# The manual-check field names that clear each rule field (spec 6, D2). Legacy names come
+# first; stage 3 writes the rule-field names. Each safety field maps to the names that can clear it.
+CHECK_FIELD = {"halal": ("halal",), "best_before": ("best_before", "expiry"),
+               "ingredients": ("ingredients",), "storage": ("storage",),
+               "allergens_contains": ("allergens_contains", "allergens"),
+               "allergens_may_contain": ("allergens_may_contain", "allergens"),
+               "product_name": ("product_name",), "net_weight": ("net_weight",),
+               "batch": ("batch",), "sku": ("sku",)}
 CLEARING_VERDICTS = ("confirmed", "corrected")
 VLM_COLUMNS = ("halal_status", "best_before", "storage", "ingredients", "allergens_contains",
                "allergens_may_contain", "product_name", "net_weight", "batch", "sku_check", "sku_vision")
@@ -83,13 +88,14 @@ def evaluate(lines: list[R.Line], vlm: dict | None, check_date: date, threshold:
 
 def cleared_by(conn, digest: str, rule_field: str):
     """The current human check for this photo and field, if any: (verdict, corrected_value, reviewer, decided_at)."""
-    check_field = CHECK_FIELD.get(rule_field)
-    if check_field is None:
+    names = CHECK_FIELD.get(rule_field)
+    if names is None:
         return None
+    marks = ", ".join("?" * len(names))
     row = conn.execute(
-        "SELECT verdict, corrected_value, reviewer, decided_at FROM manual_checks "
-        "WHERE file_hash=? AND field=? AND verdict IN (?, ?) ORDER BY id DESC LIMIT 1",
-        (digest, check_field, *CLEARING_VERDICTS)).fetchone()
+        f"SELECT verdict, corrected_value, reviewer, decided_at FROM manual_checks "
+        f"WHERE file_hash=? AND field IN ({marks}) AND verdict IN (?, ?) ORDER BY id DESC LIMIT 1",
+        (digest, *names, *CLEARING_VERDICTS)).fetchone()
     return row
 
 
@@ -99,10 +105,11 @@ def write_rows(conn, name: str, digest: str, results: dict, check_date: date, ch
         for field, res in results.items():
             conn.execute(
                 "INSERT OR IGNORE INTO verification (file_hash, filename, field, class, status, reason, ocr_value, "
-                "vlm_value, lowest_conf, evidence_line_id, check_date, rule_version, checked_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "vlm_value, lowest_conf, evidence_line_id, check_date, rule_version, checked_at, clean) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (digest, name, field, res.cls, res.status, res.reason, res.ocr_value, res.vlm_value,
-                 res.lowest_conf, res.evidence_line_id, check_date.isoformat(), R.RULE_VERSION, checked_at))
+                 res.lowest_conf, res.evidence_line_id, check_date.isoformat(), R.RULE_VERSION, checked_at,
+                 int(res.clean)))
     return conn.total_changes - before
 
 
@@ -172,12 +179,12 @@ def build_summary(conn, photos: dict, check_date: date, checked_at: str) -> dict
         if p is None or p["digest"] != digest:
             comparison.append(f"- check {cid} ({name}, {field}): photo no longer matches, not compared")
             continue
-        rule_fields = [f for f, cf in CHECK_FIELD.items() if cf == field]
+        rule_fields = [f for f, names in CHECK_FIELD.items() if field in names]
         for rf in rule_fields:
             res = p["results"][rf]
             ok = agrees(res, verdict, corrected)
             mark = "agrees" if ok else "DISAGREES"
-            comparison.append(f"- check {cid} ({name}, {field}, {verdict}"
+            comparison.append(f"- check {cid} ({name}, {field} -> {rf}, {verdict}"
                               f"{' -> ' + corrected if corrected else ''}, {reviewer} {decided[:10]}): "
                               f"{mark}; stage 2 says {res.status}: {res.reason}")
     lines_out += ["", f"## Comparison with manual checks ({len(checks)})", ""] + comparison

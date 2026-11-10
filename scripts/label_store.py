@@ -152,6 +152,7 @@ CREATE TABLE IF NOT EXISTS verification (
     check_date      TEXT NOT NULL,
     rule_version    TEXT NOT NULL,
     checked_at      TEXT NOT NULL,
+    clean           INTEGER,             -- 1 when the rule found the readings agreeing (stage 3 may accept an empty cell)
     UNIQUE (file_hash, field, check_date, rule_version)
 );
 """
@@ -181,7 +182,12 @@ CREATE VIEW current_vlm_scans AS
   JOIN manifest m ON m.filename = s.filename AND m.file_hash = s.file_hash
   WHERE s.status = 'ok' AND m.present = 1;
 """
-CHECK_FIELDS = ("halal", "expiry", "ingredients", "storage", "allergens")
+# Legacy names (expiry, allergens) stay valid so the 40 existing checks keep their meaning.
+# Stage 3 (.ai/ETL/stage3-spec.md) writes the rule-field names below.
+CHECK_FIELDS = ("halal", "expiry", "ingredients", "storage", "allergens",
+                "best_before", "allergens_contains", "allergens_may_contain",
+                "product_name", "net_weight", "batch", "sku")
+CHECK_SOURCES = ("human_typed", "ai_accepted")
 VLM_FIELDS = [
     "product_name", "net_weight", "ingredients", "allergens_contains", "allergens_may_contain",
     "halal_status", "best_before", "batch", "sku", "storage",
@@ -241,6 +247,9 @@ def connect(path: Path) -> sqlite3.Connection:
         _ensure_column(conn, "vlm_scans", "temperature", "REAL")
         _ensure_column(conn, "ocr_scans", "tool_version", "TEXT")
         _ensure_column(conn, "images", "relative_path", "TEXT")
+        _ensure_column(conn, "manual_checks", "source", "TEXT")
+        _ensure_column(conn, "manual_checks", "ai_status", "TEXT")
+        _ensure_column(conn, "verification", "clean", "INTEGER")
         _ensure_constraints(conn)
         print(f"Label store: created new store at {path}")
         return conn
@@ -263,6 +272,9 @@ def connect(path: Path) -> sqlite3.Connection:
     _ensure_column(conn, "vlm_scans", "temperature", "REAL")
     _ensure_column(conn, "ocr_scans", "tool_version", "TEXT")
     _ensure_column(conn, "images", "relative_path", "TEXT")
+    _ensure_column(conn, "manual_checks", "source", "TEXT")
+    _ensure_column(conn, "manual_checks", "ai_status", "TEXT")
+    _ensure_column(conn, "verification", "clean", "INTEGER")
     try:
         _ensure_constraints(conn)
     except StoreError:
@@ -411,20 +423,30 @@ def ocr_done(conn: sqlite3.Connection, name: str, digest: str) -> bool:
 
 def record_manual_check(conn: sqlite3.Connection, *, sku: str, filename: str, file_hash: str,
                         field: str, verdict: str, reviewer: str,
-                        corrected_value: str | None = None, note: str = "") -> int:
-    """Append one human check. Never updates or deletes an earlier check."""
+                        corrected_value: str | None = None, note: str = "",
+                        source: str | None = None, ai_status: str | None = None) -> int:
+    """Append one human check. Never updates or deletes an earlier check.
+
+    source: None (legacy checks), 'human_typed', or 'ai_accepted' (an empty review cell that
+    took the AI analysis value; then verdict is 'confirmed' and corrected_value holds that value).
+    ai_status: the stage 2 status of the field when the person decided, for the rule-version rule."""
     if field not in CHECK_FIELDS:
         raise ValueError(f"field must be one of {CHECK_FIELDS}")
     if verdict not in ("confirmed", "corrected", "unclear"):
         raise ValueError("verdict must be confirmed, corrected or unclear")
     if verdict == "corrected" and not corrected_value:
         raise ValueError("a corrected verdict needs the corrected value")
+    if source is not None and source not in CHECK_SOURCES:
+        raise ValueError(f"source must be one of {CHECK_SOURCES}")
+    if source == "ai_accepted" and (verdict != "confirmed" or not corrected_value):
+        raise ValueError("an ai_accepted check must be confirmed and carry the accepted value")
     if not reviewer.strip():
         raise ValueError("a reviewer name is required")
     cur = conn.execute(
         "INSERT INTO manual_checks (sku, filename, file_hash, field, verdict, corrected_value, "
-        "reviewer, decided_at, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (sku, filename, file_hash, field, verdict, corrected_value, reviewer.strip(), _now(), note),
+        "reviewer, decided_at, note, source, ai_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (sku, filename, file_hash, field, verdict, corrected_value, reviewer.strip(), _now(), note,
+         source, ai_status),
     )
     conn.commit()
     return cur.lastrowid
