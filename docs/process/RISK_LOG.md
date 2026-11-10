@@ -13,7 +13,8 @@
 **Active Risks:** 7  
 **Resolved Risks:** 1  
 **Critical Risks:** 1  
-**Overall Risk Posture:** MEDIUM (under control with mitigations)
+**Overall Risk Posture:** MEDIUM (under control with mitigations)  
+**Operational Issues:** Realized defects and blockers are tracked separately in [ISSUE_LOG.md](./ISSUE_LOG.md) per PMI/PRINCE2 standards.
 
 ---
 
@@ -83,9 +84,10 @@
 2. ✅ Data quality report approved by PO
 3. ✅ Demo script avoids problematic data
 4. ✅ Agent uses read-only access (can't introduce new issues)
+5. 🟡 Active anomalies & label review queue tracked in [ISSUE_LOG.md](./ISSUE_LOG.md) (ISS-002, ISS-004, ISS-005, ISS-007)
 
 **Owner:** Data Engineer  
-**Status:** Resolved (documented in [data_quality_report.md](../../data/data_quality_report.md))
+**Status:** Resolved / Actively Tracked in [ISSUE_LOG.md](./ISSUE_LOG.md)
 
 ---
 
@@ -356,4 +358,4 @@ Risk detected → Tech Lead → PO (if demo impact) → Program Manager (if fund
 **Last Reviewed:** 2026-11-08  
 **Next Review:** 2026-11-15  
 **Owner:** Tech Lead  
-**Related Docs:** [TEAM_CHARTER.md](./TEAM_CHARTER.md), [TIMELINE.md](./TIMELINE.md), [DECISIONS.md](../../decisions/DECISIONS.md)
+**Related Docs:** [ISSUE_LOG.md](./ISSUE_LOG.md), [TEAM_CHARTER.md](./TEAM_CHARTER.md), [TIMELINE.md](./TIMELINE.md), [DECISIONS.md](../../decisions/DECISIONS.md), [PDR_DELIVERY_REVIEW.md](../review/PDR_DELIVERY_REVIEW.md)

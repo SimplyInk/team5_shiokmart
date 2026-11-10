@@ -14,7 +14,9 @@
 - [docs/process/SETUP.md](process/SETUP.md) — Developer environment setup
 - [docs/project-brief/CLIENT_BRIEF.md](project-brief/CLIENT_BRIEF.md) — What we're building & why
 
-### ✅ For Demo Preparation
+### ✅ For Demo Preparation & Gate Reviews
+- [docs/project-brief/presentation_deck.html](project-brief/presentation_deck.html) — **Interactive Demo Day Presentation Deck (5-Minute Pitch)**
+- [docs/review/PDR_DELIVERY_REVIEW.md](review/PDR_DELIVERY_REVIEW.md) — Preliminary Design Review (PDR) & Stage-Gate Transition Report
 - [docs/project-brief/HARNESS_CHECKLIST.md](project-brief/HARNESS_CHECKLIST.md) — 8 grading criteria (Grounding, citations, guardrails, error handling, state, human-in-loop, observability, evals)
 - [docs/project-brief/CHECKPOINTS.md](project-brief/CHECKPOINTS.md) — Week-by-week milestones (Week 1 ✅ | Week 2 🟡 | Week 3 ⬜ | Demo 📅)
 - [docs/review/checkpoint2/README.md](review/checkpoint2/README.md) — Checkpoint 2 evidence screenshots
@@ -38,7 +40,8 @@
 - [AGENTS.md](../AGENTS.md) — Development standards & agentic coding rules
 - [DECISIONS.md](#decisions) — Architecture decision records (ADRs)
 - [TEAM_CHARTER.md](process/TEAM_CHARTER.md) — Roles & responsibilities
-- [RISK_LOG.md](process/RISK_LOG.md) — Risk register
+- [ISSUE_LOG.md](process/ISSUE_LOG.md) — Active operational issue register (P1–P4 defects & blockers)
+- [RISK_LOG.md](process/RISK_LOG.md) — Risk register & forward-looking mitigation plan
 - [TIMELINE.md](process/TIMELINE.md) — Project milestones through demo
 
 ### 💰 For Budget & Observability

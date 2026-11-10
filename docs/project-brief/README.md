@@ -4,6 +4,8 @@ This directory contains the **project scope, client requirements, and grading ru
 
 ## Files
 
+- **[presentation_deck.html](presentation_deck.html)** — Interactive, offline HTML presentation deck for the 5-minute Demo Day pitch. Features keyboard navigation, live speaker timer, slide progress bar, speaker notes (N), and dark/light themes.
+
 - **[CLIENT_BRIEF.md](CLIENT_BRIEF.md)** — Engagement contract from the client. Defines the problem, data manifest, requirements, constraints, and marking signals. *Read first.*
 
 - **[CHECKPOINTS.md](CHECKPOINTS.md)** — Weekly milestone tracker. Tick items as the team completes Week 1, Week 2, Week 3, and Demo Day deliverables. Instructor reviews this at each due date.
