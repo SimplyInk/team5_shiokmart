@@ -4,7 +4,7 @@ This directory contains the **project scope, client requirements, and grading ru
 
 ## Files
 
-- **[presentation_deck.html](presentation_deck.html)** — Interactive, offline HTML presentation deck for the 5-minute Demo Day pitch. Features keyboard navigation, live speaker timer, slide progress bar, speaker notes (N), and dark/light themes.
+- **[presentation_deck.md](presentation_deck.md)** — Marp-compatible Markdown presentation deck for the 5-minute Demo Day pitch. Contains slide content, verbatim presenter timing scripts (0:00–5:00), and anticipated judge Q&A defense notes.
 
 - **[CLIENT_BRIEF.md](CLIENT_BRIEF.md)** — Engagement contract from the client. Defines the problem, data manifest, requirements, constraints, and marking signals. *Read first.*
 

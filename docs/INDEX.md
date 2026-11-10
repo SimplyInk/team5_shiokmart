@@ -15,7 +15,7 @@
 - [docs/project-brief/CLIENT_BRIEF.md](project-brief/CLIENT_BRIEF.md) — What we're building & why
 
 ### ✅ For Demo Preparation & Gate Reviews
-- [docs/project-brief/presentation_deck.html](project-brief/presentation_deck.html) — **Interactive Demo Day Presentation Deck (5-Minute Pitch)**
+- [docs/project-brief/presentation_deck.md](project-brief/presentation_deck.md) — **Demo Day Pitch Deck (5-Minute Script, Slides & Q&A Defense)**
 - [docs/review/PDR_DELIVERY_REVIEW.md](review/PDR_DELIVERY_REVIEW.md) — Preliminary Design Review (PDR) & Stage-Gate Transition Report
 - [docs/project-brief/HARNESS_CHECKLIST.md](project-brief/HARNESS_CHECKLIST.md) — 8 grading criteria (Grounding, citations, guardrails, error handling, state, human-in-loop, observability, evals)
 - [docs/project-brief/CHECKPOINTS.md](project-brief/CHECKPOINTS.md) — Week-by-week milestones (Week 1 ✅ | Week 2 🟡 | Week 3 ⬜ | Demo 📅)
