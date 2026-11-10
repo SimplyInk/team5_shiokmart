@@ -1,0 +1,234 @@
+"""Stage 3 review page: photo list on the left, one photo at a time, four columns (OCR, VLM, AI analysis, Human).
+
+Run from the repository root (binds to this machine only):
+    streamlit run scripts/stage3/app.py --server.address 127.0.0.1
+
+Spec: .ai/ETL/stage3-spec.md. Reads the label store; writes only manual_checks (append-only).
+Client photos and OCR text stay on this screen: nothing is logged, published or committed.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import streamlit as st
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE.parent / "stage1"))
+sys.path.insert(0, str(HERE.parent / "stage2"))
+import label_store  # noqa: E402
+import decide as D  # noqa: E402
+
+REPO = HERE.parent.parent
+PHOTOS = REPO / "data" / "images" / "product_labels"
+
+LABELS = {"halal": "Halal", "allergens_contains": "Allergens: contains",
+          "allergens_may_contain": "Allergens: may contain", "ingredients": "Ingredients",
+          "best_before": "Best before", "storage": "Storage", "product_name": "Product name",
+          "net_weight": "Net weight", "batch": "Batch", "sku": "SKU"}
+# What to type in the Human cell, shown under each field name.
+HINTS = {"halal": "What the label says about halal: MUIS mark, NON HALAL, NOT CERTIFIED HALAL, or nothing",
+         "allergens_contains": "Allergens under 'Contains', comma-separated; 'none' if the label says none. "
+                               "Answer with the 'May contain' row below, always together",
+         "allergens_may_contain": "Allergens under 'May contain', comma-separated; blank if there is no such line. "
+                                  "Answer with the 'Contains' row above, always together",
+         "ingredients": "The ingredients list as printed",
+         "best_before": "The date as printed (for example 04 Jul 2027 or 08/2026)",
+         "storage": "Ambient, chilled or frozen, from the storage line",
+         "product_name": "The product name as printed",
+         "net_weight": "The net weight as printed (for example 100g)",
+         "batch": "The batch code as printed",
+         "sku": "The SKU as printed on the label (SM-NNNN)"}
+STATUS_MARK = {"pass": "🟢", "ai_read": "🔵", "unchecked": "⚪", "conflict": "🔴", "expired": "🔴",
+               "ambiguous": "🟠", "missing": "🟠", "low_conf": "🟡"}
+COLUMNS = [1.5, 2.0, 1.8, 2.4, 2.8, 1.0]  # Field, OCR, VLM, AI analysis, Human, Unclear
+HEADERS = ["Field", "OCR", "VLM", "AI analysis", "Human (type here)", "Unclear"]
+
+
+def human_placeholder(fd: dict) -> str:
+    """Say what an empty Human cell will do for this field."""
+    if fd["state"] == "decided":
+        return "empty = keep last decision; type to revise"
+    if fd["state"] != "open":
+        return ""
+    accepts = fd["status"] in ("pass", "ai_read") or (fd["status"] == "unchecked" and fd.get("clean"))
+    shown = (fd.get("vlm_value") or fd.get("ocr_value") or "").strip()
+    if accepts and shown:
+        return f"empty = accept: {shown[:40]}"
+    return "type the value, or tick Unclear"
+
+# Table look: thin borders, a header band, and a row that changes colour on mouse-over.
+# Streamlit gives each keyed container the class st-key-<key>, so rows are keyed row-<field>.
+# Colours are translucent, so one set works on Streamlit's light and dark themes (which follow the OS
+# setting or the app's own theme). Text colour is left to the theme; nothing here sets a text colour
+# except a dimmer opacity for secondary lines.
+CSS = """
+<style>
+.block-container { padding-top: 1.2rem; }
+[class*="st-key-tbl-"] {
+  border: 1px solid rgba(127, 127, 127, 0.35); border-top: none; padding: 6px 10px;
+  align-items: center; transition: background-color 0.12s ease;
+}
+[class*="st-key-tbl-hdr"] {
+  border: 1px solid rgba(127, 127, 127, 0.35); background: rgba(127, 127, 127, 0.18);
+  font-weight: 600; font-size: 0.9rem; border-radius: 6px 6px 0 0;
+}
+[class*="st-key-tbl-row-"]:hover { background-color: rgba(47, 129, 247, 0.22); }
+[class*="st-key-tbl-row-"]:last-of-type { border-radius: 0 0 6px 6px; }
+.fileban { border-left: 6px solid #2f81f7; background: rgba(47, 129, 247, 0.16);
+  border-radius: 6px; padding: 8px 14px; }
+.fileban-name { font-size: 1.6rem; font-weight: 700; font-family: monospace; }
+.fileban-meta { font-size: 0.9rem; opacity: 0.8; }
+.tbl-small { font-size: 0.85rem; opacity: 0.75; }
+.tbl-cell  { font-size: 0.92rem; overflow-wrap: anywhere; }
+</style>
+"""
+
+
+def store():
+    """A fresh connection for each page run. SQLite connections must not be cached across
+    Streamlit's worker threads, so the run opens one and closes it at the end."""
+    return label_store.connect(label_store.default_db_path())
+
+
+def photo_list(conn, only_open: bool) -> list[dict]:
+    """Every photo on disk that has analysis; with only_open, those with an open field."""
+    return D.photo_views(conn, PHOTOS, only_open=only_open)
+
+
+def sidebar(views_all: list[dict], views_shown: list[dict]) -> str | None:
+    with st.sidebar:
+        st.header("Label review")
+        st.text_input("Reviewer (required before saving)", key="reviewer")
+        st.radio("Show", SHOW_OPTIONS, key="show", horizontal=True)
+        total = len(views_all)
+        open_n = sum(1 for v in views_all if v["open_count"] > 0)
+        st.caption(f"{open_n} of {total} photos still have open fields")
+        if not views_shown:
+            st.success("Nothing to show with this filter.")
+            return None
+        labels = {}
+        for v in views_shown:
+            mark = "●" if v["open_count"] else "✓"
+            labels[v["filename"]] = f"{mark} {v['filename']}  ·  {v['open_count']} open"
+        names = list(labels)
+        if st.session_state.get("sel") not in names:
+            st.session_state["sel"] = names[0]
+        return st.radio("Photos", names, format_func=lambda n: labels[n],
+                        key="sel", label_visibility="collapsed")
+
+
+SHOW_OPTIONS = ["Open fields", "Decided", "All photos"]
+
+
+def shown_views(views_all: list[dict], choice: str) -> list[dict]:
+    """Open: photos with a field still to decide. Decided: photos with at least one recorded decision,
+    so an earlier review can be looked at again. All: every photo."""
+    if choice == "Open fields":
+        return [v for v in views_all if v["open_count"] > 0]
+    if choice == "Decided":
+        return [v for v in views_all if any(f["state"] == "decided" for f in v["fields"].values())]
+    return views_all
+
+
+def select(name: str) -> None:
+    """Button callback: runs before the sidebar radio is drawn, so the key may be set here."""
+    st.session_state["sel"] = name
+
+
+def table_header():
+    with st.container(key="tbl-hdr"):
+        cols = st.columns(COLUMNS)
+        for col, title in zip(cols, HEADERS):
+            col.markdown(f"**{title}**")
+
+
+def main():
+    conn = store()
+    try:
+        page(conn)
+    finally:
+        conn.close()
+
+
+def page(conn):
+    st.set_page_config(page_title="Label review", layout="wide")
+    st.markdown(CSS, unsafe_allow_html=True)
+
+    views_all = photo_list(conn, only_open=False)
+    views_shown = shown_views(views_all, st.session_state.get("show", SHOW_OPTIONS[0]))
+    chosen = sidebar(views_all, views_shown)
+    if chosen is None:
+        st.info("Nothing to show. Change 'Show' in the sidebar.")
+        return
+
+    view = next(v for v in views_shown if v["filename"] == chosen)
+    pos = [v["filename"] for v in views_shown].index(chosen)
+
+    top1, top2, top3 = st.columns([1, 1, 5])
+    top1.button("◀ Previous", disabled=pos == 0, on_click=select,
+                args=(views_shown[pos - 1]["filename"] if pos > 0 else chosen,))
+    top2.button("Next ▶", disabled=pos >= len(views_shown) - 1, on_click=select,
+                args=(views_shown[pos + 1]["filename"] if pos < len(views_shown) - 1 else chosen,))
+    top3.markdown(f"<div class='fileban'><div class='fileban-name'>{view['filename']}</div>"
+                  f"<div class='fileban-meta'>SKU {view['sku'] or '—'} · file hash {view['digest'][:12]} · "
+                  f"{pos + 1} of {len(views_shown)} shown</div></div>", unsafe_allow_html=True)
+
+    photo_col, table_col = st.columns([1, 3.2], gap="medium")
+    with photo_col:
+        st.image(str(PHOTOS / view["filename"]), width="stretch")
+        with st.expander("OCR text (whole photo)"):
+            for line in view["ocr_lines"]:
+                st.text(line)
+
+    with table_col:
+        with st.form(key=f"form_{view['digest']}", border=False):
+            table_header()
+            inputs = {}
+            for f in D.FIELDS:
+                fd = view["fields"][f]
+                with st.container(key=f"tbl-row-{f}"):
+                    cells = st.columns(COLUMNS)
+                    cells[0].markdown(f"**{LABELS[f]}**  \n<span class='tbl-small'>{fd['cls']}</span>",
+                                      unsafe_allow_html=True)
+                    cells[0].markdown(f"<span class='tbl-small'>{HINTS[f]}</span>", unsafe_allow_html=True)
+                    cells[1].markdown(f"<span class='tbl-cell'>{fd['ocr_value'] or '—'}</span>",
+                                      unsafe_allow_html=True)
+                    cells[2].markdown(f"<span class='tbl-cell'>{fd['vlm_value'] or '—'}</span>",
+                                      unsafe_allow_html=True)
+                    state = {"pass": "passed", "decided": "decided", "open": "open"}[fd["state"]]
+                    cells[3].markdown(f"{STATUS_MARK.get(fd['status'], '')} **{fd['status']}** · {state}  \n"
+                                      f"<span class='tbl-small'>{fd['reason']}</span>", unsafe_allow_html=True)
+                    if fd["decided"]:
+                        d = fd["decided"]
+                        last = (f"{d['verdict']}: {d['corrected_value'] or '—'}" if d["verdict"] != "unclear"
+                                else "unclear")
+                        cells[3].markdown(f"<span class='tbl-small'>last decision: {d['reviewer']} "
+                                          f"{d['decided_at'][:16].replace('T', ' ')} · {last}</span>",
+                                          unsafe_allow_html=True)
+                    prior = fd["decided"]["corrected_value"] if fd["decided"] else None
+                    typed = cells[4].text_input(
+                        f"Human {LABELS[f]}", value=prior or "", key=f"h_{view['digest']}_{f}",
+                        label_visibility="collapsed", placeholder=human_placeholder(fd))
+                    unclear = cells[5].checkbox(f"Unclear {LABELS[f]}", key=f"u_{view['digest']}_{f}",
+                                                label_visibility="collapsed")
+                    inputs[f] = {"typed": typed, "unclear": unclear}
+            submitted = st.form_submit_button("Save decisions for this photo", type="primary")
+
+        if submitted:
+            reviewer = st.session_state.get("reviewer", "").strip()
+            if not reviewer:
+                st.error("Enter your name in the sidebar first.")
+            else:
+                try:
+                    ids = D.save_photo(conn, view, reviewer, inputs, PHOTOS)
+                    st.toast(f"Saved {len(ids)} decision(s)")
+                    st.rerun()
+                except ValueError as exc:
+                    st.error(str(exc))
+
+
+main()
