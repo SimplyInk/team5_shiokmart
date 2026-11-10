@@ -28,6 +28,8 @@
 
 ### 📊 For Understanding Data
 - [source-rules.md](data/source-rules.md) — Source precedence, evidence, and unresolved data conflicts
+- [etl/README.md](data/etl/README.md) — ETL specs for stages 1 to 4 and the per-source quality pipelines
+- [data_stores.md](architecture/data_stores.md) — One database per stage, with ER diagrams and the overview
 - [data_audit.md](#data-quality) — What data issues were found
 - [data_quality_report.md](#data-quality) — How we fixed them (Demo requirement)
 - [review_data_audit.md](#data-quality) — Detailed audit findings
@@ -39,6 +41,7 @@
 - [TEAM_CHARTER.md](process/TEAM_CHARTER.md) — Roles & responsibilities
 - [RISK_LOG.md](process/RISK_LOG.md) — Risk register
 - [TIMELINE.md](process/TIMELINE.md) — Project milestones through demo
+- [LABEL_PIPELINE.md](process/LABEL_PIPELINE.md) — Running stages 1, 2 and 3 of the label pipeline by hand
 
 ### 💰 For Budget & Observability
 - [spend_log.md](#observability) — API spend tracking (Updated weekly)

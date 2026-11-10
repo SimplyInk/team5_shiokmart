@@ -156,7 +156,21 @@ erDiagram
         boolean verified_purchase
         string channel
     }
-```
+    policy_clause["file: returns_policy_v3_draft.txt (v3 DRAFT, Mar 2026)"] {
+        string policy_version "v3_draft; v2 is on the website but not in our data"
+        int clause_no PK "1-6 plus the internal note"
+        string applies_to "storage_type or channel, where the clause says so"
+        string rule_kind "window | refund | expiry | method | escalation | note"
+        string text "verbatim clause"
+    }
+
+    founder_brief["file: 2026-06-25_founder_brief.txt"] {
+        date sent_date
+        string subject
+        string body_summary "our summary only; sender and recipient addresses are not stored"
+    }
+
+    catalog }o--o{ policy_clause : "clauses apply by storage_type (chilled, frozen, ambient)"
 
 ## Notes
 
@@ -168,4 +182,6 @@ erDiagram
 - `product_label` covers 64 label images for 70 catalog SKUs, so the link is zero or one. Fields come from `scripts/extract_labels.py`, saved by Whale as `data/images/product_labels/.vlm-gpt-4o-mini/label_checked.json`. The script calls gpt-4o-mini (the course model); the file does not record the model or run settings, so Whale should confirm them. Our own 5-label run matched it except for wording. Net weight matches the catalog for all 64. Spot-checked against the images: SM-1003, SM-1005, SM-1010 (the three non-halal ones); SM-1001 is unchecked. An independent Tesseract OCR run (`scripts/ocr_labels.py`) agrees with the transcription on the non-halal statement for all 64 labels; net weight appears in the OCR text for 59 of 64, and those five need checking against the image.
 - Halal is safety-critical: store it as a coded `halal_status`, never as free text. Labels say "NON HALAL" or "NOT CERTIFIED HALAL", or have no halal statement at all. "No halal information on the label" must not be answered as halal.
 - `PL_stocks`: 62 rows, of which 59 match a catalog SKU; the other 3 are `BND-*` bundles. There is no direct link from `PL_stocks` to `order_items`, because that would duplicate the path through `catalog` and add no fact.
+- `policy_clause` comes from `data/docs/policies/returns_policy_v3_draft.txt`. The file is a DRAFT (Mar 2026, pending legal review). Its own note says the v2 policy, still on the website, gives a 14-day window for everything. Legal's instruction is to honour whichever version is more generous until the website changes. v2 is not in our data, so the policy answer must say which version it used.
+- `founder_brief` is the client's email of 25 Jun 2026. It is the source of the questions and the traps (halal, ingredients, expiry, refunds, double-listed SKUs, bundles). The email carries personal data in its headers (sender and recipient addresses). We store only the date, the subject and our summary, and never the addresses.
 - The 6 catalog SKUs with no label photo are exactly the `SMX-` codes (`SMX-205`, `SMX-357`, `SMX-612`, `SMX-672`, `SMX-727`, `SMX-971`). Label lookups for these products must go through their `SM-` alias. The proposed `sku_alias` table is on hold. Its draft is archived in `.ai/archive/erd_sql_verified.md`, and it needs client confirmation.
