@@ -14,6 +14,7 @@ Tick items as your team completes them; the instructor reviews this file at each
 - [Y] One demonstrable answer WITH citation of its source — [evidence](../review/checkpoint2/README.md)
 - [Y] Vision/OCR pipeline extracting from the scanned documents — [evidence](../review/checkpoint2/README.md)
 - [Y] API spend checked against budget — [evidence](../review/checkpoint2/README.md)
+- [Y] Preliminary Design Review (PDR) & Stage-Gate Transition Report completed — [PDR_DELIVERY_REVIEW.md](../review/PDR_DELIVERY_REVIEW.md)
 
 ## Week 3 — demo hardening (final sprint Fri 20 Nov)
 - [ ] Agent/tool-use layer complete; cross-source questions answered at query time

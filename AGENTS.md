@@ -8,8 +8,19 @@
 
 ---
 
+## Ground rules (read first)
+
+- **Smallest change that meets the requirement.** Do not add features, layers, modules, settings or dependencies the brief does not ask for. If an exact lookup or simple rule works, use it.
+- **Name the requirement.** Before building something, state which requirement it serves (CLIENT_BRIEF.md line or HARNESS_CHECKLIST item). If you cannot name one, stop and ask the user before continuing.
+- **Never guess to fill a gap.** When the data cannot answer, the app says so. Do not return the "closest" result instead (extends Core Principle 4).
+- **One topic per change.** If a change covers more than one topic, split it. Keep docs-only changes separate.
+- **Add tests with the feature.** At least 2 golden cases per new tool or behaviour, in the same change.
+
+---
+
 ## Table of Contents
 
+0. [Ground rules (read first)](#ground-rules-read-first)
 1. [Core Principles](#core-principles)
 2. [Prompt Engineering Standards](#prompt-engineering-standards)
 3. [Code Review & Agent Output](#code-review--agent-output)

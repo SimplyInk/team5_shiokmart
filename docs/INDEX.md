@@ -14,7 +14,11 @@
 - [docs/process/SETUP.md](process/SETUP.md) — Developer environment setup
 - [docs/project-brief/CLIENT_BRIEF.md](project-brief/CLIENT_BRIEF.md) — What we're building & why
 
-### ✅ For Demo Preparation
+### ✅ For Demo Preparation & Gate Reviews
+- [docs/project-brief/presentation_deck.md](project-brief/presentation_deck.md) — **Demo Day Pitch Deck (5-Minute Script, Slides & Q&A Defense)**
+- [docs/review/PDR_DELIVERY_REVIEW.md](review/PDR_DELIVERY_REVIEW.md) — Preliminary Design Review (PDR) & Stage-Gate Transition Report
+- [docs/project-brief/Evaluation_Matrix.md](project-brief/Evaluation_Matrix.md) — **Ship-Readiness Evaluation Matrix (Go / No-Go Gates) & Detailed Eval Suite**
+- [docs/project-brief/Evaluation_Matrix-chat.md](project-brief/Evaluation_Matrix-chat.md) — Transcript export for Evaluation Matrix design
 - [docs/project-brief/HARNESS_CHECKLIST.md](project-brief/HARNESS_CHECKLIST.md) — 8 grading criteria (Grounding, citations, guardrails, error handling, state, human-in-loop, observability, evals)
 - [docs/project-brief/CHECKPOINTS.md](project-brief/CHECKPOINTS.md) — Week-by-week milestones (Week 1 ✅ | Week 2 🟡 | Week 3 ⬜ | Demo 📅)
 - [docs/review/checkpoint2/README.md](review/checkpoint2/README.md) — Checkpoint 2 evidence screenshots
@@ -27,6 +31,8 @@
 - [customer_path.mmd](#architecture) — User interaction flow (Mermaid)
 
 ### 📊 For Understanding Data
+- [DATA_ENGINEERING_REVIEW.md](review/DATA_ENGINEERING_REVIEW.md) — Deep-dive Data Engineering review, SSOT, sanitization pipeline, and FAISS vector search design
+- [PRD_orders_courier_refunds_audit.md](review/PRD_orders_courier_refunds_audit.md) — PRD & technical spec for cross-source audit of `orders`, `courier_manifest_jun2026.csv`, and `refunds`
 - [source-rules.md](data/source-rules.md) — Source precedence, evidence, and unresolved data conflicts
 - [etl/README.md](data/etl/README.md) — ETL specs for stages 1 to 4 and the per-source quality pipelines
 - [data_stores.md](architecture/data_stores.md) — One database per stage, with ER diagrams and the overview
@@ -39,7 +45,8 @@
 - [AGENTS.md](../AGENTS.md) — Development standards & agentic coding rules
 - [DECISIONS.md](#decisions) — Architecture decision records (ADRs)
 - [TEAM_CHARTER.md](process/TEAM_CHARTER.md) — Roles & responsibilities
-- [RISK_LOG.md](process/RISK_LOG.md) — Risk register
+- [ISSUE_LOG.md](process/ISSUE_LOG.md) — Active operational issue register (P1–P4 defects & blockers)
+- [RISK_LOG.md](process/RISK_LOG.md) — Risk register & forward-looking mitigation plan
 - [TIMELINE.md](process/TIMELINE.md) — Project milestones through demo
 - [LABEL_PIPELINE.md](process/LABEL_PIPELINE.md) — Running stages 1, 2 and 3 of the label pipeline by hand
 

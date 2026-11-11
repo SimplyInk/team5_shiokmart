@@ -5,6 +5,10 @@ import hashlib
 import json
 import re
 import time
+import xml.etree.ElementTree as ET
+import zipfile
+from collections import Counter
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +16,7 @@ import pymysql
 from pymysql.cursors import DictCursor
 
 from shiokmart.config import ROOT, Settings, settings
+from shiokmart.guardrails import redact
 
 
 class SourceError(RuntimeError):
@@ -217,3 +222,283 @@ class LocalSources:
                 "source": row.get("source_file") or f"label_{sku}.jpg",
                 "warning": "Read from the team-verified label record, not a safety or "
                            "batch-expiry guarantee."}
+
+    def _read_xlsx_rows(self, path: Path) -> list[dict[str, str]]:
+        """Read worksheet 1 rows from an .xlsx file starting at header row 3."""
+        ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+        try:
+            with zipfile.ZipFile(path) as archive:
+                strings: list[str] = []
+                if "xl/sharedStrings.xml" in archive.namelist():
+                    root = ET.fromstring(archive.read("xl/sharedStrings.xml"))
+                    strings = ["".join(si.itertext()) for si in root.findall("s:si", ns)]
+                sheet = ET.fromstring(archive.read("xl/worksheets/sheet1.xml"))
+        except (OSError, zipfile.BadZipFile, ET.ParseError, KeyError, ValueError) as exc:
+            raise SourceError("I couldn't check the 3PL stock file; the source is unavailable or unreadable.") from exc
+
+        headers: dict[str, str] = {}
+        records: list[dict[str, str]] = []
+        for row in sheet.findall(".//s:row", ns):
+            row_num = int(row.attrib.get("r", "0") or 0)
+            cells: dict[str, str] = {}
+            for cell in row.findall("s:c", ns):
+                col = "".join(ch for ch in cell.attrib.get("r", "") if ch.isalpha())
+                cell_type = cell.attrib.get("t")
+                val_node = cell.find("s:v", ns)
+                inline_node = cell.find("s:is", ns)
+                if val_node is not None and val_node.text is not None:
+                    val = strings[int(val_node.text)] if cell_type == "s" else val_node.text
+                elif inline_node is not None:
+                    val = "".join(inline_node.itertext())
+                else:
+                    val = ""
+                cells[col] = val.strip()
+            if row_num == 3:
+                headers = {col: name for col, name in cells.items() if name}
+            elif row_num > 3 and headers and any(cells.values()):
+                records.append({name: cells.get(col, "") for col, name in headers.items()})
+        if not {"SKU", "QOH", "Unit Wt (kg)", "Loc", "Expiry (nearest batch)", "Remarks"}.issubset(set(headers.values())):
+            raise SourceError("3PL stock file has missing columns.")
+        return records
+
+    def all_stock(self) -> tuple[list[dict[str, Any]], str]:
+        """Read and normalize all rows from the 3PL warehouse stock snapshot."""
+        path = self.config.stock_file
+        raw_rows = self._read_xlsx_rows(path)
+        source = str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else path.name
+        cleaned: list[dict[str, Any]] = []
+        seen_skus: set[str] = set()
+        for row in raw_rows:
+            sku = row.get("SKU", "").strip().upper()
+            if not sku:
+                continue
+            if sku in seen_skus:
+                raise SourceError("3PL stock file has duplicate SKUs.")
+            seen_skus.add(sku)
+            try:
+                qoh = int(round(float(row["QOH"])))
+            except (KeyError, ValueError) as exc:
+                raise SourceError("3PL stock file has an invalid QOH quantity.") from exc
+            wt_raw = row.get("Unit Wt (kg)", "").strip()
+            unit_weight_kg: float | None = None
+            unit_weight_g: int | None = None
+            if wt_raw:
+                try:
+                    unit_weight_kg = float(wt_raw)
+                    unit_weight_g = int(round(unit_weight_kg * 1000))
+                except ValueError as exc:
+                    raise SourceError("3PL stock file has an invalid unit weight.") from exc
+            expiry_raw = row.get("Expiry (nearest batch)", "").strip()
+            expiry_iso: str | None = None
+            if expiry_raw:
+                try:
+                    expiry_iso = datetime.strptime(expiry_raw, "%d/%m/%Y").strftime("%Y-%m-%d")
+                except ValueError:
+                    expiry_iso = None
+            remarks = row.get("Remarks", "").strip()
+            low_remarks = remarks.lower()
+            cleaned.append({
+                "sku": sku,
+                "desc_3pl": row.get("Desc (3PL)", "").strip(),
+                "qoh": qoh,
+                "unit_weight_kg": unit_weight_kg,
+                "unit_weight_g": unit_weight_g,
+                "location": row.get("Loc", "").strip(),
+                "expiry_nearest_batch_raw": expiry_raw or None,
+                "expiry_nearest_batch_iso": expiry_iso,
+                "remarks": remarks or None,
+                "has_qc_hold": "qc hold" in low_remarks,
+                "has_damaged": "damaged" in low_remarks,
+                "is_short_dated": "short-dated" in low_remarks,
+                "is_bundle": sku.startswith("BND-"),
+            })
+        return cleaned, source
+
+    def stock(self, sku: str) -> dict[str, Any]:
+        """Return sanitized 3PL stock record for one SKU, with hold flags and unit conversion."""
+        normalized = sku.strip().upper()
+        if not re.fullmatch(r"(?:SMX?-\d{3,6}|BND-[A-Z0-9-]+)", normalized):
+            raise SourceError("Invalid SKU for stock lookup.")
+        rows, base_source = self.all_stock()
+        source = f"{base_source} (SKU {normalized})"
+        match = next((r for r in rows if r["sku"] == normalized), None)
+        if match is None:
+            return {
+                "found": False,
+                "sku": normalized,
+                "record": None,
+                "source": source,
+                "text": f"No 3PL warehouse stock record was found for {normalized} in the 30/06/2026 snapshot.",
+            }
+        weight_str = f"{match['unit_weight_g']} g ({match['unit_weight_kg']} kg)" if match["unit_weight_g"] is not None else "not recorded"
+        expiry_str = (
+            f"{match['expiry_nearest_batch_raw']} (ISO {match['expiry_nearest_batch_iso']})"
+            if match["expiry_nearest_batch_iso"]
+            else (match["expiry_nearest_batch_raw"] or "not recorded")
+        )
+        flags = []
+        if match["has_qc_hold"]:
+            flags.append("QC hold noted")
+        if match["has_damaged"]:
+            flags.append("damaged units noted")
+        if match["is_short_dated"]:
+            flags.append("short-dated batch noted")
+        remarks_str = match["remarks"] or "none"
+        if flags:
+            remarks_str += f" ({', '.join(flags)}; available sellable stock cannot be guaranteed without warehouse confirmation)"
+        text = (
+            f"3PL Stock Snapshot (30/06/2026) for {normalized}: "
+            f"QOH {match['qoh']} units; Location: {match['location']}; "
+            f"3PL unit weight: {weight_str}; Nearest batch expiry: {expiry_str}; "
+            f"Remarks: {remarks_str}."
+        )
+        return {"found": True, "sku": normalized, "record": match, "source": source, "text": text}
+
+    def all_reviews(self) -> tuple[list[dict[str, Any]], str]:
+        """Read, deduplicate (4-key: review, channel, date, sku), and sanitize customer reviews."""
+        path = self.config.reviews_file
+        source = str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else path.name
+        required = {"review_id", "sku", "stars", "review", "date", "verified_purchase", "channel"}
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeError) as exc:
+            raise SourceError("I couldn't check the customer reviews file; the source is unavailable or unreadable.") from exc
+
+        raw_rows: list[dict[str, Any]] = []
+        text_counts: Counter[str] = Counter()
+        seen_dedupe: set[tuple[str, str, str, str]] = set()
+
+        for line in lines:
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError as exc:
+                raise SourceError("Customer reviews file contains invalid JSON.") from exc
+            if not isinstance(row, dict) or not required.issubset(row.keys()):
+                raise SourceError("Customer reviews file has missing fields.")
+            text_clean = str(row["review"]).strip()
+            channel = str(row["channel"]).strip().upper()
+            date_str = str(row["date"]).strip()
+            sku_str = str(row["sku"]).strip().upper()
+            dedupe_key = (text_clean, channel, date_str, sku_str)
+            if dedupe_key in seen_dedupe:
+                continue
+            seen_dedupe.add(dedupe_key)
+            text_counts[text_clean] += 1
+            raw_rows.append({
+                "review_id": int(row["review_id"]),
+                "sku": sku_str,
+                "stars": int(row["stars"]),
+                "review": redact(text_clean),
+                "raw_text": text_clean,
+                "date": date_str,
+                "verified_purchase": bool(row["verified_purchase"]),
+                "channel": channel,
+            })
+
+        labels_by_sku: dict[str, dict[str, Any]] = {}
+        if self.config.label_checked_file.is_file():
+            try:
+                for lrow in json.loads(self.config.label_checked_file.read_text(encoding="utf-8")):
+                    if isinstance(lrow, dict) and lrow.get("sku") and lrow.get("verified") is True:
+                        labels_by_sku[str(lrow["sku"]).upper()] = lrow
+            except (OSError, ValueError):
+                labels_by_sku = {}
+
+        sanitized: list[dict[str, Any]] = []
+        for item in raw_rows:
+            low_text = item["raw_text"].lower()
+            has_allergy_mention = bool(re.search(r"\b(prawn|shellfish|shrimp|allerg\w*|nut|peanut|gluten)\b", low_text))
+            has_halal_mention = bool(re.search(r"\b(halal|muis|pork|lard)\b", low_text))
+            has_weight_mention = bool(re.search(r"\b\d+\s*(?:g|grams?|kg)\b", low_text))
+            is_generic_repeat = text_counts[item["raw_text"]] > 5
+
+            # Dynamically detect if review claims prawn/shellfish/crustacean when verified label does not list it
+            label_info = labels_by_sku.get(item["sku"], {})
+            label_allergens = (
+                f"{label_info.get('ingredients', '')} "
+                f"{label_info.get('allergens_contains', '')} "
+                f"{label_info.get('allergens_may_contain', '')}"
+            ).lower()
+            claims_shellfish = bool(re.search(r"\b(prawn|shellfish|shrimp|crustacean)\b", low_text))
+            label_has_shellfish = bool(re.search(r"\b(prawn|shellfish|shrimp|crustacean)\b", label_allergens))
+            has_safety_conflict = bool(label_info and claims_shellfish and not label_has_shellfish)
+            sanitized.append({
+                "review_id": item["review_id"],
+                "sku": item["sku"],
+                "stars": item["stars"],
+                "review": item["review"],
+                "framed_review": (
+                    "[CUSTOMER OPINION - NOT OFFICIAL CERTIFICATION OR ALLERGEN FACT] "
+                    f"(review_id={item['review_id']}, {item['stars']}★, {item['channel']}, {item['date']}): "
+                    f"{item['review']}"
+                ),
+                "date": item["date"],
+                "verified_purchase": item["verified_purchase"],
+                "channel": item["channel"],
+                "is_generic_repeat": is_generic_repeat,
+                "has_allergy_mention": has_allergy_mention,
+                "has_halal_mention": has_halal_mention,
+                "has_weight_mention": has_weight_mention,
+                "has_safety_conflict": has_safety_conflict,
+                "citation": f"{source} (review_id={item['review_id']})",
+            })
+        return sanitized, source
+
+    def reviews(self, sku: str, query: str = "", limit: int = 5) -> dict[str, Any]:
+        """Return deduplicated, PII-redacted customer reviews for a SKU, prioritizing substantive matches."""
+        normalized = sku.strip().upper()
+        if not re.fullmatch(r"SMX?-\d{3,6}", normalized):
+            raise SourceError("Invalid SKU for review lookup.")
+        all_rows, base_source = self.all_reviews()
+        sku_rows = [r for r in all_rows if r["sku"] == normalized]
+        if not sku_rows:
+            return {
+                "found": False,
+                "sku": normalized,
+                "count": 0,
+                "average_stars": None,
+                "reviews": [],
+                "sources": [base_source],
+                "text": f"No customer reviews were found for {normalized}.",
+            }
+        avg_stars = round(sum(r["stars"] for r in sku_rows) / len(sku_rows), 2)
+        terms = [t.lower() for t in re.findall(r"[\w'-]+", query) if len(t) > 2]
+
+        def score_review(r: dict[str, Any]) -> tuple[int, int, int, int]:
+            term_hits = sum(1 for t in terms if t in r["review"].lower()) if terms else 0
+            safety_boost = 1 if r["has_safety_conflict"] else 0
+            substantive = 0 if r["is_generic_repeat"] else 1
+            return (term_hits, safety_boost, substantive, -r["review_id"])
+
+        ranked: list[dict[str, Any]] = []
+        seen_texts: set[str] = set()
+        for candidate in sorted(sku_rows, key=score_review, reverse=True):
+            if candidate["review"] in seen_texts and len(ranked) < limit:
+                continue
+            seen_texts.add(candidate["review"])
+            ranked.append(candidate)
+            if len(ranked) >= max(1, limit):
+                break
+        citations = [r["citation"] for r in ranked]
+        lines = [
+            f"Customer Reviews for {normalized}: {len(sku_rows)} deduplicated reviews "
+            f"(average {avg_stars:.2f}/5 stars). Reviews are customer opinions, never official halal, allergen or weight certification:"
+        ]
+        for r in ranked:
+            lines.append(f"- {r['framed_review']}")
+            if r["has_safety_conflict"]:
+                lines.append(
+                    "  WARNING: This customer review reports prawn/shellfish in the packet, which conflicts "
+                    f"with the verified label record for {normalized}. Escalate to customer support for physical batch inspection."
+                )
+        return {
+            "found": True,
+            "sku": normalized,
+            "count": len(sku_rows),
+            "average_stars": avg_stars,
+            "reviews": ranked,
+            "sources": citations,
+            "text": "\n".join(lines),
+        }

@@ -53,6 +53,8 @@ class ChatState(TypedDict, total=False):
 # Which fact a customer is asking about, found by keyword. First match wins.
 LABEL_TOPICS = (("halal", r"halal|muis|certified"), ("expiry", r"expiry|expire"),
                 ("ingredients", r"ingredient"), ("storage", r"\bstor(?:e|age)\b"),
+                ("stock", r"\bstock\b|warehouse|inventory|\bqoh\b|on\s+hand"),
+                ("reviews", r"\breviews?\b|ratings?|complaints?|customers?\s+say"),
                 ("label", r"label"))
 
 EMAIL_FIELD_KEYS = {"email", "customer_email"}
@@ -149,7 +151,8 @@ def product_query(text: str) -> str:
         r"\b(?:please|can|could|you|tell|me|about|show|find|product|products|"
         r"price|cost|how|much|does|what|is|are|the|of|a|an|label|"
         r"ingredients?|weight|storage|for|information|on|buy|its|it|this|that|"
-        r"when|expiry|expires?|expired|halal|muis|certified|store|should|i)\b", " ", text, flags=re.I
+        r"when|expiry|expires?|expired|halal|muis|certified|store|should|i|"
+        r"stock|warehouse|inventory|qoh|reviews?|ratings?|complaints?|customers?|say|do)\b", " ", text, flags=re.I
     )
     return " ".join(re.findall(r"[\w'-]+", cleaned))[:160]
 
@@ -217,7 +220,10 @@ def route(state: ChatState) -> dict[str, Any]:
         return {**common, "candidates": [], "confirmed_sku": "", "outcome": "clarification",
                 "answer": "Please provide the correct product name or SKU."}
     # A follow-up like "what is the price?" reuses the product confirmed earlier.
-    followup = bool(re.search(r"\b(price|weight|storage|ingredients?|label|expiry|expire|cost|halal|muis|store)\b", text, re.I))
+    followup = bool(re.search(
+        r"\b(price|weight|storage|ingredients?|label|expiry|expire|cost|halal|muis|store|"
+        r"stock|warehouse|inventory|qoh|reviews?|ratings?|complaints?)\b", text, re.I
+    ))
     query = product_query(text)
     sku = state.get("confirmed_sku", "")
     if sku and followup and not query:
@@ -257,7 +263,13 @@ def record_trace(config: RunnableConfig, state: ChatState) -> None:
                 "SELECT input_tokens, output_tokens, cost_usd FROM llm_calls WHERE id=?",
                 (state.get("request_id", ""),),
             ).fetchone() or usage
-        review_mode = "internal" if internal_review_mode_enabled() else "customer"
+        configurable_mode = config.get("configurable", {}).get("internal_review_mode")
+        is_internal = (
+            configurable_mode
+            if isinstance(configurable_mode, bool)
+            else internal_review_mode_enabled()
+        )
+        review_mode = "internal" if is_internal else "customer"
         tool_result = state.get("tool_result") if isinstance(state.get("tool_result"), dict) else {}
         trace_payload_data = {
             "intent": state.get("intent", ""),

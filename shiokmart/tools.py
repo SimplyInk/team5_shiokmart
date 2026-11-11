@@ -127,6 +127,10 @@ class EnquiryTools:
         topic = "label" if read_label is True else read_label
         if topic in LABEL_FACTS:
             return self.label_fact(row, topic)
+        if topic == "stock":
+            return self.stock_fact(row)
+        if topic == "reviews":
+            return self.reviews_fact(row, query)
         answer = (
             f"{row['product_name']} ({row['sku']})\n"
             f"Brand: {row['brand']}\nPrice: SGD {money(row['unit_price']):.2f}\n"
@@ -204,6 +208,46 @@ class EnquiryTools:
                           "We cannot confirm which is right. Please check the pack or contact customer support.")
                 sources.append("shiokmart.catalog")
         return self.with_image(ToolResult("found", answer, sources, sku=sku), sku)
+
+    def stock_fact(self, row: dict[str, Any]) -> ToolResult:
+        """Answer warehouse stock and batch expiry from the 3PL snapshot with unit conversion and twin checks."""
+        title = f"{row['product_name']} ({row['sku']})"
+        stock_info = self.sources.stock(row["sku"])
+        sources = ["shiokmart.catalog", stock_info["source"]]
+        if not stock_info["found"]:
+            return ToolResult("undetermined", f"{title}\n{stock_info['text']}", sources, sku=row["sku"])
+        rec = stock_info["record"]
+        lines = [title, stock_info["text"]]
+        cat_wt = row.get("net_weight_g")
+        if cat_wt is not None and rec["unit_weight_g"] is not None and int(cat_wt) != int(rec["unit_weight_g"]):
+            lines.append(
+                f"Conflict: catalog net weight is {cat_wt} g, whereas 3PL unit weight is {rec['unit_weight_g']} g."
+            )
+        for twin in row.get("twins", []):
+            twin_stock = self.sources.stock(twin["sku"])
+            if twin_stock["found"]:
+                trec = twin_stock["record"]
+                lines.append(
+                    f"Legacy twin {twin['sku']} holds separate 3PL stock: QOH {trec['qoh']} units "
+                    f"at {trec['unit_weight_g']} g (expiry {trec['expiry_nearest_batch_raw'] or 'not recorded'})."
+                )
+        outcome = "undetermined" if (rec["has_qc_hold"] or rec["has_damaged"]) else "found"
+        return ToolResult(outcome, "\n".join(lines), sources, sku=row["sku"])
+
+    def reviews_fact(self, row: dict[str, Any], query: str = "") -> ToolResult:
+        """Answer customer review enquiries using deduplicated, opinion-framed reviews."""
+        title = f"{row['product_name']} ({row['sku']})"
+        review_info = self.sources.reviews(row["sku"], query=query, limit=3)
+        sources = ["shiokmart.catalog"]
+        if not review_info["found"]:
+            sources.extend(review_info["sources"])
+            return ToolResult("not_found", f"{title}\n{review_info['text']}", sources, sku=row["sku"])
+
+        lines = [title, review_info["text"]]
+        for cite in review_info["sources"]:
+            if cite not in sources:
+                sources.append(cite)
+        return self.with_image(ToolResult("found", "\n".join(lines), sources), row["sku"])
 
     def _order_context(self, order_id: int | None, consignment: str | None
                        ) -> tuple[dict[str, Any] | None, list[dict[str, str]], list[str]]:

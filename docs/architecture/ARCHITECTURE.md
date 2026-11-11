@@ -75,9 +75,9 @@ Build a **read-only Q&A and returns agent** that answers customer questions abou
 **Access Control:** Read-only. Schema permissions via MySQL read-only user.
 
 **Data Consistency Rules:**
-- Database is source of truth for orders
-- Labels are source of truth for product details
-- Policies are versioned; system uses latest
+- Database is source of truth for orders, product names, and prices
+- Labels are source of truth for ingredients, allergens, halal status, and expiry
+- Policies: system honours whichever of v2 (14-day website policy) and v3 (draft) is more generous to the customer
 - Conflicts are explicit in answers
 
 ---
@@ -277,21 +277,21 @@ Build a **read-only Q&A and returns agent** that answers customer questions abou
 **Four Read-Only Tables:**
 
 ```sql
--- Products (from replatforming)
-products:
-  sku (PK) | name | category | weight_g | price_sgd | discontinued
+-- Catalog (70 rows from replatforming)
+catalog:
+  sku | product_name | brand | unit_price | net_weight_g | storage_type | status
 
--- Orders (11k historical)
+-- Orders (10,931 historical rows; customer_name and customer_phone revoked from reader)
 orders:
-  order_id (PK) | customer_id | order_date | total_sgd | status
+  order_id (PK) | order_date | customer_name | customer_phone | order_total | shipping_fee | channel | status
   
--- Order Items (line items)
+-- Order Items (20,834 line items)
 order_items:
-  order_item_id (PK) | order_id (FK) | sku (FK) | qty | price_unit
+  line_id (PK) | order_id (FK) | sku | qty | unit_price
 
--- Refunds (returns tracking)
+-- Refunds (1,310 returns tracking rows; reason revoked from reader)
 refunds:
-  refund_id (PK) | order_id (FK) | refund_date | amount_sgd | status | reason
+  refund_id (PK) | order_id (FK) | refund_date | refund_amount | reason | status
 ```
 
 **Why Read-Only?**

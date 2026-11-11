@@ -4,6 +4,8 @@ This directory contains the **project scope, client requirements, and grading ru
 
 ## Files
 
+- **[presentation_deck.md](presentation_deck.md)** — Marp-compatible Markdown presentation deck for the 5-minute Demo Day pitch. Contains slide content, verbatim presenter timing scripts (0:00–5:00), and anticipated judge Q&A defense notes.
+
 - **[CLIENT_BRIEF.md](CLIENT_BRIEF.md)** — Engagement contract from the client. Defines the problem, data manifest, requirements, constraints, and marking signals. *Read first.*
 
 - **[CHECKPOINTS.md](CHECKPOINTS.md)** — Weekly milestone tracker. Tick items as the team completes Week 1, Week 2, Week 3, and Demo Day deliverables. Instructor reviews this at each due date.
