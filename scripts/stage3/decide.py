@@ -141,6 +141,36 @@ def _vlm_row(conn, name: str, digest: str) -> dict | None:
     return dict(zip(cols, row)) if row else None
 
 
+def _ocr_meta(conn, name: str, digest: str) -> dict | None:
+    """Scan details for the metadata panel: engine, settings and confidence. No text."""
+    row = conn.execute(
+        "SELECT scanned_at, engine, psm, lang, mean_conf, min_word_conf, words_below_threshold, "
+        "word_count, low_conf_threshold FROM ocr_scans WHERE filename=? AND file_hash=? AND status='ok' "
+        "ORDER BY id DESC LIMIT 1", (name, digest)).fetchone()
+    if not row:
+        return None
+    keys = ("scanned_at", "engine", "psm", "lang", "mean_conf", "min_word_conf",
+            "words_below_threshold", "word_count", "low_conf_threshold")
+    return dict(zip(keys, row))
+
+
+def _vlm_meta(conn, name: str, digest: str) -> dict | None:
+    """Scan details for the metadata panel: model, token use, verified flag and the scan's problems."""
+    row = conn.execute(
+        "SELECT id, scanned_at, model, sku_vision, sku_check, batch, verified, input_tokens, output_tokens, "
+        "est_cost_usd FROM vlm_scans WHERE filename=? AND file_hash=? AND status='ok' AND config_hash=? "
+        "ORDER BY id DESC LIMIT 1", (name, digest, V.vlm_one.CONFIG_HASH)).fetchone()
+    if not row:
+        return None
+    scan_id = row[0]
+    keys = ("scanned_at", "model", "sku_vision", "sku_check", "batch", "verified",
+            "input_tokens", "output_tokens", "est_cost_usd")
+    meta = dict(zip(keys, row[1:]))
+    meta["problems"] = [r[0] for r in conn.execute(
+        "SELECT problem FROM vlm_problems WHERE scan_id=?", (scan_id,)).fetchall()]
+    return meta
+
+
 def photo_views(conn, folder: Path, only_open: bool = True) -> list[dict]:
     """One dict per photo on disk: OCR lines, VLM values, AI analysis and the human state per field.
 
@@ -161,6 +191,7 @@ def photo_views(conn, folder: Path, only_open: bool = True) -> list[dict]:
             fields[f] = {**a, "field": f, "state": field_state(a, decided), "decided": decided}
         view = {"filename": name, "digest": digest, "sku": _sku_from_name(name),
                 "ocr_lines": _ocr_text(conn, name, digest), "vlm": _vlm_row(conn, name, digest),
+                "ocr_meta": _ocr_meta(conn, name, digest), "vlm_meta": _vlm_meta(conn, name, digest),
                 "fields": fields}
         view["open_count"] = sum(1 for f in fields.values() if f["state"] == "open")
         views.append(view)

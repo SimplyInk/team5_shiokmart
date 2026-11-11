@@ -147,6 +147,44 @@ def table_header():
             col.markdown(f"**{title}**")
 
 
+def _fmt(v) -> str:
+    if v is None or v == "":
+        return "—"
+    if isinstance(v, float):
+        return f"{v:.1f}"
+    return str(v)
+
+
+def render_metadata(view: dict) -> None:
+    """What the OCR and VLM scans recorded about this photo. Shown to help the review; these are
+    readings, not checks, and the verified flag is not a human check (see stage 3 spec)."""
+    o, v = view.get("ocr_meta"), view.get("vlm_meta")
+    if o:
+        below = o.get("words_below_threshold")
+        total = o.get("word_count")
+        st.markdown(
+            f"**OCR** · {o['engine']} psm {_fmt(o.get('psm'))} · lang {_fmt(o.get('lang'))}  \n"
+            f"<span class='tbl-small'>mean conf {_fmt(o.get('mean_conf'))} · lowest word "
+            f"{_fmt(o.get('min_word_conf'))} · words under {_fmt(o.get('low_conf_threshold'))}: "
+            f"{_fmt(below)} of {_fmt(total)} · scanned {_fmt(o.get('scanned_at'))[:16].replace('T', ' ')}</span>",
+            unsafe_allow_html=True)
+    else:
+        st.markdown("**OCR** · no scan on record")
+    if v:
+        st.markdown(
+            f"**VLM** · {_fmt(v.get('model'))}  \n"
+            f"<span class='tbl-small'>SKU read {_fmt(v.get('sku_vision'))} ({_fmt(v.get('sku_check'))}) · "
+            f"batch {_fmt(v.get('batch'))} · verified flag {'set' if v.get('verified') else 'not set'} · "
+            f"tokens in/out {_fmt(v.get('input_tokens'))}/{_fmt(v.get('output_tokens'))} · "
+            f"est. ${_fmt(v.get('est_cost_usd'))}</span>",
+            unsafe_allow_html=True)
+        for p in v.get("problems") or []:
+            st.caption(f"VLM problem: {p}")
+    else:
+        st.markdown("**VLM** · no scan on record")
+    st.caption(f"File {view['filename']} · hash {view['digest'][:16]}")
+
+
 def main():
     conn = store()
     try:
@@ -185,6 +223,8 @@ def page(conn):
         with st.expander("OCR text (whole photo)"):
             for line in view["ocr_lines"]:
                 st.text(line)
+        with st.expander("Mined metadata", expanded=True):
+            render_metadata(view)
 
     with table_col:
         with st.form(key=f"form_{view['digest']}", border=False):
