@@ -186,6 +186,15 @@ class StoreCycle(unittest.TestCase):
                                  (self.digest,)).fetchone()[0]
         self.assertEqual(rows, 3)
 
+    def test_history_keeps_every_change_newest_first(self):
+        v = self.views()[0]
+        D.save_photo(self.conn, v, "Shanli", {"storage": "Ambient"}, self.folder)
+        v = self.views()[0]
+        D.save_photo(self.conn, v, "Shanli", {"storage": "Keep refrigerated 0-4C"}, self.folder)
+        history = self.views()[0]["history"]["storage"]
+        self.assertEqual([h["corrected_value"] for h in history], ["Keep refrigerated 0-4C", "Ambient"])
+        self.assertTrue(all(h["decided_at"] for h in history))
+
     def test_changed_photo_is_refused(self):
         v = self.views()[0]
         self.photo.write_bytes(b"changed bytes")

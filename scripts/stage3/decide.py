@@ -227,6 +227,22 @@ def _ocr_text(conn, name: str, digest: str) -> list[str]:
                                        (scan[0],)).fetchall()]
 
 
+def _history(conn, digest: str) -> dict[str, list[dict]]:
+    """Every manual check for this photo, newest first, per rule field. Append-only, so nothing is lost."""
+    out: dict[str, list[dict]] = {}
+    rows = conn.execute(
+        "SELECT id, field, verdict, corrected_value, reviewer, decided_at, source FROM manual_checks "
+        "WHERE file_hash=? ORDER BY id DESC", (digest,)).fetchall()
+    for cid, field, verdict, corrected, reviewer, decided, source in rows:
+        for rule_field, names in V.CHECK_FIELD.items():
+            if field in names:
+                out.setdefault(rule_field, []).append({"id": cid, "verdict": verdict,
+                                                       "corrected_value": corrected, "reviewer": reviewer,
+                                                       "decided_at": decided, "source": source})
+                break
+    return out
+
+
 def _ocr_line_rows(conn, name: str, digest: str) -> dict[int, dict]:
     """Per-line confidence for the current OCR scan: line text, lowest and mean, and each word's confidence."""
     scan = conn.execute("SELECT id FROM ocr_scans WHERE filename=? AND file_hash=? AND status='ok' "
@@ -304,7 +320,7 @@ def photo_views(conn, folder: Path, only_open: bool = True) -> list[dict]:
                          "suggestion": suggestion(full), "suggestion_info": suggestion_info(full)}
         view = {"filename": name, "digest": digest, "sku": _sku_from_name(name),
                 "ocr_lines": _ocr_text(conn, name, digest), "vlm": _vlm_row(conn, name, digest),
-                "line_rows": _ocr_line_rows(conn, name, digest),
+                "line_rows": _ocr_line_rows(conn, name, digest), "history": _history(conn, digest),
                 "ocr_meta": _ocr_meta(conn, name, digest), "vlm_meta": _vlm_meta(conn, name, digest),
                 "fields": fields}
         view["open_count"] = sum(1 for f in fields.values() if f["state"] == "open")

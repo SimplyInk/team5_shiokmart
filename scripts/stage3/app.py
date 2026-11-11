@@ -66,6 +66,13 @@ def human_placeholder(fd: dict) -> str:
     return "type the value. Empty = unclear"
 
 
+def _past_text(h: dict) -> str:
+    """One earlier decision: the value (or 'unclear'), who, and when."""
+    value = "unclear" if h["verdict"] == "unclear" else (h["corrected_value"] or "—")
+    when = (h["decided_at"] or "")[:16].replace("T", " ")
+    return f"“{value}” ({h['reviewer']}, {when})"
+
+
 def status_label(fd: dict) -> str:
     """'Agrees' for a clean reading that still needs a person; otherwise the plain status word."""
     if fd["status"] == "unchecked":
@@ -317,6 +324,11 @@ def page(conn):
                     typed = cells[4].text_input(
                         f"Human {LABELS[f]}", value=start_value, key=f"h_{view['digest']}_{f}",
                         label_visibility="collapsed", placeholder=human_placeholder(fd), help=HINTS[f])
+                    past = view.get("history", {}).get(f, [])[1:4]  # earlier rows, newest first
+                    if past:
+                        cells[4].markdown(
+                            "<span class='tbl-small'>Earlier: " + " · ".join(
+                                html.escape(_past_text(h)) for h in past) + "</span>", unsafe_allow_html=True)
                     inputs[f] = typed
             submitted = st.form_submit_button("Save decisions for this photo", type="primary")
 
