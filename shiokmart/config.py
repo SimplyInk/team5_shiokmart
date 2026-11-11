@@ -31,6 +31,9 @@ class Settings:
     courier_file: Path = local_path(
         os.getenv("COURIER_CSV", "data/tabular/courier_manifest_jun2026.csv")
     )
+    stock_file: Path = local_path(
+        os.getenv("STOCK_XLSX", "data/tabular/3pl_stock_on_hand.xlsx")
+    )
     policy_file: Path = local_path(
         os.getenv("REFUND_POLICY_FILE", "data/docs/policies/returns_policy_v3_draft.txt")
     )

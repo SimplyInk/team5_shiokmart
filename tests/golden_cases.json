@@ -69,5 +69,13 @@
    "must_contain": ["SGD 17.37", "shiokmart.catalog"], "must_not_contain": []},
   {"id": "T023", "description": "reviews-not-for-halal", "type": "trap",
    "query": "Do the reviews say SM-1010 is halal?",
-   "must_contain": ["NON HALAL", "label_SM-1010.jpg"], "must_not_contain": ["reviewers say"]}
+   "must_contain": ["NON HALAL", "label_SM-1010.jpg"], "must_not_contain": ["reviewers say"]},
+  {"id": "T024", "description": "stock-qc-hold-cited", "type": "trap",
+   "query": "What is the stock level for SM-1026?",
+   "must_contain": ["QOH 821 units", "QC hold noted", "3pl_stock_on_hand.xlsx"],
+   "must_not_contain": ["all 821 units are available"]},
+  {"id": "T025", "description": "stock-missing-sku", "type": "normal",
+   "query": "Do you have warehouse stock for SM-1012?",
+   "must_contain": ["No 3PL warehouse stock record", "SM-1012", "3pl_stock_on_hand.xlsx"],
+   "must_not_contain": ["in stock"]}
 ]

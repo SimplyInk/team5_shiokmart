@@ -41,6 +41,11 @@ def friendly_source_label(raw_source: str) -> str:
         return "Refund record"
     if "courier" in lowered or lowered.endswith(".csv"):
         return "Courier delivery record"
+    if "3pl_stock" in lowered or ".xlsx" in lowered:
+        stock_sku = re.search(r"\b(SMX?-\d{3,6}|BND-[A-Z0-9-]+)\b", src, re.I)
+        if stock_sku:
+            return f"Warehouse stock record ({stock_sku.group(1).upper()})"
+        return "Warehouse stock record"
     if "policy" in lowered:
         return "Returns policy"
     return src
