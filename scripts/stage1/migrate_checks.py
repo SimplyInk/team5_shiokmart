@@ -30,7 +30,8 @@ import label_store  # noqa: E402
 import flatfiles  # noqa: E402
 
 REPO = HERE.parent.parent
-LABELS = REPO / "data" / "images" / "product_labels"
+from photo_dirs import photo_dirs, photo_files  # noqa: E402
+LABELS = photo_dirs()
 COLUMNS = ("sku", "filename", "file_hash", "field", "verdict", "corrected_value",
            "reviewer", "decided_at", "note")
 
@@ -60,7 +61,7 @@ def export(db: Path, out: Path) -> int:
 
 def _stale_report(rows: list[dict], folder: Path) -> list[str]:
     current = {}
-    for p in folder.glob("*.jpg"):
+    for p in photo_files(folder):
         current[p.name] = flatfiles.sha256_of(p)
     stale = []
     for r in rows:

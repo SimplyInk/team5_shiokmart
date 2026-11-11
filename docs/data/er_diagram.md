@@ -139,7 +139,7 @@ erDiagram
         string ingredients
         string allergens_contains
         string allergens_may_contain
-        string halal_status "CERTIFIED | NOT_CERTIFIED | NON_HALAL_PORK | NONE (coded)"
+        string halal_status "CERTIFIED | NOT_CERTIFIED | NON_HALAL | NONE (coded)"
         string halal_text "verbatim halal wording"
         string best_before "text; formats vary"
         string batch_no PK "a SKU can have several batches; label facts are keyed by sku + batch_no"

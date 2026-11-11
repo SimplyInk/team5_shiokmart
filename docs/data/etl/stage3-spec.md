@@ -1,6 +1,6 @@
 # Stage 3: review UI for label readings
 
-Status: Approved 10 Nov 2026 and built (`scripts/stage3/`). Revisiting decisions added after approval.
+Status: Built (`scripts/stage3/`). Decided by Shanli, 10 and 11 Nov 2026. Team sign-off is pending (section 12).
 Companion to `stage1-spec.md` and `stage2-spec.md`.
 
 Stage 3 is where a person decides what each label field says. The AI analysis (stage 2) compares the OCR and VLM readings and flags them. The human column has the final say. Stage 3 never computes flags of its own, and it never writes to `data/`.
@@ -9,7 +9,7 @@ Stage 3 is where a person decides what each label field says. The AI analysis (s
 
 ## 1. Purpose
 
-*Status: implemented (`scripts/stage3/app.py`, `scripts/stage3/decide.py`). Approved 10 Nov 2026.*
+*Status: implemented (`scripts/stage3/app.py`, `scripts/stage3/decide.py`). Decided by Shanli 10 Nov 2026; team sign-off pending.*
 
 Distil the readings for each photo into one reviewed value per field, with a record of who decided and what the label said. The AI analysis is the main value added: it shows where the two readings agree and where they do not.
 
@@ -29,64 +29,93 @@ Photo: `data/images/product_labels/<filename>`, read only, shown beside the colu
 One photo at a time. Layout:
 
 - **Top:** the photo, the filename, SKU, file hash (short), and queue position (`n of N`).
-- **Columns, left to right, one row per field:**
-  1. **OCR:** the evidence line's words. Words under the threshold (60) are highlighted and show their exact confidence on hover. Under the words: the line's lowest word confidence, its mean, and how many words are under 60.
-  2. **VLM:** the model's value for the field. Blank if no VLM row exists yet.
-  3. **AI analysis:** the status (chip), the class (safety or standard) and the reason in one line, for example "label says non-halal" or "readings differ". Shows whether OCR and VLM agree.
-  4. **Human:** an editable cell. Pre-filled with the suggestion (section 5b) where one exists; otherwise blank.
-  5. **Confirm:** a tick that records the suggestion in the Human cell. Shown only where a suggestion exists and the field is not halal or best before.
-  6. **Unclear:** a tick that records the field as unclear.
-- **Fields (10):** halal, allergens_contains, allergens_may_contain, ingredients, best_before, storage, product_name, net_weight, batch, sku.
-- **Navigation:** previous and next photo; a filter for "only photos with an unresolved field" (default on).
+- **Columns, left to right, one row per field** (updated 11 Nov 2026: five columns, no checkboxes):
+  1. **Field:** the field name, its class (safety or standard) and its state (open, decided or passed).
+  2. **OCR:** the evidence line's words, and for ingredients the lines under the header. Words under 60 are highlighted and show their exact confidence on hover. Under the words: the lowest word confidence, the mean, the words under 60 and the words from 60 to 79, each with its confidence.
+  3. **VLM:** the model's value for the field. Blank if no VLM row exists yet.
+  4. **AI analysis:** one plain status word (for example "Agrees, needs check", "Conflict", "Machine read", "Low confidence", "Passed"), then the state, then the reason in small text. The last saved decision is shown here too.
+  5. **Human (empty = unclear):** an editable cell, pre-filled with the best value (section 5b). Under it, up to three earlier decisions (section 5c).
+- **Photo header:** the filename, the SKU, and the full SHA-256 of the file's bytes, labelled as such.
+- **Needs review (added 11 Nov 2026):** a field that is open and has a status needing a person (`conflict`, `ambiguous`, `expired`, `low_conf`, `missing`, `ai_read`), or whose readings differ, has an amber bar, a tint and a "Needs review" tag. In the VLM column, each word that the OCR line does not contain is highlighted, so the difference is visible without reading both cells.
+- **Fields (10), in label order** (from the SM-1004 photo, 11 Nov 2026): product_name, net_weight, ingredients, allergens_contains, allergens_may_contain, halal, best_before, batch, sku, storage. Other labels may print them in a different order; the page follows this order.
+- **Navigation:** a Show filter (Open fields, Decided, All photos) and previous and next buttons. Save moves on as described in section 5d.
 
-No accept-all button. Each field is decided on its own.
+Save commits the whole photo at once. There is no accept-all button and no per-field tick.
 
 ## 4. Queue
 
-- A photo is in the queue when at least one of its fields is not `pass` and has no current human decision.
+- A photo is in the queue when at least one of its fields is not `pass` and has no current human decision. An `unclear` decision does not count as a decision, so the photo stays in the queue (added 11 Nov 2026).
 - Order: by filename (changed 10 Nov 2026 so a photo is easy to find). Severity still decides which fields are open and what the Open filter shows, but not the list order.
-- A photo leaves the queue when every field is either `pass`, or has a current human decision.
+- A photo leaves the queue when every field is either `pass`, or has a current decision that is not `unclear`.
 - The queue is a query over `verification` and `manual_checks`. Stage 3 computes no flags of its own.
 
-## 5b. Pre-fill and Confirm (added 11 Nov 2026)
+## 5b. Pre-fill (updated 11 Nov 2026)
 
-- **Every field is pre-filled, on a best-effort basis:** the VLM's wording with a leading label word removed (for example `BEST BEFORE:`, `Contains:`, `Storage:`). Halal and best before are included. Passed fields show their value too.
-- Label words are removed only at the start of the value, longest first, so `May contain:` is never read as `Contains:`. Matching ignores case, and any run of spaces, line breaks, hyphens, dots or underscores between the words of a label (`NET-WEIGHT`, `net  weight`, `NET\nWEIGHT`). `batch no.` and `batch number` are batch labels.
-- **Exact** means stage 2 found the readings in agreement, every word of the value is on the OCR evidence line, and the lowest word confidence is 80 or more (provisional). Otherwise the suggestion is not exact.
-- **Label words are not differences.** Words that name the field (Storage, Net weight, Batch, SKU, Contains, Best before and the like) are removed from both readings before comparing. Spacing is ignored for single values (`350 g` and `350g` agree).
-- **Lists** (ingredients, allergens): the pre-fill keeps the bigger set. An item only the OCR line has is added to the pre-fill and listed as a difference, so `egg` is never dropped. An item only the VLM has is kept and listed too.
-- **Single values** (batch, SKU, weight, best before, halal, product name, storage): the pre-fill is the VLM wording. Only a VLM word missing from the OCR line counts as a difference. Extra words on the OCR line (an SKU beside a batch) are ignored.
-- The differences are listed beside the cell as "readings differ on: …". An intersection is not used, because it would drop a word one reading has (for example `egg`).
-- **Recording:**
-  - A **Confirm** tick records the suggestion (source `human_confirmed_suggestion`). Every field that has a suggestion gets the tick, including safety fields, halal and best before.
-  - An untouched standard field is recorded on Save only when it is exact. An untouched safety field, or a non-exact field, records nothing without the tick.
-  - A typed value equal to the suggestion is treated like an untouched pre-fill (the page cannot tell them apart), so it needs the tick when the field is not exact.
-  - A passed field records nothing unless it is edited to a different value, or marked unclear.
-- The empty-cell rules in section 5 still apply to fields with no suggestion.
-- Known limitation: a word the OCR line has and the VLM lacks is not caught. Safety fields always need the tick, so a person still looks at the photo.
+- **Every field is pre-filled, best effort:** the VLM's wording with a leading label word removed (for example `BEST BEFORE:`, `Contains:`, `Storage:`). Halal and best before are included. Passed fields show their value too.
+- **Halal with no mark read:** when neither OCR nor the model reads a halal mark, the cell is pre-filled `No halal certification on label`, with a note to check the photo for a MUIS mark. It is never exact.
+- Label words are removed only at the start of the value, longest first, and matching ignores case and any run of spaces, line breaks, hyphens, dots or underscores. `May contain:` is never read as `Contains:`. `batch no.` and `batch number` are batch labels.
+- **Exact** means stage 2 found the readings in agreement, every word of the value is on the OCR evidence line, and the lowest word confidence is 80 or more (provisional).
+- **Label words are not differences.** Words that name the field are removed from both readings before comparing. Spacing is ignored for single values (`350 g` and `350g` agree).
+- **Lists** (ingredients, allergens) keep the bigger set. An item only the OCR line has is added to the pre-fill and listed as a difference, so `egg` is never dropped. A near-spelling of a model item (`sesarne` for `sesame`) is listed as a misread and is never added to the pre-fill.
+- **Single values** keep the model's wording. Only a model word missing from the OCR line is a difference.
+- The differences are listed beside the cell as "readings differ on: …".
+- An intersection is not used, because it would drop a word one reading has (for example `egg`).
 
-## 5. Human column rules
+## 5. Human column rules (updated 11 Nov 2026)
 
-Human has the veto. Each cell does one of four things:
+There is one Human cell per field and no checkboxes. **Save commits the whole photo at once.** Each cell is read as it is on screen.
 
-| Human cell | AI status of the field | Recorded as |
+| Human cell on Save | Field state | Recorded as |
 |---|---|---|
-| Typed value | any | `corrected` if it differs from the AI value, `confirmed` if it matches; value stored |
-| Typed value equal to the suggestion | safety field | Nothing recorded unless **Confirm** is ticked. Then `confirmed`, source `human_confirmed_suggestion` |
-| Typed value equal to the suggestion | standard field | `confirmed`, source `human_confirmed_suggestion` |
-| Empty | standard field, `pass` or `ai_read` | `confirmed`, with the AI value stored; source `ai_accepted` |
-| Empty | standard field, `unchecked` where OCR and VLM agreed | `confirmed`, with the AI value stored; source `ai_accepted` |
-| Empty | any safety field, with no tick | **Unresolved.** Nothing is recorded. Safety fields are never accepted by an empty cell (changed 11 Nov 2026). |
-| Empty, **Confirm** ticked, a suggestion exists | any field except halal and best before | `confirmed`, with the suggestion stored; source `human_confirmed_suggestion` |
-| Empty | `conflict`, `ambiguous`, `missing`, `expired`, `low_conf`, or any other status without a suggestion | **Unresolved.** Nothing is recorded. The photo stays in the queue. |
-| "Unclear" marked | any | `unclear`; no value. The field stays open and the photo stays in the queue until a value is recorded (added 11 Nov 2026) |
-| Typed value **and** "Unclear" marked | any | Refused. Nothing is saved for the photo until one of them is cleared (added 11 Nov 2026) |
+| A value equal to the pre-fill | open | `confirmed`, source `human_confirmed_suggestion`, value stored |
+| Any other value | open or decided | `confirmed` if it matches the AI value, else `corrected`; source `human_typed` |
+| Empty | open | `unclear`. The field stays open and the photo stays in the queue |
+| Empty | decided (the cell shows the last saved value, then is cleared) | `unclear`, a new row |
+| Empty | passed (`pass`) | nothing |
+| A value equal to the latest decision | decided | nothing (no new row) |
+| A value equal to the latest decision, or still unclear and empty | any | nothing |
 
 Notes:
-- Halal is typed only (or marked unclear). An empty halal cell is never accepted, even when the status is `ai_read`, and it gets no Confirm tick. The chatbot does not answer "halal" from an `ai_read` mark until a person types the confirmed value. (Changed 11 Nov 2026 to match the handoff; it was accepted by an empty cell before.)
-- A human value on any field is final for that photo until the photo changes (section 7).
-- **Revisiting (approved 10 Nov 2026):** a decision can be revised. Each save adds a new row, and the latest row is the current decision. Earlier rows stay. The page lets you open decided photos again ("Show: Decided"), shows the last decision (reviewer, time, value), and pre-fills the Human cell with it. An empty cell on a decided field keeps the last decision. Typing the same value as the last decision records nothing.
-- The AI value stored with an accepted field is the value shown in the AI analysis column at decision time, not the current one.
+- A passed field is recorded only when it is edited to a different value.
+- A value can't be both a value and unclear. Unclear is an empty cell.
+- Halal and best before are typed or pre-filled like every other field. An untouched pre-fill is recorded on Save, because Save is the decision. The reviewer must look at the photo before saving, and the page shows "readings differ on" where they differ.
+- The AI value stored with a decision is the value shown in the AI analysis column at decision time, not the current one.
+- Each save adds a new row. The latest row is the current decision, and earlier rows stay (see 5c).
+
+## 5c. Earlier decisions (added 11 Nov 2026)
+
+- Under each Human cell, the page shows up to three earlier decisions for that field, newest first: the value (or "unclear"), the reviewer, and the time.
+- The history comes from `manual_checks`, which is append-only.
+
+## 5d. After a save (added 11 Nov 2026)
+
+- A green line says how many decisions were saved for the photo, with the time and reviewer. The line stays on screen while the page moves on. A save that changed nothing says so.
+- If the photo still has an open field (an unclear one, for example), the page stays on it.
+- If the photo has no open fields left, the page moves to the next open photo in the list. If none is left, the page is blank with "All photos in this list are reviewed".
+- A new Show filter starts from the top of its list.
+- "Open fields" lists every photo with at least one open field, including partly decided photos. "Decided" lists only photos with every field decided or passed.
+
+## 5e. One save, step by step
+
+```mermaid
+sequenceDiagram
+  actor R as Reviewer
+  participant P as Review page
+  participant D as decide.py
+  participant DB as product_labels.db
+  R->>P: Enter name in sidebar, choose a photo
+  P->>DB: Read verification (current rule version) and latest manual checks
+  P-->>R: Show OCR, VLM, AI analysis, Human (pre-filled)
+  R->>P: Keep, edit or clear each Human cell; press Save
+  P->>D: save_photo(view, reviewer, cells)
+  D->>D: Refuse if the photo changed on disk
+  loop each field
+    D->>D: Skip passed fields, decided fields with the same value, and still-unclear empty cells
+    D->>DB: Append manual_checks row (never update or delete)
+  end
+  D-->>P: Row ids
+  P-->>R: Green line: saved N decisions; move to next open photo
+```
 
 ## 5a. Batch and expiry (added 10 Nov 2026)
 
@@ -106,7 +135,7 @@ Schema change (needs a migration with a backup first, see section 9):
 | `field` | Widen the allowed values to all 10 fields (the current comment says `halal | expiry | ingredients`; no CHECK is in place). |
 | `verdict` | Keep `confirmed`, `corrected`, `unclear`. |
 | `corrected_value` | Holds the human value. For `ai_accepted` rows, holds the accepted AI value. |
-| `source` | New, nullable. `human_typed`, `ai_accepted`, or `human_confirmed_suggestion` (a Confirm tick, or an untouched pre-filled standard field). Existing rows stay NULL. |
+| `source` | New, nullable. `human_typed` (a value typed or edited), `ai_accepted` (older rows only), or `human_confirmed_suggestion` (an untouched pre-fill saved on Save). Existing rows stay NULL. |
 | `reviewer`, `decided_at` | As now. |
 | `note` | Optional free text. |
 
@@ -139,7 +168,7 @@ Stage 3 does not update or delete rows.
 *Status: implemented (`scripts/test_stage3.py`).*
 
 - Human cell rules, one test per row of the table in section 5.
-- Pre-fill and Confirm (section 5b): best-effort pre-fill for every field; exact threshold 80; label words stripped; `May contain` not read as `Contains`; an untouched safety pre-fill records nothing; a Confirm tick records `human_confirmed_suggestion`; an empty halal cell is never accepted; passed fields are not pre-filled.
+- Pre-fill (section 5b) and the Human rules (section 5): best-effort pre-fill for every field; exact threshold 80; label words stripped; `May contain` not read as `Contains`; an empty cell is unclear; Save commits the photo; passed fields record nothing unless edited; the halal no-mark wording is never exact; a misread list item is never added to the pre-fill.
 - Empty cell on `conflict` stays in the queue; empty cell on `pass` or `ai_read` is recorded as `ai_accepted` with the AI value.
 - A corrected value is recorded as `corrected` and differs from the AI value; a matching typed value is `confirmed`.
 - Latest row per photo and field is the current decision; no update or delete is possible.
@@ -162,6 +191,7 @@ Stage 3 does not update or delete rows.
 
 *Status: open.*
 
-- Confirm the status names used in `scripts/stage2/rules.py`. The code uses `clean` for allergen fields where this spec says `pass`. Map or rename before building the queue.
-- The `verification` table is created the first time the new code opens the store. The live store does not have it yet.
-- Team sign-off on the 10 fields and on the `ai_accepted` rule.
+- **Resolved (11 Nov 2026): `clean` vs `pass`.** Stage 2 gives a reading `clean` when the readings agree. That is a flag (`verification.clean`), not a status. The stored status is then `unchecked` for a safety field (a person still decides it) and `pass` for a standard field. The spec's "pass" for an allergen means the reading agrees, not that a person has passed it.
+- The `verification` table exists in the live store (rule versions `2026-11-10.3` to `2026-11-11.6`).
+- Team sign-off on the 10 fields and on the rules in section 5 is **not yet given**. The rules were decided by Shanli alone (11 Nov 2026) and need the team's review before they are treated as approved.
+- Single store: stage 3 writes to the same store as stages 1 and 2 (`db/product_labels.db`). The separate stage 3 database is dropped.

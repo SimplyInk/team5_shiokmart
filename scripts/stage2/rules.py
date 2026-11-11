@@ -15,12 +15,12 @@ from dataclasses import dataclass
 from datetime import date
 
 import ocr_meta as OM  # noqa: E402  (same folder: SKU and batch patterns)
+import vocab as VC  # noqa: E402  (same folder: word checks for allergen and ingredient text)
 
-RULE_VERSION = "2026-11-11.3"  # bump on every rule change: old rows would otherwise be kept
+RULE_VERSION = "2026-11-11.8"  # bump on every rule change: old rows would otherwise be kept
 DEFAULT_THRESHOLD = 60  # Tesseract word confidence, 0-100. Provisional (spec S6).
 
 SAFETY_FIELDS = ("halal", "allergens_contains", "allergens_may_contain", "ingredients", "best_before", "storage")
-STANDARD_FIELDS = ("product_name", "net_weight", "batch", "sku")
 HARD_STATUSES = ("conflict", "expired", "ambiguous", "missing", "low_conf")
 
 
@@ -165,7 +165,15 @@ def _after(text: str, pattern: str) -> str | None:
     return m.group(1).strip().rstrip(".") if m else None
 
 
-def allergens(lines: list[Line], vlm_value: str | None, kind: str, threshold=DEFAULT_THRESHOLD) -> Result:
+def _vocab_result(field, flags, *, ocr, vlm, line, threshold):
+    """A flagged word: a probable misread is a conflict; an unrecognised word needs a person to look."""
+    if any(f.startswith("probable misread") for f in flags):
+        return _result(field, "conflict", "; ".join(flags), ocr=ocr, vlm=vlm, line=line, threshold=threshold)
+    return _result(field, "low_conf", "; ".join(flags), ocr=ocr, vlm=vlm, line=line, threshold=threshold)
+
+
+def allergens(lines: list[Line], vlm_value: str | None, kind: str, threshold=DEFAULT_THRESHOLD,
+              vocab=None) -> Result:
     """kind: 'contains' or 'may_contain'."""
     field = "allergens_contains" if kind == "contains" else "allergens_may_contain"
     if kind == "contains":
@@ -195,6 +203,9 @@ def allergens(lines: list[Line], vlm_value: str | None, kind: str, threshold=DEF
     if _low(hit, threshold):
         return _result(field, "low_conf", "the allergen line has a word below the confidence threshold",
                        ocr=raw, vlm=vlm_value, line=hit, threshold=threshold)
+    flags = VC.check_words(raw, VC.ALLERGEN_TERMS, ignore=VC.HALAL_WORDS)  # a closed list: every allergen word must be one we know
+    if flags and ocr_items != ["none"]:
+        return _vocab_result(field, flags, ocr=raw, vlm=vlm_value, line=hit, threshold=threshold)
     reason = "label says none" if ocr_items == ["none"] else "readings agree"
     return _result(field, "clean", reason, ocr=raw, vlm=vlm_value, line=hit, threshold=threshold)
 
@@ -361,7 +372,7 @@ def _value_line(block: list[Line]) -> Line | None:
     return Line(block[0].id, block[0].text, min(confs), ())
 
 
-def ingredients(lines: list[Line], vlm_value: str | None, threshold=DEFAULT_THRESHOLD) -> Result:
+def ingredients(lines: list[Line], vlm_value: str | None, threshold=DEFAULT_THRESHOLD, vocab=None) -> Result:
     hit, raw, block = _ingredients_block(lines)
     if hit is None:
         return _result("ingredients", "missing", "no 'Ingredients' line on the label", vlm=vlm_value, threshold=threshold)
@@ -371,14 +382,20 @@ def ingredients(lines: list[Line], vlm_value: str | None, threshold=DEFAULT_THRE
         return _result("ingredients", "conflict", "model gave no value but the label has an ingredients line",
                        ocr=raw, vlm=None, line=hit, threshold=threshold)
     vlm_tokens = {t for t in norm(vlm_value).split() if t}
-    union = ocr_tokens | vlm_tokens
-    similarity = len(ocr_tokens & vlm_tokens) / len(union) if union else 0.0
-    if similarity < 0.8:
-        return _result("ingredients", "conflict", f"readings differ (overlap {similarity:.2f})",
+    # Every word must match, not most of them: one wrong word in a long list ('egg' read as '99') is a
+    # disagreement (added 11 Nov 2026; the old 80% overlap passed it as 'readings agree').
+    if ocr_tokens != vlm_tokens:
+        only_ocr = sorted(ocr_tokens - vlm_tokens)
+        only_vlm = sorted(vlm_tokens - ocr_tokens)
+        return _result("ingredients", "conflict",
+                       f"readings differ: OCR only {only_ocr or '—'}, model only {only_vlm or '—'}",
                        ocr=raw, vlm=vlm_value, line=hit, threshold=threshold)
     if _low(value_line, threshold):
         return _result("ingredients", "low_conf", "the ingredients list has a word below the confidence threshold",
                        ocr=raw, vlm=vlm_value, line=value_line, threshold=threshold)
+    flags = VC.check_words(raw, vocab if vocab is not None else VC.BASE_VOCAB)
+    if flags:
+        return _vocab_result("ingredients", flags, ocr=raw, vlm=vlm_value, line=value_line, threshold=threshold)
     return _result("ingredients", "clean", "readings agree", ocr=raw, vlm=vlm_value, line=value_line,
                    threshold=threshold)
 
@@ -460,6 +477,10 @@ def sku(vlm_sku_check: str | None, vlm_value: str | None, lines: list[Line] | No
     """The VLM's SKU check against the file name, plus the SKU printed in the OCR text (even when
     the label puts it after an 'SKU' word that the VLM missed). A different OCR SKU is a conflict."""
     hit, ambiguous = OM.one(OM.sku_hits(lines or []))
+    bad = OM.malformed_sku_hits(lines or [])
+    if bad:  # OCR read something SKU-shaped that is not a valid code: a misread, so a person decides
+        return Result("sku", "standard", "conflict", f"OCR reads {bad[0].value!r}, which is not a valid SKU",
+                      bad[0].raw, vlm_value)
     if ambiguous:
         return Result("sku", "standard", "conflict", "the label prints more than one SKU", None, vlm_value)
     if hit is not None and file_sku and hit.value.upper() != file_sku.upper():

@@ -109,11 +109,79 @@ Import a file into a store (for example, a fresh copy):
 conda run -n shiokmart python scripts/stage1/migrate_checks.py import --src .ai/archive/manual_checks.json --db <store path>
 ```
 
+## Settings (`.env`)
+
+Set these in `.env` (copy the lines from `.env.example`). Each default is the team setup.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `LABEL_DB` | `db/product_labels.db` | The store file |
+| `LABEL_PHOTO_DIRS` | `data/images/product_labels` | Comma-separated photo folders. Add a folder of test labels here. A file name may appear in one folder only |
+| `LABEL_FILE_PATTERN` | `^label_(?P<sku>SMX?-\d{3,4})\.jpg$` | Which file names are label photos, and where the SKU is. Group `sku` is the SKU |
+| `SKU_PREFIXES` | `SM,SMX` | SKU prefixes read from the label text |
+| `SKU_DIGITS` | `3,4` | Digit count of a SKU |
+
+Changing a setting changes what stage 2 finds. The store records the rule version, not the settings, so re-run
+stage 2 by hand after any change (see "Changing a rule or setting").
+
+## Back up before any run that writes
+
+Every run that writes to the store (stage 1 `--ocr` or `--vlm`, stage 2, and saves on the review page) changes
+`db/product_labels.db`. Copy it first:
+```
+cp db/product_labels.db .ai/archive/stage3/product_labels_before_<what>.db
+```
+Keep the copy outside git. Manual checks cannot be regenerated, so the copy is the only way back.
+
+## Check a run
+
+- **Photos:** 64 label photos in `data/images/product_labels` (or the folders in `LABEL_PHOTO_DIRS`).
+- **Same files as the team:** compare each file's SHA-256 with the list the team shares. A different hash is a
+  different photo to the store.
+- **After stage 2:** 640 rows for the current rule version. Check with:
+  `SELECT rule_version, count(*) FROM verification GROUP BY rule_version`
+- **Manual checks:** the count goes up after saves and never goes down.
+
+## Changing a rule or setting
+
+1. Back up the store (above).
+2. For a rule change, bump `RULE_VERSION` in `scripts/stage2/rules.py`. For a setting change, nothing is bumped,
+   so re-run with a new check date or after clearing the old rows only with approval.
+3. Run stage 2 `verify.py --check-date 2026-11-10` and check the counts above.
+4. Restart the review page (below).
+
+## Restart the review page
+
+The page keeps the code it started with. After any change, stop the old server and start a new one:
+```
+pkill -f "streamlit run scripts/stage3/app.py"
+conda run --no-capture-output -n shiokmart streamlit run scripts/stage3/app.py --server.address 127.0.0.1
+```
+
+## Test images
+
+Synthetic labels (invented brands and products) can be added to the photo folders for testing the pipeline and
+the review page. Add the folder to `LABEL_PHOTO_DIRS` in `.env`. Use a separate store (`LABEL_DB`) so test
+decisions never reach the team store. Do not use real client photos for tests, and do not publish them.
+
 ## Tests
 
-Stage 1, 2 and 3 suite (should print `OK`, 180 tests at this writing):
+Stage 1, 2 and 3 suite (should print `OK`, 234 tests at this writing):
 ```
-conda run -n shiokmart python -m unittest scripts.test_config_hash scripts.test_export_guard scripts.test_label_pipeline scripts.test_label_rerun scripts.test_stage1_split scripts.test_store_constraints scripts.test_review_support scripts.test_provenance scripts.test_stage2 scripts.test_stage2_store scripts.test_migrate_checks tests.test_manual_checks scripts.test_stage3
+conda run -n shiokmart python -m unittest scripts.test_config_hash scripts.test_export_guard scripts.test_label_pipeline scripts.test_label_rerun scripts.test_stage1_split scripts.test_store_constraints scripts.test_review_support scripts.test_provenance scripts.test_stage2 scripts.test_stage2_store scripts.test_migrate_checks tests.test_manual_checks scripts.test_stage3 scripts.test_ocr_meta scripts.test_photo_dirs
+```
+
+## How the stages fit together
+
+```mermaid
+flowchart LR
+  P[Label photos<br/>LABEL_PHOTO_DIRS] --> S1[Stage 1<br/>OCR, VLM]
+  S1 --> DB[(product_labels.db)]
+  DB --> S2[Stage 2<br/>rules, word checks]
+  S2 --> DB
+  DB --> S3[Stage 3<br/>review page]
+  S3 -->|Save| MC[(manual_checks<br/>append only)]
+  MC --> DB
 ```
 
 ## Order to run everything from a fresh store
@@ -131,3 +199,8 @@ conda run -n shiokmart python -m unittest scripts.test_config_hash scripts.test_
   `RULE_VERSION` in `rules.py`, or use a different `--check-date`.
 - **Review page shows VLM as `missing`:** stage 2 has not been rerun since the VLM results were loaded.
 - **Store error about duplicate results:** the store refuses to change. Resolve the duplicates by hand first.
+- **Review page lists no photos (shows 0):** the store has no rows at the current rule version. Run stage 2
+  (after a backup), then restart the page.
+- **Review page shows an old version of a screen:** the server predates the change. Restart it.
+- **"is in two photo folders":** the same file name is in two folders in `LABEL_PHOTO_DIRS`. Rename one.
+- **Stage 1 counts differ from 64:** check `LABEL_PHOTO_DIRS`, `LABEL_FILE_PATTERN`, and the photo hashes.

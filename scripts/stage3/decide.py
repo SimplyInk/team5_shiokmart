@@ -10,6 +10,7 @@ Store functions (photo_views, save_photo) read and write the label store through
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sys
@@ -20,19 +21,20 @@ sys.path.insert(0, str(HERE.parent))  # scripts/: label_store, flatfiles (via st
 sys.path.insert(0, str(HERE.parent / "stage1"))
 sys.path.insert(0, str(HERE.parent / "stage2"))  # rules.py, verify.py
 import flatfiles  # noqa: E402
+from photo_dirs import photo_files  # noqa: E402
 import label_store  # noqa: E402
 import rules as R  # noqa: E402
 import verify as V  # noqa: E402
 
 # Display order of the ten fields (spec section 3).
-FIELDS = ("halal", "allergens_contains", "allergens_may_contain", "ingredients", "best_before",
-          "storage", "product_name", "net_weight", "batch", "sku")
+# Display order: the order the fields are printed on the label (SM-1004 photo, 11 Nov 2026), so a reviewer
+# can go down the list in the same order as the pack.
+FIELDS = ("product_name", "net_weight", "ingredients", "allergens_contains", "allergens_may_contain",
+          "halal", "best_before", "batch", "sku", "storage")
 # Statuses where an empty human cell may accept the AI value (spec section 5).
-ACCEPTABLE = ("pass", "ai_read")
 # Severity for queue order: lower sorts first (spec section 4).
 SEVERITY = {"conflict": 0, "expired": 0, "ambiguous": 1, "missing": 2, "low_conf": 2,
             "ai_read": 3, "unchecked": 3, "pass": 9}
-SKU_RE = re.compile(r"(SMX?-\d+)")
 
 # Pre-fill: only clean readings at or above this OCR word confidence (provisional, team decision 11 Nov).
 SUGGEST_MIN_CONF = 80
@@ -50,10 +52,6 @@ LABEL_PREFIXES = {
 }
 CONFIRM_SOURCE = "human_confirmed_suggestion"
 NO_HALAL_TEXT = "No halal certification on label"
-LABEL_NAMES = {"halal": "Halal", "allergens_contains": "Allergens: contains",
-               "allergens_may_contain": "Allergens: may contain", "ingredients": "Ingredients",
-               "best_before": "Best before", "storage": "Storage", "product_name": "Product name",
-               "net_weight": "Net weight", "batch": "Batch", "sku": "SKU"}
 
 
 # ---------------------------------------------------------------- pure rules
@@ -85,13 +83,26 @@ def strip_label(field: str, value: str) -> str:
 
 # Words that name a field on the label. They are removed from both readings before comparing.
 LABEL_WORDS = {"storage", "net", "weight", "wt", "batch", "sku", "ingredients", "ingredient", "contains",
-               "may", "best", "before", "use", "by", "halal", "certified", "content", "keep", "store"}
+               "may", "best", "before", "use", "by", "halal", "certified", "content", "keep", "store",
+               "traces", "trace", "of"}
 # List fields: an item the OCR line has and the VLM lacks is kept in the pre-fill (greedy), and flagged.
 LIST_FIELDS = ("ingredients", "allergens_contains", "allergens_may_contain")
 
 
 def _items(text: str) -> list[str]:
     return [p.strip() for p in re.split(r",|;|\.|\band\b", text, flags=re.I) if p.strip()]
+
+
+def _similar(a: str, b: str) -> bool:
+    """Close spelling (for flagging a probable OCR misread only, never for deciding a value)."""
+    from difflib import SequenceMatcher
+    return SequenceMatcher(None, R.norm(a), R.norm(b)).ratio() >= 0.7
+
+
+def _same_item(a: str, b: str) -> bool:
+    """Two list items name the same allergen when one contains the other: 'nuts' and 'traces of nuts'."""
+    na, nb = " ".join(R.norm(a).split()), " ".join(R.norm(b).split())
+    return bool(na and nb) and (na == nb or f" {na} " in f" {nb} " or f" {nb} " in f" {na} ")
 
 
 def _words(text: str) -> set[str]:
@@ -126,16 +137,32 @@ def suggestion_info(ai: dict) -> dict | None:
         if R.norm(vlm_text).replace(" ", "") in R.norm(ocr_text).replace(" ", ""):
             missing = []
     extra: list[str] = []
+    misread: list[str] = []
     value = vlm_text
     if field in LIST_FIELDS and ocr_words:
-        vlm_keys = {" ".join(R.norm(i).split()) for i in _items(vlm_text)}
-        extra_items = [i for i in _items(ocr_text) if " ".join(R.norm(i).split()) not in vlm_keys]
+        vlm_items = _items(vlm_text)
+        ocr_items = _items(ocr_text)
+        # Keep the more specific wording of an item the two readings share ('traces of nuts' over 'nuts').
+        merged = []
+        for v in vlm_items:
+            best = v
+            for o in ocr_items:
+                if _same_item(o, v) and len(R.norm(o)) > len(R.norm(best)):
+                    best = o
+            merged.append(best)
+        changed = merged != vlm_items
+        vlm_items = merged
+        extra_items = [i for i in ocr_items if not any(_same_item(i, v) for v in vlm_items)]
+        # An OCR item that is a near-spelling of a VLM item ('sesarne' for 'sesame') is a misread, not
+        # an extra item: it is flagged, never added to the pre-fill (added 11 Nov 2026).
+        misread = [e for e in extra_items if any(_similar(e, v) for v in vlm_items)]
+        extra_items = [e for e in extra_items if e not in misread]
         extra = sorted(ocr_words - vlm_words)
-        if extra_items:
-            value = ", ".join(_items(vlm_text) + extra_items)
+        if extra_items or changed:
+            value = ", ".join(vlm_items + extra_items)
     conf = ai.get("lowest_conf")
     confident = conf is None or conf >= SUGGEST_MIN_CONF
-    differs = missing + [w for w in extra if w not in missing]
+    differs = list(dict.fromkeys(missing + extra + misread))
     exact = bool(ai.get("clean")) and not differs and confident
     return {"value": value, "missing": differs, "exact": exact, "conf": conf}
 
@@ -165,12 +192,22 @@ def decide_field(ai: dict, typed: str | None) -> dict:
     return {"verdict": "corrected", "corrected_value": value, "source": "human_typed"}
 
 
+def readings_fingerprint(field: dict) -> str:
+    """A short fingerprint of what the reviewer sees for one field: the status, the OCR evidence, the
+    model's value and the pre-fill. Not the rule version: a rule bump reopens only the fields whose
+    readings changed (added 11 Nov 2026)."""
+    payload = {"status": field.get("status"), "ocr": field.get("ocr_value") or "",
+               "vlm": field.get("vlm_value") or "", "suggestion": field.get("suggestion") or ""}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
+
 def field_state(ai: dict, decided: dict | None) -> str:
     """'pass' (nothing to do), 'decided' (a current human decision stands), or 'open'.
 
-    decided: the latest manual check for this photo and field, or None. A decision stops
-    counting when the AI status has changed since it was made (spec section 8). Legacy checks
-    have no recorded status and are kept."""
+    decided: the latest manual check for this photo and field, or None. A decision stops counting
+    when the readings it was made on have changed (its readings_hash differs from the current
+    fingerprint), or when the AI status has changed. Checks made before fingerprints were stored
+    (no readings_hash) keep the status rule only."""
     status = ai.get("status")
     if status == "pass":
         return "pass"
@@ -180,6 +217,9 @@ def field_state(ai: dict, decided: dict | None) -> str:
         return "open"  # unclear stays in the queue until someone records a value (added 11 Nov 2026)
     recorded = decided.get("ai_status")
     if recorded is not None and recorded != status:
+        return "open"
+    stored = decided.get("readings_hash")
+    if stored and stored != readings_fingerprint(ai):
         return "open"
     return "decided"
 
@@ -198,15 +238,19 @@ def queue_sort_key(photo: dict) -> tuple:
 def _latest_checks(conn, digest: str) -> dict[str, dict]:
     """The latest manual check per rule field for this photo (any verdict)."""
     rows = conn.execute(
-        "SELECT id, field, verdict, corrected_value, reviewer, decided_at, source, ai_status "
+        "SELECT id, field, verdict, corrected_value, reviewer, decided_at, source, ai_status, readings_hash "
         "FROM manual_checks WHERE file_hash=? ORDER BY id DESC", (digest,)).fetchall()
     out: dict[str, dict] = {}
-    for cid, field, verdict, corrected, reviewer, decided, source, ai_status in rows:
+    for cid, field, verdict, corrected, reviewer, decided, source, ai_status, rhash in rows:
+        # A legacy check (no source, no value) is not a decision: it is kept in the store but the field
+        # is open for review again (added 11 Nov 2026, the 9 Nov checks store no values).
+        if source is None and corrected is None and verdict == "confirmed":
+            continue
         for rule_field, names in V.CHECK_FIELD.items():
             if field in names and rule_field not in out:
                 out[rule_field] = {"id": cid, "field": field, "verdict": verdict, "corrected_value": corrected,
                                    "reviewer": reviewer, "decided_at": decided, "source": source,
-                                   "ai_status": ai_status}
+                                   "ai_status": ai_status, "readings_hash": rhash}
     return out
 
 
@@ -308,7 +352,7 @@ def photo_views(conn, folder: Path, only_open: bool = True) -> list[dict]:
     Only photos whose current file hash has AI analysis for the current rule version are listed.
     only_open: return only photos with at least one open field, sorted for review."""
     views = []
-    for path in sorted(folder.glob("*.jpg")):
+    for path in photo_files(folder):
         name, digest = path.name, flatfiles.sha256_of(path)
         ai = _latest_verification(conn, digest)
         if not ai:
@@ -320,11 +364,15 @@ def photo_views(conn, folder: Path, only_open: bool = True) -> list[dict]:
                            "ocr_value": None, "vlm_value": None, "lowest_conf": None, "evidence_line_id": None})
             decided = checks.get(f)
             full = {**a, "field": f}
-            state = field_state(a, decided)
+            full_fields = {**a, "field": f}
+            sugg = suggestion(full_fields)
+            full_fields = {**full_fields, "suggestion": sugg}
+            state = field_state(full_fields, decided)
             # A passed field needs nothing, so it is never pre-filled.
             fields[f] = {**full, "state": state, "decided": decided,
-                         "suggestion": suggestion(full), "suggestion_info": suggestion_info(full)}
-        view = {"filename": name, "digest": digest, "sku": _sku_from_name(name),
+                         "suggestion": sugg, "suggestion_info": suggestion_info(full),
+                         "readings_fp": readings_fingerprint(full_fields)}
+        view = {"filename": name, "path": str(path), "digest": digest, "sku": _sku_from_name(name),
                 "ocr_lines": _ocr_text(conn, name, digest), "vlm": _vlm_row(conn, name, digest),
                 "line_rows": _ocr_line_rows(conn, name, digest), "history": _history(conn, digest),
                 "ocr_meta": _ocr_meta(conn, name, digest), "vlm_meta": _vlm_meta(conn, name, digest),
@@ -337,8 +385,8 @@ def photo_views(conn, folder: Path, only_open: bool = True) -> list[dict]:
 
 
 def _sku_from_name(name: str) -> str:
-    m = SKU_RE.search(name)
-    return m.group(1) if m else ""
+    from photo_dirs import sku_from_name
+    return sku_from_name(name) or ""
 
 
 # ---------------------------------------------------------------- store writes
@@ -358,7 +406,7 @@ def save_photo(conn, view: dict, reviewer: str, inputs: dict, folder: Path) -> l
     shows its latest decision records nothing. Nothing is written if the photo changed on disk."""
     if not reviewer.strip():
         raise ValueError("a reviewer name is required")
-    on_disk = folder / view["filename"]
+    on_disk = Path(view["path"]) if view.get("path") else folder / view["filename"]
     if not on_disk.exists() or flatfiles.sha256_of(on_disk) != view["digest"]:
         raise ValueError(f"{view['filename']} changed or is missing since the page was loaded; reload")
     ids = []
@@ -379,5 +427,6 @@ def save_photo(conn, view: dict, reviewer: str, inputs: dict, folder: Path) -> l
         ids.append(label_store.record_manual_check(
             conn, sku=view["sku"], filename=view["filename"], file_hash=view["digest"], field=f,
             verdict=decision["verdict"], reviewer=reviewer, corrected_value=decision["corrected_value"],
-            source=decision["source"], ai_status=field["status"]))
+            source=decision["source"], ai_status=field["status"], rule_version=R.RULE_VERSION,
+            readings_hash=field.get("readings_fp")))
     return ids

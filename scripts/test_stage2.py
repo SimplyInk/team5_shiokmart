@@ -306,5 +306,93 @@ class BatchHeader(unittest.TestCase):
         line = r.Line(1, "BATCH: A5196", 40.0, (("BATCH:", 94.0), ("A5196", 40.0)))
         self.assertEqual(r.batch([line], "A5196").status, "low_conf")
 
+
+class Taxonomy(unittest.TestCase):
+    """The controlled allergen list (scripts/stage2/taxonomy/allergens.yaml)."""
+
+    def test_seafood_covers_fish_crustacean_and_mollusc_terms(self):
+        seafood = r.VC.expand("seafood")
+        self.assertIn("salmon", seafood)
+        self.assertIn("prawn", seafood)
+        self.assertIn("clam", seafood)
+
+    def test_terms_are_known_to_the_checks(self):
+        self.assertEqual(r.VC.check_words("clams, prawns, salmon", r.VC.ALLERGEN_TERMS), [])
+
+    def test_category_without_source_is_refused(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "t.yaml"
+            f.write_text("categories:\n  x:\n    terms: [a]\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                r.VC.load_taxonomy(f)
+
+    def test_unknown_child_is_refused(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "t.yaml"
+            f.write_text("categories:\n  x:\n    source: s\n    children: [nope]\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                r.VC.load_taxonomy(f)
+
+
+class DigitsForLetters(unittest.TestCase):
+    """OCR reads 'gg' as '99' and 'g' as '9', like 'rn' for 'm' (11 Nov 2026)."""
+
+    def test_a_number_in_a_word_list_is_flagged(self):
+        flags = r.VC.check_words("Wheat flour, kaya (coconut, 99, sugar)", r.VC.BASE_VOCAB)
+        self.assertTrue(any(f.startswith("probable misread: 99") for f in flags), flags)
+
+    def test_a_known_word_is_not_flagged(self):
+        flags = r.VC.check_words("eggs", r.VC.BASE_VOCAB)
+        self.assertEqual(flags, [])
+
+
+class IngredientsOneWrongWord(unittest.TestCase):
+    """SM-1053: the label says 'coconut, egg, sugar'; OCR reads 'egg' as '99'. Not 'readings agree' (11 Nov 2026)."""
+
+    def test_a_misread_number_in_a_long_list_is_a_disagreement(self):
+        lines = [r.Line(1, "INGREDIENTS:", 90.0, ()),
+                 r.Line(2, "Wheat flour, butter (milk), kaya (coconut, 99, sugar, pandan), salt", 90.0, ())]
+        res = r.ingredients(lines, "Wheat flour, butter (milk), kaya (coconut, egg, sugar, pandan), salt",
+                            vocab=r.VC.BASE_VOCAB)
+        self.assertEqual(res.status, "conflict")
+        self.assertIn("99", res.reason)
+        self.assertIn("egg", res.reason)
+
+
+class WordCheck(unittest.TestCase):
+    """Vocabulary flags (added 11 Nov 2026). Flags only: a probable misread is a conflict, an unknown word
+    needs a person (low_conf). Nothing is corrected."""
+
+    def test_misread_allergen_is_a_conflict(self):
+        lines = L("May contain traces of nuts, sesarne and gluten.")
+        res = r.allergens(lines, "May contain traces of nuts, sesame and gluten.", "may_contain")
+        self.assertEqual(res.status, "conflict")
+        self.assertIn("sesarne", res.reason)
+
+    def test_known_allergens_are_clean(self):
+        res = r.allergens(L("ALLERGEN INFO: Contains milk"), "milk", "contains")
+        self.assertIn(res.status, ("unchecked", "pass"))
+
+    def test_rn_for_m_is_named_as_the_cause(self):
+        flags = r.VC.check_words("traces of nuts, sesarne and gluten", r.VC.ALLERGEN_TERMS)
+        self.assertEqual(flags, ["probable misread: sesarne (reads as sesame: OCR rn read for m)"])
+
+    def test_halal_words_on_the_allergen_line_are_not_allergen_flags(self):
+        res = r.allergens(L("ALLERGEN INFO: Contains none NON HALAL"), "none", "contains")
+        self.assertNotIn("unrecognised", res.reason)
+
+    def test_unknown_ingredient_word_needs_a_person(self):
+        lines = [r.Line(1, "INGREDIENTS:", 90.0, ()), r.Line(2, "Wheat flour, zorbleflax", 90.0, ())]
+        res = r.ingredients(lines, "Wheat flour, zorbleflax", vocab=r.VC.BASE_VOCAB)
+        self.assertEqual(res.status, "low_conf")
+        self.assertIn("zorbleflax", res.reason)
+
+    def test_misread_ingredient_word_is_a_conflict(self):
+        lines = [r.Line(1, "INGREDIENTS:", 90.0, ()), r.Line(2, "Wheat flour, gIucose", 90.0, ())]
+        res = r.ingredients(lines, "Wheat flour, glucose", vocab=r.VC.BASE_VOCAB)
+        self.assertEqual(res.status, "conflict")
+
 if __name__ == "__main__":
     unittest.main()

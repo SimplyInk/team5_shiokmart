@@ -192,6 +192,7 @@ Decided (9 Nov 2026):
 | D3 | Expiry is a comparison of the best-before date with a reference date. |
 | D4 | SKU aliases can be confirmed in the review UI by our team or the client, never by customers. Each alias is stored with its evidence. Until confirmed, both codes stay separate. |
 | S8 | (11 Nov 2026) Rule version `2026-11-11.1`: SKU and batch are read from the OCR text after their labels (`scripts/stage2/ocr_meta.py`), and compared as described in section 4. Every rule change bumps `RULE_VERSION` and re-runs stage 2; the store was re-verified on that date (backup first). |
+| S9 | (11 Nov 2026) Word checks (`scripts/stage2/vocab.py`) flag, never decide. Sources are cited in `vocab.SOURCES`: the Wikipedia "List of allergens" (allergen check, closed list), the Warren Nash A-Z ingredient index (generic food words, brands removed), and a team seed. Each flag is a probable misread (conflict) or an unrecognised word (low_conf). Pending, read but not yet in use: the SFA Record of Views (9 Sep 2025) and the SFA additives list (31 May 2024). Neither is a labelling allergen list. |
 
 ---
 
@@ -212,7 +213,7 @@ Decided (9 Nov 2026):
 
 ## 10. Done when
 
-*Status: partly met. Store separation is pending.*
+*Status: partly met. One shared store: stages 1 to 3 use `db/product_labels.db`, and the separate databases are dropped (11 Nov 2026).*
 
 - Stage 2 runs on the 64 photos from the store, with no API calls.
 - Every safety field has a status and a reason.
@@ -220,3 +221,41 @@ Decided (9 Nov 2026):
 - The 7 expired labels and the SM-1014 conflict are flagged.
 - The comparison with the 40 manual checks is written out, and its disagreements are explained.
 - Tests in section 9 pass.
+
+## 11. Current rules (11 Nov 2026)
+
+Rule version `2026-11-11.6` (see `RULE_VERSION` in `scripts/stage2/rules.py`). Settings are in `.env`
+(`LABEL_FILE_PATTERN`, `SKU_PREFIXES`, `SKU_DIGITS`); changing one needs a stage 2 re-run.
+
+### 11.1 Word checks (flags only, `scripts/stage2/vocab.py`)
+
+- **Allergen words** are checked against a controlled taxonomy, `scripts/stage2/taxonomy/allergens.yaml` (added 11 Nov 2026). Each category cites its source. A category can list child categories: `seafood` covers `fish`, `crustaceans` and `molluscs`, so a new seafood is added under the right category in the file, without changing code. Halal words on the same line are ignored.
+- The EU categories in the taxonomy are from memory and must be checked against Regulation (EU) No 1169/2011, Annex II. The Singapore labelling list is not yet in the file.
+- **Ingredient words** are checked against an open vocabulary: the base list (food seed, generic food index, allergen words) plus the words of the model's ingredient and product-name values in the store.
+- An unknown word that is a probable misread (close in spelling to a known word, or one OCR confusion away, such as `rn` for `m`) is a `conflict`, and the reason names the cause. An unknown word with no close match is `low_conf`. Nothing is corrected.
+- Sources are cited in `vocab.SOURCES`.
+
+### 11.2 SKU and batch from the OCR text (`scripts/stage2/ocr_meta.py`)
+
+- The SKU and batch are read after their labels. A value is compared with the model's value.
+- A SKU-shaped token that is not valid (for example `SM-190B`) is a `conflict`, even when the model passes.
+- Batch confidence and ingredients confidence are read from the value's own words, not from a label word beside them.
+
+### 11.3 Flow
+
+```mermaid
+flowchart TD
+  L[OCR lines and model values] --> A{Label line found?}
+  A -- no --> M[missing]
+  A -- yes --> B{Readings agree?}
+  B -- no --> C[conflict]
+  B -- yes --> W{Word checks}
+  W -- probable misread --> C
+  W -- unknown word --> LC[low_conf]
+  W -- none --> F{Low word on the value?}
+  F -- yes --> LC
+  F -- no --> D{Date or safety rule}
+  D -- expired --> E[expired]
+  D -- standard field --> P[pass]
+  D -- safety field --> U[unchecked, needs a person]
+```

@@ -33,12 +33,13 @@ import spend_log  # noqa: E402
 import export as stage1_export  # noqa: E402
 import label_pipeline as lp  # noqa: E402  (hash_files)
 
-LABELS = REPO / "data" / "images" / "product_labels"
+from photo_dirs import photo_dirs, photo_files  # noqa: E402
+LABELS = photo_dirs()
 
 
 def needed(kind: str, folder: Path, retry_failed: bool) -> list[Path]:
     out = []
-    for p in sorted(folder.glob("*.jpg")):
+    for p in photo_files(folder):
         result = flatfiles.read_result(kind, flatfiles.sha256_of(p))
         if result is None or (result["status"] != "ok" and retry_failed):
             out.append(p)
@@ -91,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="show what would run, then stop")
     args = ap.parse_args(argv)
 
-    if not list(LABELS.glob("*.jpg")):
+    if not photo_files(LABELS):
         print(f"No label photos in {LABELS}", file=sys.stderr)
         return 2
     if args.dry_run:

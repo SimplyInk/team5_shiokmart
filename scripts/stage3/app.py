@@ -10,6 +10,7 @@ Client photos and OCR text stay on this screen: nothing is logged, published or 
 from __future__ import annotations
 
 import html
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -26,7 +27,8 @@ import decide as D  # noqa: E402
 import rules as R  # noqa: E402
 
 REPO = HERE.parent.parent
-PHOTOS = REPO / "data" / "images" / "product_labels"
+from photo_dirs import photo_dirs  # noqa: E402
+PHOTOS = photo_dirs()
 
 LABELS = {"halal": "Halal", "allergens_contains": "Allergens: contains",
           "allergens_may_contain": "Allergens: may contain", "ingredients": "Ingredients",
@@ -50,8 +52,27 @@ STATUS_LABEL = {"pass": "Passed", "ai_read": "Machine read", "conflict": "Confli
                 "ambiguous": "Ambiguous", "missing": "Missing", "low_conf": "Low confidence"}
 STATE_WORD = {"pass": "no decision needed", "decided": "decided", "open": "open"}
 COLUMNS = [1.5, 2.2, 1.8, 2.3, 3.0]  # Field, OCR, VLM, AI analysis, Human
-HEADERS = ["Field", "OCR", "VLM", "AI analysis", "Human (empty = unclear)"]
+HEADERS = ["Field", "OCR", "VLM", "AI analysis", "Human"]
 CONF_MIN = 60  # words under this are marked in the OCR column (the stage 2 threshold)
+# Statuses that need a person's attention while the field is open (added 11 Nov 2026).
+ATTENTION_STATUSES = {"conflict", "ambiguous", "expired", "low_conf", "missing", "ai_read"}
+
+
+def needs_attention(fd: dict) -> bool:
+    """True when the field is open and the readings or the word checks say a person must look."""
+    if fd["state"] != "open":
+        return False
+    info = fd.get("suggestion_info") or {}
+    return fd["status"] in ATTENTION_STATUSES or bool(info.get("missing"))
+
+
+def mark_diff(text: str | None, words) -> str:
+    """The text, escaped, with each word in 'words' highlighted (whole words only, any case)."""
+    out = html.escape(text or "—")
+    for w in sorted({w for w in words if w}, key=len, reverse=True):
+        pattern = r"(?i)(?<![A-Za-z0-9])" + re.escape(html.escape(w)) + r"(?![A-Za-z0-9])"
+        out = re.sub(pattern, lambda m: f"<mark class='diff'>{m.group(0)}</mark>", out)
+    return out
 
 
 def human_placeholder(fd: dict) -> str:
@@ -127,8 +148,17 @@ def ocr_cell(fd: dict, view: dict) -> str:
     means = [r["mean"] for r in blocks if r["mean"] is not None]
     mean = sum(means) / len(means) if means else None
     stats = f"lowest {_fmt(lowest)} · mean {_fmt(mean)} · {below} of {total} words under {CONF_MIN}"
-    return (f"<span class='tbl-cell'>{'<br>'.join(html_lines)}</span><br>"
-            f"<span class='tbl-small'>{html.escape(stats)}</span>")
+    words = [(w, c) for r in blocks for w, c in r["words"] if c is not None]
+    under60 = [f"{w} ({c:.0f})" for w, c in words if c < 60]
+    under80 = [f"{w} ({c:.0f})" for w, c in words if 60 <= c < 80]
+    lines = [f"<span class='tbl-small'>{html.escape(stats)}</span>"]
+    if under60:
+        lines.append(f"<span class='tbl-small'><b>under 60:</b> {html.escape(', '.join(under60))}</span>")
+    if under80:
+        lines.append(f"<span class='tbl-small'><b>60 to 79:</b> {html.escape(', '.join(under80))}</span>")
+    if not under60 and not under80:
+        lines.append("<span class='tbl-small'>every word is 80 or more</span>")
+    return (f"<span class='tbl-cell'>{'<br>'.join(html_lines)}</span><br>" + "<br>".join(lines))
 
 
 # Table look: thin borders, a header band, and a row that changes colour on mouse-over.
@@ -157,6 +187,10 @@ CSS = """
 .tbl-small { font-size: 0.85rem; opacity: 0.75; }
 .tbl-cell  { font-size: 0.92rem; overflow-wrap: anywhere; }
 .lowword { background: rgba(245, 158, 11, 0.35); border-radius: 3px; padding: 0 2px; cursor: help; }
+/* Rows that need a person: a left bar and a tint, so they stand out from the rest. */
+[class*="st-key-tbl-attn-"] { border-left: 5px solid #d97706 !important; background: rgba(245, 158, 11, 0.10); }
+mark.diff { background: rgba(245, 158, 11, 0.45); border-radius: 3px; padding: 0 2px; }
+.attn-tag { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
 </style>
 """
 
@@ -176,7 +210,8 @@ def sidebar(views_all: list[dict], views_shown: list[dict]) -> str | None:
     with st.sidebar:
         st.header("Label review")
         st.text_input("Reviewer (required before saving)", key="reviewer")
-        st.radio("Show", SHOW_OPTIONS, key="show", horizontal=True)
+        st.radio("Show", SHOW_OPTIONS, key="show", horizontal=True,
+                 on_change=lambda: st.session_state.pop("sel", None))  # a new filter starts from the top
         total = len(views_all)
         open_n = sum(1 for v in views_all if v["open_count"] > 0)
         st.caption(f"{open_n} of {total} photos still have open fields")
@@ -188,23 +223,59 @@ def sidebar(views_all: list[dict], views_shown: list[dict]) -> str | None:
             mark = "●" if v["open_count"] else "✓"
             labels[v["filename"]] = f"{mark} {v['filename']}  ·  {v['open_count']} open"
         names = list(labels)
-        if st.session_state.get("sel") not in names:
-            st.session_state["sel"] = names[0]
+        sel = st.session_state.get("sel")
+        pos = st.session_state.pop("after_save_pos", None)  # where the saved photo sat in the list
+        if sel == DONE:
+            return None  # every photo in this filter is reviewed; stays blank until the filter changes
+        if sel not in names:
+            if pos is not None:
+                if pos >= len(names):  # nothing after the saved photo: the list is finished
+                    st.session_state["sel"] = DONE
+                    return None
+                st.session_state["sel"] = names[pos]  # the next open photo takes its place
+            else:
+                st.session_state["sel"] = names[0]
         return st.radio("Photos", names, format_func=lambda n: labels[n],
                         key="sel", label_visibility="collapsed")
 
 
 SHOW_OPTIONS = ["Open fields", "Decided", "All photos"]
+DONE = "__done__"  # selection value once the list has been worked through
 
 
 def shown_views(views_all: list[dict], choice: str) -> list[dict]:
-    """Open: photos with a field still to decide. Decided: photos with at least one recorded decision,
-    so an earlier review can be looked at again. All: every photo."""
+    """Open: photos with at least one field still to decide (this includes partly decided photos).
+    Decided: photos with every field decided (or passed), so an earlier review can be looked at again.
+    All: every photo."""
     if choice == "Open fields":
         return [v for v in views_all if v["open_count"] > 0]
     if choice == "Decided":
-        return [v for v in views_all if any(f["state"] == "decided" for f in v["fields"].values())]
+        return [v for v in views_all if v["open_count"] == 0
+                and any(f["state"] == "decided" for f in v["fields"].values())]
     return views_all
+
+
+def advance_after_save(views_all: list[dict], views_shown: list[dict]) -> None:
+    """After a save that finished a photo, select the next open photo below it (any filter). Stays on the
+    photo while it still has an open field. Added 11 Nov 2026: the old move only ran when the photo left
+    the 'Open fields' list, so in 'All photos' the page did not move."""
+    saved = st.session_state.pop("advance_from", None)
+    if not saved:
+        return
+    names_all = [v["filename"] for v in views_all]
+    if saved not in names_all:
+        return
+    current = views_all[names_all.index(saved)]
+    if current["open_count"]:
+        return  # still open: the reviewer stays on this photo
+    # In 'Decided' the next decided photo in the list; in the other views the next open one.
+    if st.session_state.get("show", SHOW_OPTIONS[0]) == "Decided":
+        pool = {v["filename"] for v in views_shown}
+    else:
+        pool = {v["filename"] for v in views_shown if v["open_count"] > 0}
+    after = [n for n in names_all[names_all.index(saved) + 1:] if n in pool]
+    if after:
+        st.session_state["sel"] = after[0]
 
 
 def select(name: str) -> None:
@@ -254,7 +325,7 @@ def render_metadata(view: dict) -> None:
             st.caption(f"VLM problem: {p}")
     else:
         st.markdown("**VLM** · no scan on record")
-    st.caption(f"File {view['filename']} · hash {view['digest'][:16]}")
+    st.caption(f"File {view['filename']} · SHA-256 of the file's bytes: {view['digest']}")
 
 
 def main():
@@ -271,9 +342,20 @@ def page(conn):
 
     views_all = photo_list(conn, only_open=False)
     views_shown = shown_views(views_all, st.session_state.get("show", SHOW_OPTIONS[0]))
+    advance_after_save(views_all, views_shown)
     chosen = sidebar(views_all, views_shown)
+    last = st.session_state.get("last_save")
+    if last:  # the saved line stays on screen while the page moves on
+        if last["count"]:
+            st.success(f"Saved {last['count']} decision(s) for {last['filename']} at {last['at']} "
+                       f"({last['reviewer']}).")
+        else:
+            st.info(f"Saved: nothing new for {last['filename']} at {last['at']}.")
     if chosen is None:
-        st.info("Nothing to show. Change 'Show' in the sidebar.")
+        if views_shown:
+            st.success("All photos in this list are reviewed. Change 'Show' in the sidebar to see the others.")
+        else:
+            st.info("Nothing to show. Change 'Show' in the sidebar.")
         return
 
     view = next(v for v in views_shown if v["filename"] == chosen)
@@ -284,14 +366,14 @@ def page(conn):
     top1.button("◀ Previous", disabled=pos == 0, on_click=select,
                 args=(views_shown[pos - 1]["filename"] if pos > 0 else chosen,), width="stretch")
     top2.markdown(f"<div class='fileban'><span class='fileban-name'>{view['filename']}</span>"
-                  f" <span class='fileban-meta'>SKU {view['sku'] or '—'} · hash {view['digest'][:12]} · "
+                  f" <span class='fileban-meta'>SKU {view['sku'] or '—'} · SHA-256 {view['digest']} · "
                   f"{pos + 1} of {len(views_shown)}</span></div>", unsafe_allow_html=True)
     top3.button("Next ▶", disabled=pos >= len(views_shown) - 1, on_click=select,
                 args=(views_shown[pos + 1]["filename"] if pos < len(views_shown) - 1 else chosen,), width="stretch")
 
     photo_col, table_col = st.columns([1, 3.2], gap="medium")
     with photo_col:
-        st.image(str(PHOTOS / view["filename"]), width="stretch")
+        st.image(view["path"], width="stretch")
         with st.expander("OCR text (whole photo)", expanded=True):
             for line in view["ocr_lines"]:
                 st.text(line)
@@ -304,13 +386,16 @@ def page(conn):
             inputs = {}
             for f in D.FIELDS:
                 fd = view["fields"][f]
-                with st.container(key=f"tbl-row-{f}"):
+                attn = needs_attention(fd)
+                with st.container(key=f"tbl-attn-{f}" if attn else f"tbl-row-{f}"):
                     cells = st.columns(COLUMNS)
-                    cells[0].markdown(f"**{LABELS[f]}**  \n<span class='tbl-small'>{fd['cls']}</span>",
+                    tag = "<br><span class='attn-tag'>Needs review</span>" if attn else ""
+                    cells[0].markdown(f"**{LABELS[f]}**  \n<span class='tbl-small'>{fd['cls']}</span>{tag}",
                                       unsafe_allow_html=True)
                     cells[1].markdown(ocr_cell(fd, view), unsafe_allow_html=True)
-                    cells[2].markdown(f"<span class='tbl-cell'>{fd['vlm_value'] or '—'}</span>",
-                                      unsafe_allow_html=True)
+                    info = fd.get("suggestion_info") or {}
+                    cells[2].markdown(f"<span class='tbl-cell'>{mark_diff(fd['vlm_value'], info.get('missing') or [])}"
+                                      "</span>", unsafe_allow_html=True)
                     cells[3].markdown(f"**{status_label(fd)}** · {STATE_WORD[fd['state']]}  \n"
                                       f"<span class='tbl-small'>{html.escape(fd['reason'])}</span>",
                                       unsafe_allow_html=True)
@@ -332,7 +417,8 @@ def page(conn):
                             "<span class='tbl-small'>Earlier: " + " · ".join(
                                 html.escape(_past_text(h)) for h in past) + "</span>", unsafe_allow_html=True)
                     inputs[f] = typed
-            submitted = st.form_submit_button("Save decisions for this photo", type="primary")
+            submitted = st.form_submit_button("Save decisions for this photo", type="primary",
+                                              width="stretch")
 
         if submitted:
             reviewer = st.session_state.get("reviewer", "").strip()
@@ -344,17 +430,11 @@ def page(conn):
                     st.session_state["last_save"] = {
                         "filename": view["filename"], "count": len(ids), "reviewer": reviewer,
                         "at": datetime.now().strftime("%H:%M:%S")}
+                    st.session_state["after_save_pos"] = pos
+                    st.session_state["advance_from"] = view["filename"]
                     st.rerun()
                 except ValueError as exc:
                     st.error(f"Not saved: {exc}")
-        last = st.session_state.get("last_save")
-        if last and last["filename"] == view["filename"]:
-            if last["count"]:
-                st.success(f"Saved {last['count']} decision(s) for {last['filename']} at {last['at']} "
-                           f"({last['reviewer']}). Each one is in the store now.")
-            else:
-                st.info(f"Saved: nothing new for {last['filename']} at {last['at']}. "
-                        "Every cell matches the last saved decision.")
 
 
 main()

@@ -41,6 +41,40 @@ class Extract(unittest.TestCase):
         self.assertTrue(ambiguous)
 
 
+class Config(unittest.TestCase):
+    def test_defaults_match_the_team_data(self):
+        self.assertEqual(OM.SKU_PREFIXES, ("SM", "SMX"))
+        self.assertEqual((OM.SKU_DIGITS_MIN, OM.SKU_DIGITS_MAX), (3, 4))
+
+    def test_prefixes_and_digits_come_from_settings(self):
+        import os
+        import importlib
+        saved = {k: os.environ.get(k) for k in ("SKU_PREFIXES", "SKU_DIGITS")}
+        try:
+            os.environ["SKU_PREFIXES"] = "AB,ABX"
+            os.environ["SKU_DIGITS"] = "5,5"
+            importlib.reload(OM)
+            self.assertEqual([h.value for h in OM.sku_hits(L("SKU AB-12345"))], ["AB-12345"])
+            self.assertEqual(OM.sku_hits(L("SM-1004")), [])
+            self.assertEqual([h.value for h in OM.malformed_sku_hits(L("ABX-12O45"))], ["ABX-12O45"])
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+            importlib.reload(OM)
+
+
+class MalformedSku(unittest.TestCase):
+    def test_sku_with_a_letter_in_the_number_is_flagged(self):
+        hits = OM.malformed_sku_hits(L("BATCH: A6981 | SKU SM-190B"))
+        self.assertEqual([h.value for h in hits], ["SM-190B"])
+
+    def test_valid_sku_is_not_flagged(self):
+        self.assertEqual(OM.malformed_sku_hits(L("BATCH: A5196 | SKU ‘SM-1004")), [])
+
+
 class Rules(unittest.TestCase):
     def test_batch_from_label_agrees_with_model(self):
         res = r.batch(L("BATCH: A5196 | SKU ‘SM-1004"), "A5196")
@@ -61,6 +95,11 @@ class Rules(unittest.TestCase):
     def test_sku_on_label_differs_from_file_name_is_conflict(self):
         res = r.sku("ok", "SM-1004", L("SKU SM-1040"), "SM-1004")
         self.assertEqual(res.status, "conflict")
+
+    def test_misread_sku_on_the_label_is_a_conflict_even_when_the_model_passes(self):
+        res = r.sku("ok", "SM-1008", L("BATCH: A6981 | SKU SM-190B"), "SM-1008")
+        self.assertEqual(res.status, "conflict")
+        self.assertIn("SM-190B", res.reason)
 
     def test_sku_without_ocr_keeps_the_model_check(self):
         self.assertEqual(r.sku("ok", "SM-1001", [], "SM-1001").status, "pass")

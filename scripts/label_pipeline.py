@@ -48,9 +48,10 @@ def plan(files: dict[str, str], manifest: dict[str, dict], retry_failed: bool = 
     return out
 
 
-def hash_files(folder: Path) -> dict[str, str]:
+def hash_files(folder) -> dict[str, str]:
+    from photo_dirs import photo_files
     return {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in sorted(folder.glob("label_*.jpg"))}
+            for p in photo_files(folder)}
 
 
 @dataclass

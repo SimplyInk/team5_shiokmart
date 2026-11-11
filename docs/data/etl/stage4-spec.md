@@ -57,7 +57,7 @@ Stage 3 decides the wording on the label. Stage 4 turns it into one coded value.
 | Human decision (stage 3) | Coded value | Notes |
 |---|---|---|
 | MUIS certification mark, confirmed by a person | `CERTIFIED` | An `ai_read` mark is not a fact until a person confirms it. |
-| Statement "NON HALAL" (label says non-halal) | `NON_HALAL` | ERD draft says `NON_HALAL_PORK`. Changed: the label does not say pork, so we must not add it. Team to confirm. |
+| Statement "NON HALAL" (label says non-halal) | `NON_HALAL` | The ERD (`docs/data/er_diagram.md`) was `NON_HALAL_PORK` on `origin/main`; changed to `NON_HALAL` on 11 Nov 2026 because the label does not say pork, and `origin/main`'s `scripts/ocr/verify_labels.py` already uses `NON_HALAL`. The remote ERD still says `NON_HALAL_PORK`, so the team must update it on the remote. |
 | Statement "NOT CERTIFIED HALAL" | `NOT_CERTIFIED` | Answer cites the label's wording. It is not a halal finding. |
 | No halal statement on the label, confirmed by a person | `NONE` | Answer: "no halal information on the label; please ask our staff". Never "halal" or "not halal". |
 | Unclear, or unresolved | no fact | Gap. |

@@ -31,7 +31,8 @@ import label_store  # noqa: E402
 import vlm_one  # noqa: E402  (config_root: one VLM folder per config)
 
 REPO = HERE.parent.parent
-LABELS = REPO / "data" / "images" / "product_labels"
+from photo_dirs import photo_dirs, photo_files  # noqa: E402
+LABELS = photo_dirs()
 
 
 def _has_scan(conn, table: str, name: str, digest: str, status: str) -> bool:
@@ -98,7 +99,7 @@ def ingest(conn, folder: Path = LABELS, root: Path = flatfiles.STAGE1_OUT) -> di
     """Load every current photo's finished results. Returns counts of what the store now holds."""
     counts = {"ocr_ok": 0, "ocr_failed": 0, "ocr_pending": 0, "vlm_ok": 0, "vlm_failed": 0, "vlm_pending": 0}
     present = set()
-    for path in sorted(folder.glob("*.jpg")):
+    for path in photo_files(folder):
         name, digest = path.name, flatfiles.sha256_of(path)
         present.add(name)
         label_store.set_image_location(conn, name, digest, _relative_to_repo(path))

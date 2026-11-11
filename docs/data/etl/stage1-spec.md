@@ -331,3 +331,10 @@ their reasons, and a form for the verified value.
 - Reviews, returns policy, orders, refunds and emails.
 - Changing Whale's `outputs/label_checked.json`.
 - Any new model or vendor. The course endpoint only.
+
+### 3.10 Settings and photo set (added 11 Nov 2026)
+
+- The photo folders, the file-name pattern (which names are label photos, and the SKU in the name), and the SKU shape are set in `.env` (see `docs/process/LABEL_PIPELINE.md`, "Settings").
+- A file is a label photo only when its name matches `LABEL_FILE_PATTERN`. Other files in the folder are skipped.
+- The same file name in two folders is refused.
+- The photo set is checked by SHA-256 of each file's bytes. The store keys each photo by that hash.

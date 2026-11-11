@@ -249,6 +249,8 @@ def connect(path: Path) -> sqlite3.Connection:
         _ensure_column(conn, "images", "relative_path", "TEXT")
         _ensure_column(conn, "manual_checks", "source", "TEXT")
         _ensure_column(conn, "manual_checks", "ai_status", "TEXT")
+        _ensure_column(conn, "manual_checks", "rule_version", "TEXT")
+        _ensure_column(conn, "manual_checks", "readings_hash", "TEXT")
         _ensure_column(conn, "verification", "clean", "INTEGER")
         _ensure_constraints(conn)
         print(f"Label store: created new store at {path}")
@@ -274,6 +276,8 @@ def connect(path: Path) -> sqlite3.Connection:
     _ensure_column(conn, "images", "relative_path", "TEXT")
     _ensure_column(conn, "manual_checks", "source", "TEXT")
     _ensure_column(conn, "manual_checks", "ai_status", "TEXT")
+    _ensure_column(conn, "manual_checks", "rule_version", "TEXT")
+    _ensure_column(conn, "manual_checks", "readings_hash", "TEXT")
     _ensure_column(conn, "verification", "clean", "INTEGER")
     try:
         _ensure_constraints(conn)
@@ -424,12 +428,16 @@ def ocr_done(conn: sqlite3.Connection, name: str, digest: str) -> bool:
 def record_manual_check(conn: sqlite3.Connection, *, sku: str, filename: str, file_hash: str,
                         field: str, verdict: str, reviewer: str,
                         corrected_value: str | None = None, note: str = "",
-                        source: str | None = None, ai_status: str | None = None) -> int:
+                        source: str | None = None, ai_status: str | None = None,
+                        rule_version: str | None = None, readings_hash: str | None = None) -> int:
     """Append one human check. Never updates or deletes an earlier check.
 
     source: None (legacy checks), 'human_typed', or 'ai_accepted' (an empty review cell that
     took the AI analysis value; then verdict is 'confirmed' and corrected_value holds that value).
-    ai_status: the stage 2 status of the field when the person decided, for the rule-version rule."""
+    ai_status: the stage 2 status of the field when the person decided.
+    rule_version: the stage 2 rule version the person was looking at (for the record).
+    readings_hash: a fingerprint of the readings the person saw (see decide.readings_fingerprint). A decision
+    reopens when the readings change, not when the rule version changes."""
     if field not in CHECK_FIELDS:
         raise ValueError(f"field must be one of {CHECK_FIELDS}")
     if verdict not in ("confirmed", "corrected", "unclear"):
@@ -444,9 +452,10 @@ def record_manual_check(conn: sqlite3.Connection, *, sku: str, filename: str, fi
         raise ValueError("a reviewer name is required")
     cur = conn.execute(
         "INSERT INTO manual_checks (sku, filename, file_hash, field, verdict, corrected_value, "
-        "reviewer, decided_at, note, source, ai_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "reviewer, decided_at, note, source, ai_status, rule_version, readings_hash) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (sku, filename, file_hash, field, verdict, corrected_value, reviewer.strip(), _now(), note,
-         source, ai_status),
+         source, ai_status, rule_version, readings_hash),
     )
     conn.commit()
     return cur.lastrowid

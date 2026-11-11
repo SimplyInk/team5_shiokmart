@@ -186,6 +186,13 @@ class StoreCycle(unittest.TestCase):
                                  (self.digest,)).fetchone()[0]
         self.assertEqual(rows, 3)
 
+    def test_legacy_check_without_value_reopens_the_field(self):
+        self.conn.execute("INSERT INTO manual_checks (sku, filename, file_hash, field, verdict, reviewer, decided_at, "
+                          "source, ai_status) VALUES ('SM-1014', ?, ?, 'storage', 'confirmed', 'Shanli', "
+                          "'2026-11-09T04:00:00+00:00', NULL, 'conflict')", (self.photo.name, self.digest))
+        self.conn.commit()
+        self.assertEqual(self.views()[0]["fields"]["storage"]["state"], "open")
+
     def test_history_keeps_every_change_newest_first(self):
         v = self.views()[0]
         D.save_photo(self.conn, v, "Shanli", {"storage": "Ambient"}, self.folder)
@@ -194,6 +201,39 @@ class StoreCycle(unittest.TestCase):
         history = self.views()[0]["history"]["storage"]
         self.assertEqual([h["corrected_value"] for h in history], ["Keep refrigerated 0-4C", "Ambient"])
         self.assertTrue(all(h["decided_at"] for h in history))
+
+    def test_decision_records_its_rule_version_and_readings_fingerprint(self):
+        v = self.views()[0]
+        ids = D.save_photo(self.conn, v, "Shanli", {"storage": "Keep refrigerated 0-4C"}, self.folder)
+        row = self.conn.execute("SELECT rule_version, readings_hash FROM manual_checks WHERE id=?", (ids[0],)).fetchone()
+        self.assertEqual(row[0], R.RULE_VERSION)
+        self.assertTrue(row[1] and len(row[1]) == 16)
+
+    def test_same_readings_keep_the_decision(self):
+        v = self.views()[0]
+        D.save_photo(self.conn, v, "Shanli", {"storage": "Keep refrigerated 0-4C"}, self.folder)
+        self.assertEqual(self.views()[0]["fields"]["storage"]["state"], "decided")
+
+    def test_changed_readings_reopen_the_decision_even_when_the_status_is_the_same(self):
+        v = self.views()[0]
+        D.save_photo(self.conn, v, "Shanli", {"storage": "Keep refrigerated 0-4C"}, self.folder)
+        self.conn.execute("UPDATE verification SET ocr_value='Keep frozen -18C' WHERE file_hash=? AND field='storage' "
+                          "AND rule_version=?", (self.digest, R.RULE_VERSION))
+        self.conn.commit()
+        after = self.views()[0]["fields"]["storage"]
+        self.assertEqual(after["status"], "conflict")  # same status as at decision time
+        self.assertEqual(after["state"], "open")
+
+    def test_check_without_a_fingerprint_keeps_the_status_rule(self):
+        self.conn.execute("INSERT INTO manual_checks (sku, filename, file_hash, field, verdict, corrected_value, "
+                          "reviewer, decided_at, source, ai_status) VALUES ('SM-1014', ?, ?, 'storage', 'corrected', "
+                          "'Keep refrigerated 0-4C', 'Shanli', '2026-11-09T04:00:00+00:00', 'human_typed', 'conflict')",
+                          (self.photo.name, self.digest))
+        self.conn.commit()
+        self.conn.execute("UPDATE verification SET ocr_value='changed text' WHERE file_hash=? AND field='storage' "
+                          "AND rule_version=?", (self.digest, R.RULE_VERSION))
+        self.conn.commit()
+        self.assertEqual(self.views()[0]["fields"]["storage"]["state"], "decided")
 
     def test_changed_photo_is_refused(self):
         v = self.views()[0]
@@ -285,6 +325,27 @@ class Suggestion(unittest.TestCase):
         info = D.suggestion_info(self.ai(field="net_weight", cls="standard", vlm_value="350g", ocr_value="350 g"))
         self.assertEqual(info["value"], "350g")
         self.assertEqual(info["missing"], [])
+
+    def test_misread_allergen_spelling_is_flagged_not_pre_filled(self):
+        info = D.suggestion_info(self.ai(field="allergens_may_contain", clean=False,
+                                         vlm_value="May contain traces of nuts, sesame and gluten.",
+                                         ocr_value="traces of nuts, sesarne and gluten"))
+        self.assertNotIn("sesarne", info["value"])
+        self.assertIn("sesarne", info["missing"])
+        self.assertFalse(info["exact"])
+
+    def test_a_different_allergen_is_still_added_to_the_list(self):
+        info = D.suggestion_info(self.ai(field="allergens_contains", clean=False,
+                                         vlm_value="gluten, milk", ocr_value="gluten, milk, egg"))
+        self.assertEqual(info["value"], "gluten, milk, egg")
+
+    def test_qualifier_is_not_a_second_allergen(self):
+        info = D.suggestion_info(self.ai(field="allergens_may_contain", clean=True,
+                                         vlm_value="nuts, sesame, and gluten",
+                                         ocr_value="traces of nuts, sesame and gluten"))
+        self.assertEqual(info["value"], "traces of nuts, sesame, gluten")
+        self.assertEqual(info["missing"], [])
+        self.assertTrue(info["exact"])
 
     def test_no_halal_mark_is_suggested_as_no_certification_and_never_exact(self):
         info = D.suggestion_info({"field": "halal", "cls": "safety", "status": "missing", "clean": False,

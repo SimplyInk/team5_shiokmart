@@ -42,7 +42,8 @@ def export(conn, outdir: Path, current: dict[str, str]) -> dict[str, int]:
     index = {}
     for sid, name, digest, text, mean, low, below, words in ocr_rows:
         stem = name.removesuffix(".jpg")
-        sku = stem.removeprefix("label_")
+        from photo_dirs import sku_from_name
+        sku = sku_from_name(name) or stem
         lines = []
         for lid, block, par, line, ltext, lmin, lmean, wj in conn.execute(
                 "SELECT id, block, par, line, text, min_conf, mean_conf, words_json FROM ocr_lines "

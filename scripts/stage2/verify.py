@@ -31,7 +31,8 @@ import label_store  # noqa: E402
 import vlm_one  # noqa: E402
 
 REPO = HERE.parent.parent
-LABELS = REPO / "data" / "images" / "product_labels"
+from photo_dirs import photo_dirs, photo_files, sku_from_name  # noqa: E402
+LABELS = photo_dirs()
 OUT = REPO / "outputs" / "stage2"
 
 # The manual-check field names that clear each rule field (spec 6, D2). Legacy names come
@@ -72,13 +73,13 @@ def latest_vlm(conn, name: str, digest: str) -> dict | None:
 
 
 def evaluate(lines: list[R.Line], vlm: dict | None, check_date: date, threshold: int = R.DEFAULT_THRESHOLD,
-             file_sku: str | None = None) -> dict:
+             file_sku: str | None = None, vocab=None) -> dict:
     v = vlm or {}
     return {
         "halal": R.halal(lines, v.get("halal_status"), threshold),
         "allergens_contains": R.allergens(lines, v.get("allergens_contains"), "contains", threshold),
         "allergens_may_contain": R.allergens(lines, v.get("allergens_may_contain"), "may_contain", threshold),
-        "ingredients": R.ingredients(lines, v.get("ingredients"), threshold),
+        "ingredients": R.ingredients(lines, v.get("ingredients"), threshold, vocab=vocab),
         "best_before": R.best_before(lines, v.get("best_before"), check_date, threshold),
         "storage": R.storage(lines, v.get("storage"), v.get("product_name"), threshold),
         "product_name": R.product_name(lines, v.get("product_name"), threshold),
@@ -128,17 +129,26 @@ def agrees(res: R.Result, verdict: str, corrected: str | None) -> bool:
     return True
 
 
+def model_vocab(conn) -> frozenset:
+    """Ingredient vocabulary: the seed plus the words of the model's ingredient and product-name values
+    (the model's readings are cleaner than raw OCR, so they seed it). Built once per run."""
+    import vocab as VC
+    rows = conn.execute("SELECT ingredients, product_name FROM vlm_scans WHERE status='ok'").fetchall()
+    texts = [t for row in rows for t in row if t]
+    return VC.build_vocab(texts)
+
+
 def run(conn, folder: Path, check_date: date, out_dir: Path | None = OUT) -> dict:
     checked_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    vocab = model_vocab(conn)
     photos = {}
     written = 0
-    for path in sorted(folder.glob("*.jpg")):
+    for path in photo_files(folder):
         name, digest = path.name, flatfiles.sha256_of(path)
         scan = latest_ocr(conn, name, digest)
         lines = load_lines(conn, scan) if scan else []
         vlm = latest_vlm(conn, name, digest)
-        m = re.search(r"(SMX?-\d{3,4})", name)
-        results = evaluate(lines, vlm, check_date, file_sku=m.group(1) if m else None)
+        results = evaluate(lines, vlm, check_date, file_sku=sku_from_name(name), vocab=vocab)
         written += write_rows(conn, name, digest, results, check_date, checked_at)
         photos[name] = {"digest": digest, "results": results, "scan": scan, "vlm": vlm}
 
