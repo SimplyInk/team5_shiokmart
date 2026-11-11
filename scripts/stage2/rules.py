@@ -14,7 +14,9 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
-RULE_VERSION = "2026-11-10.5"  # bump on every rule change: old rows would otherwise be kept
+import ocr_meta as OM  # noqa: E402  (same folder: SKU and batch patterns)
+
+RULE_VERSION = "2026-11-11.1"  # bump on every rule change: old rows would otherwise be kept
 DEFAULT_THRESHOLD = 60  # Tesseract word confidence, 0-100. Provisional (spec S6).
 
 SAFETY_FIELDS = ("halal", "allergens_contains", "allergens_may_contain", "ingredients", "best_before", "storage")
@@ -385,10 +387,40 @@ def net_weight(lines: list[Line], vlm_value: str | None, threshold=DEFAULT_THRES
 
 
 def batch(lines: list[Line], vlm_value: str | None, threshold=DEFAULT_THRESHOLD) -> Result:
-    return _value_in_text("batch", vlm_value, lines, threshold, "batch")
+    """The batch printed after the BATCH label is the OCR reading. It is compared with the VLM value.
+    Falls back to a presence check only when the label gives no batch."""
+    hit, ambiguous = OM.one(OM.batch_hits(lines))
+    if ambiguous:
+        return _result("batch", "conflict", "the label prints more than one batch code",
+                       vlm=vlm_value, threshold=threshold)
+    if hit is None:
+        return _value_in_text("batch", vlm_value, lines, threshold, "batch")
+    line = next((ln for ln in lines if ln.id == hit.line_id), None)
+    if not vlm_value or not str(vlm_value).strip():
+        return _result("batch", "conflict", "the model gave no batch but the label prints one",
+                       ocr=hit.raw, vlm=None, line=line, threshold=threshold)
+    if norm(vlm_value).replace(" ", "") != hit.value.lower():
+        return _result("batch", "conflict", f"readings differ: OCR {hit.value!r}, model {str(vlm_value)!r}",
+                       ocr=hit.raw, vlm=str(vlm_value), line=line, threshold=threshold)
+    if _low(line, threshold):
+        return _result("batch", "low_conf", "the batch line has a word below the threshold",
+                       ocr=hit.raw, vlm=str(vlm_value), line=line, threshold=threshold)
+    return _result("batch", "clean", "readings agree", ocr=hit.raw, vlm=str(vlm_value), line=line,
+                   threshold=threshold)
 
 
-def sku(vlm_sku_check: str | None, vlm_value: str | None) -> Result:
+def sku(vlm_sku_check: str | None, vlm_value: str | None, lines: list[Line] | None = None,
+        file_sku: str | None = None) -> Result:
+    """The VLM's SKU check against the file name, plus the SKU printed in the OCR text (even when
+    the label puts it after an 'SKU' word that the VLM missed). A different OCR SKU is a conflict."""
+    hit, ambiguous = OM.one(OM.sku_hits(lines or []))
+    if ambiguous:
+        return Result("sku", "standard", "conflict", "the label prints more than one SKU", None, vlm_value)
+    if hit is not None and file_sku and hit.value.upper() != file_sku.upper():
+        return Result("sku", "standard", "conflict", f"OCR reads SKU {hit.value}, the file name says {file_sku}",
+                      hit.raw, vlm_value)
+    if hit is not None and file_sku and hit.value.upper() == file_sku.upper():
+        return Result("sku", "standard", "pass", "OCR reads the file name's SKU", hit.raw, vlm_value)
     if vlm_sku_check == "ok":
         return Result("sku", "standard", "pass", "label SKU matches the file name", None, vlm_value)
     if vlm_sku_check == "not_in_filename":

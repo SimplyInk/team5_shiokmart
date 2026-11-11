@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -70,7 +71,8 @@ def latest_vlm(conn, name: str, digest: str) -> dict | None:
     return dict(zip(VLM_COLUMNS, row)) if row else None
 
 
-def evaluate(lines: list[R.Line], vlm: dict | None, check_date: date, threshold: int = R.DEFAULT_THRESHOLD) -> dict:
+def evaluate(lines: list[R.Line], vlm: dict | None, check_date: date, threshold: int = R.DEFAULT_THRESHOLD,
+             file_sku: str | None = None) -> dict:
     v = vlm or {}
     return {
         "halal": R.halal(lines, v.get("halal_status"), threshold),
@@ -82,7 +84,7 @@ def evaluate(lines: list[R.Line], vlm: dict | None, check_date: date, threshold:
         "product_name": R.product_name(lines, v.get("product_name"), threshold),
         "net_weight": R.net_weight(lines, v.get("net_weight"), threshold),
         "batch": R.batch(lines, v.get("batch"), threshold),
-        "sku": R.sku(v.get("sku_check"), v.get("sku_vision")),
+        "sku": R.sku(v.get("sku_check"), v.get("sku_vision"), lines, file_sku),
     }
 
 
@@ -135,7 +137,8 @@ def run(conn, folder: Path, check_date: date, out_dir: Path | None = OUT) -> dic
         scan = latest_ocr(conn, name, digest)
         lines = load_lines(conn, scan) if scan else []
         vlm = latest_vlm(conn, name, digest)
-        results = evaluate(lines, vlm, check_date)
+        m = re.search(r"(SMX?-\d{3,4})", name)
+        results = evaluate(lines, vlm, check_date, file_sku=m.group(1) if m else None)
         written += write_rows(conn, name, digest, results, check_date, checked_at)
         photos[name] = {"digest": digest, "results": results, "scan": scan, "vlm": vlm}
 

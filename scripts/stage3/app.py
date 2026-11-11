@@ -220,7 +220,7 @@ def page(conn):
     photo_col, table_col = st.columns([1, 3.2], gap="medium")
     with photo_col:
         st.image(str(PHOTOS / view["filename"]), width="stretch")
-        with st.expander("OCR text (whole photo)"):
+        with st.expander("OCR text (whole photo)", expanded=True):
             for line in view["ocr_lines"]:
                 st.text(line)
         with st.expander("Mined metadata", expanded=True):
