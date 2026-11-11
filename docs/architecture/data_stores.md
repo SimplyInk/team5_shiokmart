@@ -184,6 +184,7 @@ erDiagram
     fact {
         int fact_id PK
         text sku
+        text batch "key with sku; NULL only for catalogue and policy facts"
         text category "allergens_contains | allergens_may_contain | halal | storage | best_before | ingredients | net_weight | batch"
         text value_norm "normalised for answers"
         text value_raw "as printed"
@@ -197,6 +198,7 @@ erDiagram
     }
     gap_reason {
         text sku
+        text batch
         text category
         text reason "unclear | missing | unresolved | conflict | no_photo"
     }

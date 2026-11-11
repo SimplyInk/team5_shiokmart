@@ -68,6 +68,7 @@ Rule IDs are provisional. Counts are from the audit notes (team handoff log) and
 | 3PL-01 | 62 rows; 59 match a catalogue SKU; 3 are `BND-*` | Report. |
 | 3PL-02 | `unit_weight_kg` is kilograms | Clean: grams column beside the kg column, both labelled. |
 | 3PL-03 | `expiry_nearest_batch` is `dd/mm/yyyy` text | Clean: parsed date, raw kept. Ambiguous days kept as gap. |
+| 3PL-05 | One `expiry_nearest_batch` per SKU, with no batch list and no quantity per batch | Report. Stage 4 cannot list batches from the 3PL file. Client question: batch-level stock data. |
 | 3PL-04 | SKUs with SMX- codes | Report, link through `sku_alias` candidates only. |
 
 ### 4.4 Courier (`COU-`), `courier_manifest_jun2026.csv`
@@ -132,4 +133,4 @@ Estimate: framework about 2 days; each source about 1 day; store separation abou
 1. Accept the store layout in `docs/architecture/data_stores.md`, including the separate quality store.
 2. Accept the halal mapping in `stage4-spec.md` section 3a, especially `NON_HALAL` in place of the ERD's `NON_HALAL_PORK`.
 3. Accept the rule IDs and the framework size (about 2 days) before the SQL pipeline starts.
-4. Confirm the client questions to raise: SMX-/SM- aliases and prices, bundle packing lists, refund-to-line links, and v2 policy text.
+4. Confirm the client questions to raise: SMX-/SM- aliases and prices, bundle packing lists, refund-to-line links, v2 policy text, and batch-level stock and order data.

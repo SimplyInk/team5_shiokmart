@@ -67,7 +67,8 @@ def human_placeholder(fd: dict) -> str:
 # except a dimmer opacity for secondary lines.
 CSS = """
 <style>
-.block-container { padding-top: 1.2rem; }
+/* Streamlit's top bar is fixed and about 3.75rem tall; keep the navigation row below it. */
+.block-container { padding-top: 4.25rem; }
 [class*="st-key-tbl-"] {
   border: 1px solid rgba(127, 127, 127, 0.35); border-top: none; padding: 6px 10px;
   align-items: center; transition: background-color 0.12s ease;
@@ -79,8 +80,8 @@ CSS = """
 [class*="st-key-tbl-row-"]:hover { background-color: rgba(47, 129, 247, 0.22); }
 [class*="st-key-tbl-row-"]:last-of-type { border-radius: 0 0 6px 6px; }
 .fileban { border-left: 6px solid #2f81f7; background: rgba(47, 129, 247, 0.16);
-  border-radius: 6px; padding: 8px 14px; }
-.fileban-name { font-size: 1.6rem; font-weight: 700; font-family: monospace; }
+  border-radius: 6px; padding: 4px 12px; }
+.fileban-name { font-size: 1.25rem; font-weight: 700; font-family: monospace; }
 .fileban-meta { font-size: 0.9rem; opacity: 0.8; }
 .tbl-small { font-size: 0.85rem; opacity: 0.75; }
 .tbl-cell  { font-size: 0.92rem; overflow-wrap: anywhere; }
@@ -168,14 +169,15 @@ def page(conn):
     view = next(v for v in views_shown if v["filename"] == chosen)
     pos = [v["filename"] for v in views_shown].index(chosen)
 
-    top1, top2, top3 = st.columns([1, 1, 5])
+    # One row: Previous | file under review | Next. The file banner sits between the buttons.
+    top1, top2, top3 = st.columns([1.2, 5, 1.2], vertical_alignment="center")
     top1.button("◀ Previous", disabled=pos == 0, on_click=select,
-                args=(views_shown[pos - 1]["filename"] if pos > 0 else chosen,))
-    top2.button("Next ▶", disabled=pos >= len(views_shown) - 1, on_click=select,
-                args=(views_shown[pos + 1]["filename"] if pos < len(views_shown) - 1 else chosen,))
-    top3.markdown(f"<div class='fileban'><div class='fileban-name'>{view['filename']}</div>"
-                  f"<div class='fileban-meta'>SKU {view['sku'] or '—'} · file hash {view['digest'][:12]} · "
-                  f"{pos + 1} of {len(views_shown)} shown</div></div>", unsafe_allow_html=True)
+                args=(views_shown[pos - 1]["filename"] if pos > 0 else chosen,), width="stretch")
+    top2.markdown(f"<div class='fileban'><span class='fileban-name'>{view['filename']}</span>"
+                  f" <span class='fileban-meta'>SKU {view['sku'] or '—'} · hash {view['digest'][:12]} · "
+                  f"{pos + 1} of {len(views_shown)}</span></div>", unsafe_allow_html=True)
+    top3.button("Next ▶", disabled=pos >= len(views_shown) - 1, on_click=select,
+                args=(views_shown[pos + 1]["filename"] if pos < len(views_shown) - 1 else chosen,), width="stretch")
 
     photo_col, table_col = st.columns([1, 3.2], gap="medium")
     with photo_col:
@@ -194,7 +196,6 @@ def page(conn):
                     cells = st.columns(COLUMNS)
                     cells[0].markdown(f"**{LABELS[f]}**  \n<span class='tbl-small'>{fd['cls']}</span>",
                                       unsafe_allow_html=True)
-                    cells[0].markdown(f"<span class='tbl-small'>{HINTS[f]}</span>", unsafe_allow_html=True)
                     cells[1].markdown(f"<span class='tbl-cell'>{fd['ocr_value'] or '—'}</span>",
                                       unsafe_allow_html=True)
                     cells[2].markdown(f"<span class='tbl-cell'>{fd['vlm_value'] or '—'}</span>",
@@ -212,7 +213,7 @@ def page(conn):
                     prior = fd["decided"]["corrected_value"] if fd["decided"] else None
                     typed = cells[4].text_input(
                         f"Human {LABELS[f]}", value=prior or "", key=f"h_{view['digest']}_{f}",
-                        label_visibility="collapsed", placeholder=human_placeholder(fd))
+                        label_visibility="collapsed", placeholder=human_placeholder(fd), help=HINTS[f])
                     unclear = cells[5].checkbox(f"Unclear {LABELS[f]}", key=f"u_{view['digest']}_{f}",
                                                 label_visibility="collapsed")
                     inputs[f] = {"typed": typed, "unclear": unclear}

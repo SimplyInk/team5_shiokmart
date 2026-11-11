@@ -87,6 +87,8 @@ def field_state(ai: dict, decided: dict | None) -> str:
 def queue_sort_key(photo: dict) -> tuple:
     """Safety fields first, then the most severe open status, then filename (spec section 4)."""
     open_fields = [f for f in photo["fields"].values() if f["state"] == "open"]
+    if not open_fields:  # nothing left to decide: sorts after every photo that still has open fields
+        return ((2, 9), photo["filename"])
     rank = min((0 if f["cls"] == "safety" else 1, SEVERITY.get(f["status"], 9)) for f in open_fields)
     return (rank, photo["filename"])
 
@@ -164,7 +166,7 @@ def photo_views(conn, folder: Path, only_open: bool = True) -> list[dict]:
         views.append(view)
     if only_open:
         views = [v for v in views if v["open_count"] > 0]
-    return sorted(views, key=queue_sort_key)
+    return sorted(views, key=lambda v: v["filename"])  # filename order, so a photo is easy to find
 
 
 def _sku_from_name(name: str) -> str:

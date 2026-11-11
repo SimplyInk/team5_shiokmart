@@ -96,6 +96,11 @@ class QueueOrder(unittest.TestCase):
         order = [p["filename"] for p in sorted(photos, key=D.queue_sort_key)]
         self.assertEqual(order, ["a.jpg", "d.jpg", "b.jpg", "c.jpg"])
 
+    def test_photo_with_nothing_open_sorts_last(self):
+        done = {"filename": "z.jpg", "fields": {"f": {"state": "decided", "cls": "safety", "status": "conflict"}}}
+        photos = [done, self.photo("m.jpg", "standard", "missing")]
+        self.assertEqual([p["filename"] for p in sorted(photos, key=D.queue_sort_key)], ["m.jpg", "z.jpg"])
+
 
 class StoreCycle(unittest.TestCase):
     def setUp(self):

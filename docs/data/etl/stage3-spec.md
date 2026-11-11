@@ -42,7 +42,7 @@ No accept-all button. Each field is decided on its own.
 ## 4. Queue
 
 - A photo is in the queue when at least one of its fields is not `pass` and has no current human decision.
-- Sort: safety fields before standard fields; then by status severity (`conflict`, `expired` and `ambiguous` first, then `low_conf` and `missing`, then `ai_read` and `unchecked`); then by filename.
+- Order: by filename (changed 10 Nov 2026 so a photo is easy to find). Severity still decides which fields are open and what the Open filter shows, but not the list order.
 - A photo leaves the queue when every field is either `pass`, or has a current human decision.
 - The queue is a query over `verification` and `manual_checks`. Stage 3 computes no flags of its own.
 
@@ -63,6 +63,13 @@ Notes:
 - A human value on any field is final for that photo until the photo changes (section 7).
 - **Revisiting (approved 10 Nov 2026):** a decision can be revised. Each save adds a new row, and the latest row is the current decision. Earlier rows stay. The page lets you open decided photos again ("Show: Decided"), shows the last decision (reviewer, time, value), and pre-fills the Human cell with it. An empty cell on a decided field keeps the last decision. Typing the same value as the last decision records nothing.
 - The AI value stored with an accepted field is the value shown in the AI analysis column at decision time, not the current one.
+
+## 5a. Batch and expiry (added 10 Nov 2026)
+
+- A label photo shows one batch. The decisions for `best_before` and the other label fields are for the batch on that photo. So the photo's `batch` field must be decided too.
+- `manual_checks` does not store the batch again. Stage 4 takes it from the photo's batch decision.
+- A new batch of an existing SKU needs its own photo before its label facts exist. The old photo does not cover it.
+- Proposed: when the batch is unclear, the person marks `batch` unclear, and the other fields on that photo stay open until the batch is known. This needs team sign-off.
 
 ## 6. Storage
 

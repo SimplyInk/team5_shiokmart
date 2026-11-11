@@ -127,7 +127,7 @@ erDiagram
         int qoh
         decimal unit_weight_kg
         string location
-        string expiry_nearest_batch "dd/mm/yyyy text in source"
+        string expiry_nearest_batch "dd/mm/yyyy text in source; one batch per SKU only, no batch list"
         string remarks
     }
 
@@ -142,7 +142,7 @@ erDiagram
         string halal_status "CERTIFIED | NOT_CERTIFIED | NON_HALAL_PORK | NONE (coded)"
         string halal_text "verbatim halal wording"
         string best_before "text; formats vary"
-        string batch_no
+        string batch_no PK "a SKU can have several batches; label facts are keyed by sku + batch_no"
         string storage
         string manufacturer
     }
@@ -182,6 +182,7 @@ erDiagram
 - `product_label` covers 64 label images for 70 catalog SKUs, so the link is zero or one. Fields come from `scripts/extract_labels.py`, saved by Whale as `data/images/product_labels/.vlm-gpt-4o-mini/label_checked.json`. The script calls gpt-4o-mini (the course model); the file does not record the model or run settings, so Whale should confirm them. Our own 5-label run matched it except for wording. Net weight matches the catalog for all 64. Spot-checked against the images: SM-1003, SM-1005, SM-1010 (the three non-halal ones); SM-1001 is unchecked. An independent Tesseract OCR run (`scripts/ocr_labels.py`) agrees with the transcription on the non-halal statement for all 64 labels; net weight appears in the OCR text for 59 of 64, and those five need checking against the image.
 - Halal is safety-critical: store it as a coded `halal_status`, never as free text. Labels say "NON HALAL" or "NOT CERTIFIED HALAL", or have no halal statement at all. "No halal information on the label" must not be answered as halal.
 - `PL_stocks`: 62 rows, of which 59 match a catalog SKU; the other 3 are `BND-*` bundles. There is no direct link from `PL_stocks` to `order_items`, because that would duplicate the path through `catalog` and add no fact.
+- Batch is part of the key for label facts. One SKU can have several batches with different expiry dates, and a new batch can reuse the SKU code. A photo is evidence only for the batch printed on it. The 3PL file gives one expiry per SKU, so it cannot list batches.
 - `policy_clause` comes from `data/docs/policies/returns_policy_v3_draft.txt`. The file is a DRAFT (Mar 2026, pending legal review). Its own note says the v2 policy, still on the website, gives a 14-day window for everything. Legal's instruction is to honour whichever version is more generous until the website changes. v2 is not in our data, so the policy answer must say which version it used.
 - `founder_brief` is the client's email of 25 Jun 2026. It is the source of the questions and the traps (halal, ingredients, expiry, refunds, double-listed SKUs, bundles). The email carries personal data in its headers (sender and recipient addresses). We store only the date, the subject and our summary, and never the addresses.
 - The 6 catalog SKUs with no label photo are exactly the `SMX-` codes (`SMX-205`, `SMX-357`, `SMX-612`, `SMX-672`, `SMX-727`, `SMX-971`). Label lookups for these products must go through their `SM-` alias. The proposed `sku_alias` table is on hold. Its draft is archived in `.ai/archive/erd_sql_verified.md`, and it needs client confirmation.

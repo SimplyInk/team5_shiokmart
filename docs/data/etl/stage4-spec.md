@@ -38,6 +38,18 @@ Each category has one rule. The rule and the winning source are stored with each
 | Returns policy | v3 draft or v2 on the website | The more generous version wins (client brief). |
 | Refunds above order value | Source data | Surfaced as a flag, not capped (CFO request). |
 
+## 3b. Batch key (added 10 Nov 2026)
+
+A SKU can have more than one batch, and the batches can have different expiry dates. A new batch can also reuse the SKU code, by convention or practice. So a label fact is true only for the batch it was read from.
+
+- Every label fact is keyed by `(sku, batch)`, not by SKU alone. This applies to all categories, not only best before: ingredients and allergens can change between batches too.
+- The batch comes from the photo's own batch decision (stage 3, the `batch` field on the same photo). A fact whose photo has no decided batch is a gap with reason `batch_unknown`.
+- A batch with no photo has no label facts. The gap reason is `no_photo`. The chatbot says so and asks the customer for the batch number, or to check with staff.
+- Two photos with the same `(sku, batch)` and different values make a conflict. Stage 4 writes a gap, not a choice.
+- A photo is evidence for its own batch only. Stage 4 never copies a fact from one batch to another batch of the same SKU.
+- Customer answers cite the batch, for example "expiry 05/2027, batch B9028, from label_SM-1006.jpg".
+- Our data has no batch on the order lines, so the chatbot cannot name the customer's batch. It lists the batches we have photographed and says other batches may differ.
+
 ## 3a. Halal mapping (draft, for team sign-off)
 
 Stage 3 decides the wording on the label. Stage 4 turns it into one coded value. Only a human decision produces a fact.
@@ -58,11 +70,11 @@ Rules:
 ## 4. Output tables (draft)
 
 ```
-fact           fact_id, sku, category, value_norm, value_raw, source_kind,   -- source_kind: human_typed | ai_accepted | policy | catalogue
+fact           fact_id, sku, batch, category, value_norm, value_raw, source_kind,   -- source_kind: human_typed | ai_accepted | policy | catalogue
                decision_id, photo_file, photo_hash, line_id, rule_version, built_at
 allergen_list  name            -- fixed vocabulary, e.g. nuts, sesame, gluten, shellfish, milk, egg, soy, wheat, fish
 storage_category  name         -- ambient | chilled | frozen
-gap            sku, category, reason        -- where no fact exists (unclear, missing, unresolved, conflict)
+gap            sku, batch, category, reason -- where no fact exists (unclear, missing, unresolved, conflict, batch_unknown, no_photo)
 sku_alias      sku_a, sku_b, status, evidence
 build_log      built_at, rule_version, counts_json
 ```
@@ -90,6 +102,7 @@ Every category with no fact for a SKU is listed with its reason. The chatbot say
 ## 8. Done when (draft)
 
 - Stage 4 rebuilds layer 4 from layers 0–3 with no API calls.
+- Every label fact has a batch, or is a gap with reason `batch_unknown`.
 - Every fact has a source kind, a decision ID or policy ID, and a rule version.
 - No allergen or halal fact exists without a human decision on a label photo.
 - The gap report lists every unresolved category.
