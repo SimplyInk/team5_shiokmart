@@ -193,6 +193,17 @@ class StoreCycle(unittest.TestCase):
         self.conn.commit()
         self.assertEqual(self.views()[0]["fields"]["storage"]["state"], "open")
 
+    def test_each_field_shows_its_latest_result_across_rule_versions(self):
+        self.conn.execute("INSERT INTO verification (file_hash, filename, field, class, status, reason, ocr_value, "
+                          "vlm_value, lowest_conf, evidence_line_id, check_date, rule_version, checked_at) "
+                          "VALUES (?, ?, 'ingredients', 'safety', 'conflict', 'newer', 'x', 'y', NULL, NULL, "
+                          "'2026-11-10', '2026-11-11.9', '2026-11-11T12:00:00+00:00')", (self.digest, self.photo.name))
+        self.conn.commit()
+        v = self.views()[0]
+        self.assertEqual(v["fields"]["ingredients"]["status"], "conflict")
+        self.assertEqual(v["fields"]["ingredients"]["rule_version"], "2026-11-11.9")
+        self.assertEqual(v["fields"]["storage"]["rule_version"], R.RULE_VERSION)
+
     def test_history_keeps_every_change_newest_first(self):
         v = self.views()[0]
         D.save_photo(self.conn, v, "Shanli", {"storage": "Ambient"}, self.folder)

@@ -1,18 +1,19 @@
-"""Stage 3 review page: photo list on the left, one photo at a time, four columns (OCR, VLM, AI analysis, Human).
+"""Stage 3 review page: photo list on the left, one photo at a time, five columns (Field, OCR, VLM, AI analysis, Human).
 
 Run from the repository root (binds to this machine only):
     streamlit run scripts/stage3/app.py --server.address 127.0.0.1
 
-Spec: .ai/ETL/stage3-spec.md. Reads the label store; writes only manual_checks (append-only).
+Spec: docs/data/etl/stage3-spec.md. Reads the label store; writes only manual_checks (append-only).
 Client photos and OCR text stay on this screen: nothing is logged, published or committed.
 """
 
 from __future__ import annotations
 
 import html
+import os
 import re
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import streamlit as st
@@ -25,9 +26,9 @@ sys.path.insert(0, str(HERE.parent / "stage2"))
 import label_store  # noqa: E402
 import decide as D  # noqa: E402
 import rules as R  # noqa: E402
+from photo_dirs import photo_dirs  # noqa: E402
 
 REPO = HERE.parent.parent
-from photo_dirs import photo_dirs  # noqa: E402
 PHOTOS = photo_dirs()
 
 LABELS = {"halal": "Halal", "allergens_contains": "Allergens: contains",
@@ -89,10 +90,25 @@ def human_placeholder(fd: dict) -> str:
     return "type the value. Empty = unclear"
 
 
+def to_local(iso: str | None) -> str:
+    """A stored UTC timestamp shown in local time (DISPLAY_TZ, default Asia/Singapore), without seconds.
+    Decisions are stored in UTC (scripts/label_store.py _now), so every page conversion goes through here."""
+    if not iso:
+        return "—"
+    from zoneinfo import ZoneInfo
+    name = os.getenv("DISPLAY_TZ", "Asia/Singapore")
+    labels = {"Asia/Singapore": "SGT"}  # short labels; other zones show their IANA name
+    try:
+        local = datetime.fromisoformat(iso).astimezone(ZoneInfo(name))
+    except ValueError:
+        return iso[:16].replace("T", " ")
+    return f"{local:%Y-%m-%d %H:%M} {labels.get(name, name)}"
+
+
 def _past_text(h: dict) -> str:
     """One earlier decision: the value (or 'unclear'), who, and when."""
     value = "unclear" if h["verdict"] == "unclear" else (h["corrected_value"] or "—")
-    when = (h["decided_at"] or "")[:16].replace("T", " ")
+    when = to_local(h["decided_at"])
     return f"“{value}” ({h['reviewer']}, {when})"
 
 
@@ -362,12 +378,12 @@ def page(conn):
     pos = [v["filename"] for v in views_shown].index(chosen)
 
     # One row: Previous | file under review | Next. The file banner sits between the buttons.
-    top1, top2, top3 = st.columns([1.2, 5, 1.2], vertical_alignment="center")
+    top1, top2, top3 = st.columns([1.2, 3, 1.2], vertical_alignment="center")
     top1.button("◀ Previous", disabled=pos == 0, on_click=select,
                 args=(views_shown[pos - 1]["filename"] if pos > 0 else chosen,), width="stretch")
-    top2.markdown(f"<div class='fileban'><span class='fileban-name'>{view['filename']}</span>"
-                  f" <span class='fileban-meta'>SKU {view['sku'] or '—'} · SHA-256 {view['digest']} · "
-                  f"{pos + 1} of {len(views_shown)}</span></div>", unsafe_allow_html=True)
+    top2.markdown(f"<div class='fileban'><span class='fileban-name'>{view['filename']}</span><br>"
+                  f"<span class='fileban-meta'>SKU {view['sku'] or '—'} · photo {pos + 1} of "
+                  f"{len(views_shown)} in this list</span></div>", unsafe_allow_html=True)
     top3.button("Next ▶", disabled=pos >= len(views_shown) - 1, on_click=select,
                 args=(views_shown[pos + 1]["filename"] if pos < len(views_shown) - 1 else chosen,), width="stretch")
 
@@ -377,11 +393,14 @@ def page(conn):
         with st.expander("OCR text (whole photo)", expanded=True):
             for line in view["ocr_lines"]:
                 st.text(line)
-        with st.expander("Mined metadata", expanded=True):
+        with st.expander("Mined metadata", expanded=False):
             render_metadata(view)
 
     with table_col:
         with st.form(key=f"form_{view['digest']}", border=False):
+            # Two Save buttons in one form: both belong to the same form, so either one saves the same cells.
+            top_save = st.form_submit_button("Save decisions for this photo", type="primary", width="stretch",
+                                             key=f"save_top_{view['digest']}")
             table_header()
             inputs = {}
             for f in D.FIELDS:
@@ -397,14 +416,15 @@ def page(conn):
                     cells[2].markdown(f"<span class='tbl-cell'>{mark_diff(fd['vlm_value'], info.get('missing') or [])}"
                                       "</span>", unsafe_allow_html=True)
                     cells[3].markdown(f"**{status_label(fd)}** · {STATE_WORD[fd['state']]}  \n"
+                                      f"<span class='tbl-small'>rules {html.escape(str(fd.get('rule_version') or '—'))}</span>  \n"
                                       f"<span class='tbl-small'>{html.escape(fd['reason'])}</span>",
                                       unsafe_allow_html=True)
                     if fd["decided"]:
                         d = fd["decided"]
-                        last = (f"{d['verdict']}: {d['corrected_value'] or '—'}" if d["verdict"] != "unclear"
-                                else "unclear")
+                        decided_text = (f"{d['verdict']}: {d['corrected_value'] or '—'}"
+                                        if d["verdict"] != "unclear" else "unclear")
                         cells[3].markdown(f"<span class='tbl-small'>last decision: {d['reviewer']} "
-                                          f"{d['decided_at'][:16].replace('T', ' ')} · {last}</span>",
+                                          f"{to_local(d['decided_at'])} · {decided_text}</span>",
                                           unsafe_allow_html=True)
                     prior = fd["decided"]["corrected_value"] if fd["decided"] else None
                     start_value = prior or fd.get("suggestion") or ""
@@ -417,8 +437,9 @@ def page(conn):
                             "<span class='tbl-small'>Earlier: " + " · ".join(
                                 html.escape(_past_text(h)) for h in past) + "</span>", unsafe_allow_html=True)
                     inputs[f] = typed
-            submitted = st.form_submit_button("Save decisions for this photo", type="primary",
-                                              width="stretch")
+            bottom_save = st.form_submit_button("Save decisions for this photo", type="primary",
+                                                width="stretch", key=f"save_bottom_{view['digest']}")
+            submitted = top_save or bottom_save
 
         if submitted:
             reviewer = st.session_state.get("reviewer", "").strip()
@@ -429,7 +450,7 @@ def page(conn):
                     ids = D.save_photo(conn, view, reviewer, inputs, PHOTOS)
                     st.session_state["last_save"] = {
                         "filename": view["filename"], "count": len(ids), "reviewer": reviewer,
-                        "at": datetime.now().strftime("%H:%M:%S")}
+                        "at": to_local(datetime.now(timezone.utc).isoformat())}
                     st.session_state["after_save_pos"] = pos
                     st.session_state["advance_from"] = view["filename"]
                     st.rerun()

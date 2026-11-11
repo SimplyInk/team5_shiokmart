@@ -255,16 +255,19 @@ def _latest_checks(conn, digest: str) -> dict[str, dict]:
 
 
 def _latest_verification(conn, digest: str) -> dict[str, dict]:
+    """The latest analysis for each field of this photo, from any rule version (added 11 Nov 2026: every
+    photo stays reviewable). A field's newest row wins, so a field recomputed under a later rule shows
+    that rule's result, and a field not recomputed keeps its earlier result. Each field carries its rule
+    version so the page can show it."""
     rows = conn.execute(
-        "SELECT field, class, status, reason, ocr_value, vlm_value, lowest_conf, evidence_line_id, clean "
-        "FROM verification WHERE file_hash=? AND rule_version=? ORDER BY id DESC",
-        (digest, R.RULE_VERSION)).fetchall()
+        "SELECT field, class, status, reason, ocr_value, vlm_value, lowest_conf, evidence_line_id, clean, "
+        "rule_version FROM verification WHERE file_hash=? ORDER BY id DESC", (digest,)).fetchall()
     out: dict[str, dict] = {}
-    for field, cls, status, reason, ocr_v, vlm_v, lowest, line_id, clean in rows:
+    for field, cls, status, reason, ocr_v, vlm_v, lowest, line_id, clean, version in rows:
         if field not in out:
             out[field] = {"cls": cls, "status": status, "reason": reason, "ocr_value": ocr_v,
                           "vlm_value": vlm_v, "lowest_conf": lowest, "evidence_line_id": line_id,
-                          "clean": bool(clean)}
+                          "clean": bool(clean), "rule_version": version}
     return out
 
 
