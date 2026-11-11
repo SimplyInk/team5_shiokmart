@@ -46,6 +46,11 @@ def friendly_source_label(raw_source: str) -> str:
         if stock_sku:
             return f"Warehouse stock record ({stock_sku.group(1).upper()})"
         return "Warehouse stock record"
+    if "product_reviews" in lowered or "review_id=" in lowered:
+        rev_id = re.search(r"review_id=(\d+)", src, re.I)
+        if rev_id:
+            return f"Customer review #{rev_id.group(1)}"
+        return "Customer reviews"
     if "policy" in lowered:
         return "Returns policy"
     return src

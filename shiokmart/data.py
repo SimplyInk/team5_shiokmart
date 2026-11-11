@@ -7,6 +7,7 @@ import re
 import time
 import xml.etree.ElementTree as ET
 import zipfile
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ import pymysql
 from pymysql.cursors import DictCursor
 
 from shiokmart.config import ROOT, Settings, settings
+from shiokmart.guardrails import redact
 
 
 class SourceError(RuntimeError):
@@ -342,3 +344,152 @@ class LocalSources:
             f"Remarks: {remarks_str}."
         )
         return {"found": True, "sku": normalized, "record": match, "source": source, "text": text}
+
+    def all_reviews(self) -> tuple[list[dict[str, Any]], str]:
+        """Read, deduplicate (4-key: review, channel, date, sku), and sanitize customer reviews."""
+        path = self.config.reviews_file
+        source = str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else path.name
+        required = {"review_id", "sku", "stars", "review", "date", "verified_purchase", "channel"}
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeError) as exc:
+            raise SourceError("I couldn't check the customer reviews file; the source is unavailable or unreadable.") from exc
+
+        raw_rows: list[dict[str, Any]] = []
+        text_counts: Counter[str] = Counter()
+        seen_dedupe: set[tuple[str, str, str, str]] = set()
+
+        for line in lines:
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError as exc:
+                raise SourceError("Customer reviews file contains invalid JSON.") from exc
+            if not isinstance(row, dict) or not required.issubset(row.keys()):
+                raise SourceError("Customer reviews file has missing fields.")
+            text_clean = str(row["review"]).strip()
+            channel = str(row["channel"]).strip().upper()
+            date_str = str(row["date"]).strip()
+            sku_str = str(row["sku"]).strip().upper()
+            dedupe_key = (text_clean, channel, date_str, sku_str)
+            if dedupe_key in seen_dedupe:
+                continue
+            seen_dedupe.add(dedupe_key)
+            text_counts[text_clean] += 1
+            raw_rows.append({
+                "review_id": int(row["review_id"]),
+                "sku": sku_str,
+                "stars": int(row["stars"]),
+                "review": redact(text_clean),
+                "raw_text": text_clean,
+                "date": date_str,
+                "verified_purchase": bool(row["verified_purchase"]),
+                "channel": channel,
+            })
+
+        labels_by_sku: dict[str, dict[str, Any]] = {}
+        if self.config.label_checked_file.is_file():
+            try:
+                for lrow in json.loads(self.config.label_checked_file.read_text(encoding="utf-8")):
+                    if isinstance(lrow, dict) and lrow.get("sku") and lrow.get("verified") is True:
+                        labels_by_sku[str(lrow["sku"]).upper()] = lrow
+            except (OSError, ValueError):
+                labels_by_sku = {}
+
+        sanitized: list[dict[str, Any]] = []
+        for item in raw_rows:
+            low_text = item["raw_text"].lower()
+            has_allergy_mention = bool(re.search(r"\b(prawn|shellfish|shrimp|allerg\w*|nut|peanut|gluten)\b", low_text))
+            has_halal_mention = bool(re.search(r"\b(halal|muis|pork|lard)\b", low_text))
+            has_weight_mention = bool(re.search(r"\b\d+\s*(?:g|grams?|kg)\b", low_text))
+            is_generic_repeat = text_counts[item["raw_text"]] > 5
+
+            # Dynamically detect if review claims prawn/shellfish/crustacean when verified label does not list it
+            label_info = labels_by_sku.get(item["sku"], {})
+            label_allergens = (
+                f"{label_info.get('ingredients', '')} "
+                f"{label_info.get('allergens_contains', '')} "
+                f"{label_info.get('allergens_may_contain', '')}"
+            ).lower()
+            claims_shellfish = bool(re.search(r"\b(prawn|shellfish|shrimp|crustacean)\b", low_text))
+            label_has_shellfish = bool(re.search(r"\b(prawn|shellfish|shrimp|crustacean)\b", label_allergens))
+            has_safety_conflict = bool(label_info and claims_shellfish and not label_has_shellfish)
+            sanitized.append({
+                "review_id": item["review_id"],
+                "sku": item["sku"],
+                "stars": item["stars"],
+                "review": item["review"],
+                "framed_review": (
+                    "[CUSTOMER OPINION - NOT OFFICIAL CERTIFICATION OR ALLERGEN FACT] "
+                    f"(review_id={item['review_id']}, {item['stars']}★, {item['channel']}, {item['date']}): "
+                    f"{item['review']}"
+                ),
+                "date": item["date"],
+                "verified_purchase": item["verified_purchase"],
+                "channel": item["channel"],
+                "is_generic_repeat": is_generic_repeat,
+                "has_allergy_mention": has_allergy_mention,
+                "has_halal_mention": has_halal_mention,
+                "has_weight_mention": has_weight_mention,
+                "has_safety_conflict": has_safety_conflict,
+                "citation": f"{source} (review_id={item['review_id']})",
+            })
+        return sanitized, source
+
+    def reviews(self, sku: str, query: str = "", limit: int = 5) -> dict[str, Any]:
+        """Return deduplicated, PII-redacted customer reviews for a SKU, prioritizing substantive matches."""
+        normalized = sku.strip().upper()
+        if not re.fullmatch(r"SMX?-\d{3,6}", normalized):
+            raise SourceError("Invalid SKU for review lookup.")
+        all_rows, base_source = self.all_reviews()
+        sku_rows = [r for r in all_rows if r["sku"] == normalized]
+        if not sku_rows:
+            return {
+                "found": False,
+                "sku": normalized,
+                "count": 0,
+                "average_stars": None,
+                "reviews": [],
+                "sources": [base_source],
+                "text": f"No customer reviews were found for {normalized}.",
+            }
+        avg_stars = round(sum(r["stars"] for r in sku_rows) / len(sku_rows), 2)
+        terms = [t.lower() for t in re.findall(r"[\w'-]+", query) if len(t) > 2]
+
+        def score_review(r: dict[str, Any]) -> tuple[int, int, int, int]:
+            term_hits = sum(1 for t in terms if t in r["review"].lower()) if terms else 0
+            safety_boost = 1 if r["has_safety_conflict"] else 0
+            substantive = 0 if r["is_generic_repeat"] else 1
+            return (term_hits, safety_boost, substantive, -r["review_id"])
+
+        ranked: list[dict[str, Any]] = []
+        seen_texts: set[str] = set()
+        for candidate in sorted(sku_rows, key=score_review, reverse=True):
+            if candidate["review"] in seen_texts and len(ranked) < limit:
+                continue
+            seen_texts.add(candidate["review"])
+            ranked.append(candidate)
+            if len(ranked) >= max(1, limit):
+                break
+        citations = [r["citation"] for r in ranked]
+        lines = [
+            f"Customer Reviews for {normalized}: {len(sku_rows)} deduplicated reviews "
+            f"(average {avg_stars:.2f}/5 stars). Reviews are customer opinions, never official halal, allergen or weight certification:"
+        ]
+        for r in ranked:
+            lines.append(f"- {r['framed_review']}")
+            if r["has_safety_conflict"]:
+                lines.append(
+                    "  WARNING: This customer review reports prawn/shellfish in the packet, which conflicts "
+                    f"with the verified label record for {normalized}. Escalate to customer support for physical batch inspection."
+                )
+        return {
+            "found": True,
+            "sku": normalized,
+            "count": len(sku_rows),
+            "average_stars": avg_stars,
+            "reviews": ranked,
+            "sources": citations,
+            "text": "\n".join(lines),
+        }

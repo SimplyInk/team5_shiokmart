@@ -242,3 +242,21 @@ class SourceAndToolEvals(unittest.TestCase):
         res_missing = local.stock("SM-1012")
         self.assertFalse(res_missing["found"])
         self.assertIn("No 3PL warehouse stock record", res_missing["text"])
+
+    def test_reviews_deduplication_and_safety_conflict_flag(self):
+        local = self.sources.__class__(settings)
+        all_rows, _ = local.all_reviews()
+        # 2,200 raw rows minus 1 exact 4-key duplicate (60589 & 62060 on SM-1064) = 2,199
+        self.assertEqual(len(all_rows), 2199)
+        res_1046 = local.reviews("SM-1046", query="prawn", limit=3)
+        self.assertTrue(res_1046["found"])
+        self.assertIn("CUSTOMER OPINION", res_1046["text"])
+        self.assertIn("review_id=60018", res_1046["text"])
+        self.assertIn("WARNING", res_1046["text"])
+
+    def test_reviews_safety_conflict_warning_uses_requested_sku(self):
+        local = self.sources.__class__(settings)
+        res_1034 = local.reviews("SM-1034", query="prawn", limit=3)
+        self.assertTrue(res_1034["found"])
+        self.assertIn("conflicts with the verified label record for SM-1034", res_1034["text"])
+        self.assertNotIn("SM-1046", res_1034["text"])

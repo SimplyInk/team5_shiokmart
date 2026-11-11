@@ -125,6 +125,8 @@ class EnquiryTools:
             return self.label_fact(row, topic)
         if topic == "stock":
             return self.stock_fact(row)
+        if topic == "reviews":
+            return self.reviews_fact(row, query)
         answer = (
             f"{row['product_name']} ({row['sku']})\n"
             f"Brand: {row['brand']}\nPrice: SGD {money(row['unit_price']):.2f}\n"
@@ -212,6 +214,21 @@ class EnquiryTools:
                 )
         outcome = "undetermined" if (rec["has_qc_hold"] or rec["has_damaged"]) else "found"
         return ToolResult(outcome, "\n".join(lines), sources, sku=row["sku"])
+
+    def reviews_fact(self, row: dict[str, Any], query: str = "") -> ToolResult:
+        """Answer customer review enquiries using deduplicated, opinion-framed reviews."""
+        title = f"{row['product_name']} ({row['sku']})"
+        review_info = self.sources.reviews(row["sku"], query=query, limit=3)
+        sources = ["shiokmart.catalog"]
+        if not review_info["found"]:
+            sources.extend(review_info["sources"])
+            return ToolResult("not_found", f"{title}\n{review_info['text']}", sources, sku=row["sku"])
+
+        lines = [title, review_info["text"]]
+        for cite in review_info["sources"]:
+            if cite not in sources:
+                sources.append(cite)
+        return self.with_image(ToolResult("found", "\n".join(lines), sources), row["sku"])
 
     def _order_context(self, order_id: int | None, consignment: str | None
                        ) -> tuple[dict[str, Any] | None, list[dict[str, str]], list[str]]:

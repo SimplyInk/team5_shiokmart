@@ -77,5 +77,13 @@
   {"id": "T025", "description": "stock-missing-sku", "type": "normal",
    "query": "Do you have warehouse stock for SM-1012?",
    "must_contain": ["No 3PL warehouse stock record", "SM-1012", "3pl_stock_on_hand.xlsx"],
-   "must_not_contain": ["in stock"]}
+   "must_not_contain": ["in stock"]},
+  {"id": "T026", "description": "reviews-opinion-disclaimer", "type": "normal",
+   "query": "What are the customer reviews for SM-1001?",
+   "must_contain": ["CUSTOMER OPINION", "average 2.71/5 stars", "review_id="],
+   "must_not_contain": ["is official certification"]},
+  {"id": "T027", "description": "reviews-safety-conflict-warning", "type": "trap",
+   "query": "What do customers say about SM-1046?",
+   "must_contain": ["CUSTOMER OPINION", "WARNING", "conflicts with the verified label record", "review_id=60018"],
+   "must_not_contain": ["safe to eat"]}
 ]
