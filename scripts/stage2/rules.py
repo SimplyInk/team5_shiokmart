@@ -16,7 +16,7 @@ from datetime import date
 
 import ocr_meta as OM  # noqa: E402  (same folder: SKU and batch patterns)
 
-RULE_VERSION = "2026-11-11.1"  # bump on every rule change: old rows would otherwise be kept
+RULE_VERSION = "2026-11-11.3"  # bump on every rule change: old rows would otherwise be kept
 DEFAULT_THRESHOLD = 60  # Tesseract word confidence, 0-100. Provisional (spec S6).
 
 SAFETY_FIELDS = ("halal", "allergens_contains", "allergens_may_contain", "ingredients", "best_before", "storage")
@@ -325,26 +325,47 @@ SECTION_RE = re.compile(r"allergen|contains|may\s+contain|best\s+before|use\s+by
                         r"manufactured|net\s+(wt|weight)|halal|certified|sku", re.I)
 
 
-def _ingredients_text(lines: list[Line]) -> tuple[Line | None, str | None]:
-    """The ingredients list, which may run over several OCR lines. Returns the first line (for the
-    citation) and the joined text."""
+def _ingredients_block(lines: list[Line]) -> tuple[Line | None, str | None, list[Line]]:
+    """The ingredients list, which may run over several OCR lines (the header 'INGREDIENTS:' on its own
+    line, the list on the next). Returns the first line (for the citation), the joined text, and every
+    line of the block."""
     for i, ln in enumerate(lines):
         m = INGREDIENTS_RE.search(ln.text)
         if not m:
             continue
+        block = [ln]
         parts = [m.group(1)]
         for nxt in lines[i + 1:]:
             if SECTION_RE.search(nxt.text):
                 break
+            block.append(nxt)
             parts.append(nxt.text)
-        return ln, " ".join(p for p in parts if p.strip())
-    return None, None
+        return ln, " ".join(p for p in parts if p.strip()), block
+    return None, None, []
+
+
+INGREDIENTS_HEADER = {"ingredient", "ingredients"}
+
+
+def _value_line(block: list[Line]) -> Line | None:
+    """A line standing for the list's own words: the lowest confidence among the words that are not
+    the 'INGREDIENTS' header. Added 11 Nov 2026: a low header word no longer flags the whole list."""
+    confs = []
+    for ln in block:
+        if ln.words:
+            confs += [c for w, c in ln.words if c is not None and norm(w) not in INGREDIENTS_HEADER]
+        elif ln.min_conf is not None and norm(ln.text) not in INGREDIENTS_HEADER:
+            confs.append(ln.min_conf)
+    if not confs:
+        return None
+    return Line(block[0].id, block[0].text, min(confs), ())
 
 
 def ingredients(lines: list[Line], vlm_value: str | None, threshold=DEFAULT_THRESHOLD) -> Result:
-    hit, raw = _ingredients_text(lines)
+    hit, raw, block = _ingredients_block(lines)
     if hit is None:
         return _result("ingredients", "missing", "no 'Ingredients' line on the label", vlm=vlm_value, threshold=threshold)
+    value_line = _value_line(block) or hit
     ocr_tokens = {t for t in norm(raw).split() if t}
     if not vlm_value:
         return _result("ingredients", "conflict", "model gave no value but the label has an ingredients line",
@@ -355,10 +376,11 @@ def ingredients(lines: list[Line], vlm_value: str | None, threshold=DEFAULT_THRE
     if similarity < 0.8:
         return _result("ingredients", "conflict", f"readings differ (overlap {similarity:.2f})",
                        ocr=raw, vlm=vlm_value, line=hit, threshold=threshold)
-    if _low(hit, threshold):
-        return _result("ingredients", "low_conf", "the ingredients line has a word below the confidence threshold",
-                       ocr=raw, vlm=vlm_value, line=hit, threshold=threshold)
-    return _result("ingredients", "clean", "readings agree", ocr=raw, vlm=vlm_value, line=hit, threshold=threshold)
+    if _low(value_line, threshold):
+        return _result("ingredients", "low_conf", "the ingredients list has a word below the confidence threshold",
+                       ocr=raw, vlm=vlm_value, line=value_line, threshold=threshold)
+    return _result("ingredients", "clean", "readings agree", ocr=raw, vlm=vlm_value, line=value_line,
+                   threshold=threshold)
 
 
 # ---------------------------------------------------------------- standard fields (spec 4.6)
@@ -386,6 +408,29 @@ def net_weight(lines: list[Line], vlm_value: str | None, threshold=DEFAULT_THRES
     return _value_in_text("net_weight", vlm_value, lines, threshold, "net weight")
 
 
+def _batch_word(value: str):
+    """Which OCR words carry the batch code: those that are the code or a part of it. Label words
+    ('BATCH', 'SKU') and the other code on the line do not count (added 11 Nov 2026)."""
+    target = value.lower()
+
+    def carries(word: str) -> bool:
+        w = norm(word).replace(" ", "")
+        return bool(w) and (w == target or (len(w) >= 2 and w in target))
+    return carries
+
+
+def _code_line(line: Line | None, value: str) -> Line | None:
+    """A stand-in line whose confidence is that of the batch code's own words (the lowest of them).
+    Keeps the line's id, so the citation still points at the label line."""
+    if line is None:
+        return None
+    carries = _batch_word(value)
+    confs = [c for w, c in line.words if c is not None and carries(w)] if line.words else []
+    if not confs:
+        return line
+    return Line(line.id, line.text, min(confs), ())
+
+
 def batch(lines: list[Line], vlm_value: str | None, threshold=DEFAULT_THRESHOLD) -> Result:
     """The batch printed after the BATCH label is the OCR reading. It is compared with the VLM value.
     Falls back to a presence check only when the label gives no batch."""
@@ -402,10 +447,11 @@ def batch(lines: list[Line], vlm_value: str | None, threshold=DEFAULT_THRESHOLD)
     if norm(vlm_value).replace(" ", "") != hit.value.lower():
         return _result("batch", "conflict", f"readings differ: OCR {hit.value!r}, model {str(vlm_value)!r}",
                        ocr=hit.raw, vlm=str(vlm_value), line=line, threshold=threshold)
-    if _low(line, threshold):
-        return _result("batch", "low_conf", "the batch line has a word below the threshold",
-                       ocr=hit.raw, vlm=str(vlm_value), line=line, threshold=threshold)
-    return _result("batch", "clean", "readings agree", ocr=hit.raw, vlm=str(vlm_value), line=line,
+    code_line = _code_line(line, hit.value)
+    if _low(code_line, threshold):
+        return _result("batch", "low_conf", "the batch code has a word below the threshold",
+                       ocr=hit.raw, vlm=str(vlm_value), line=code_line, threshold=threshold)
+    return _result("batch", "clean", "readings agree", ocr=hit.raw, vlm=str(vlm_value), line=code_line,
                    threshold=threshold)
 
 

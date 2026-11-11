@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import html
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import streamlit as st
@@ -22,6 +23,7 @@ sys.path.insert(0, str(HERE.parent / "stage1"))
 sys.path.insert(0, str(HERE.parent / "stage2"))
 import label_store  # noqa: E402
 import decide as D  # noqa: E402
+import rules as R  # noqa: E402
 
 REPO = HERE.parent.parent
 PHOTOS = REPO / "data" / "images" / "product_labels"
@@ -43,53 +45,82 @@ HINTS = {"halal": "What the label says about halal: MUIS mark, NON HALAL, NOT CE
          "net_weight": "The net weight as printed (for example 100g)",
          "batch": "The batch code as printed",
          "sku": "The SKU as printed on the label (SM-NNNN)"}
-STATUS_MARK = {"pass": "🟢", "ai_read": "🔵", "unchecked": "⚪", "conflict": "🔴", "expired": "🔴",
-               "ambiguous": "🟠", "missing": "🟠", "low_conf": "🟡"}
-COLUMNS = [1.5, 2.2, 1.8, 2.3, 2.6, 0.8, 0.9]  # Field, OCR, VLM, AI analysis, Human, Confirm, Unclear
-HEADERS = ["Field", "OCR", "VLM", "AI analysis", "Human (type here)", "Confirm", "Unclear"]
+# Plain words for the AI status (no colour or emoji: the status is read, not scanned).
+STATUS_LABEL = {"pass": "Passed", "ai_read": "Machine read", "conflict": "Conflict", "expired": "Expired",
+                "ambiguous": "Ambiguous", "missing": "Missing", "low_conf": "Low confidence"}
+STATE_WORD = {"pass": "no decision needed", "decided": "decided", "open": "open"}
+COLUMNS = [1.5, 2.2, 1.8, 2.3, 3.0]  # Field, OCR, VLM, AI analysis, Human
+HEADERS = ["Field", "OCR", "VLM", "AI analysis", "Human (empty = unclear)"]
 CONF_MIN = 60  # words under this are marked in the OCR column (the stage 2 threshold)
 
 
 def human_placeholder(fd: dict) -> str:
-    """Say what an empty Human cell will do for this field."""
-    if fd["state"] == "decided":
-        return "empty = keep last decision; type to revise"
-    if fd["state"] != "open":
-        return ""
+    """What the Human cell holds and what an empty cell will record (11 Nov 2026: empty = unclear)."""
+    if fd["state"] == "pass":
+        return "passed: nothing to decide"
+    info = fd.get("suggestion_info") or {}
+    if fd.get("suggestion") and info.get("missing"):
+        return f"readings differ on: {', '.join(info['missing'])}. Check the photo before saving"
     if fd.get("suggestion"):
-        return "pre-filled from the readings: keep, edit, or tick Confirm"
-    if fd.get("cls") != "safety" and fd["status"] in ("pass", "ai_read"):
-        shown = (fd.get("vlm_value") or fd.get("ocr_value") or "").strip()
-        if shown:
-            return f"empty = accept: {shown[:40]}"
-    return "type the value, or tick Unclear"
+        return "pre-filled from the readings. Keep, edit, or clear (clear = unclear)"
+    return "type the value. Empty = unclear"
 
 
-def can_confirm(fd: dict) -> bool:
-    """A tick is offered only where a suggestion exists and the field is not typed-only."""
-    return bool(fd.get("suggestion")) and fd["field"] not in D.TYPED_ONLY and fd["state"] == "open"
+def status_label(fd: dict) -> str:
+    """'Agrees' for a clean reading that still needs a person; otherwise the plain status word."""
+    if fd["status"] == "unchecked":
+        return "Agrees, needs check" if fd.get("clean") else "Needs check"
+    return STATUS_LABEL.get(fd["status"], fd["status"])
 
 
-def ocr_cell(fd: dict, view: dict) -> str:
-    """The OCR column: the evidence line with its words; words under CONF_MIN are marked and show
-    their exact confidence on hover. Statistics for the line sit underneath."""
+def _block_rows(fd: dict, view: dict) -> list[dict]:
+    """The evidence line, and for ingredients the lines that follow it up to the next label. The list
+    often sits on the line after its 'INGREDIENTS:' header."""
+    rows = view.get("line_rows", {})
     lid = fd.get("evidence_line_id")
-    row = view.get("line_rows", {}).get(lid) if lid is not None else None
-    if not row:
-        return f"<span class='tbl-cell'>{html.escape(fd['ocr_value'] or '—')}</span>"
-    parts = []
-    below = 0
+    if lid is None or lid not in rows:
+        return []
+    keys = list(rows)
+    out = [rows[lid]]
+    if fd["field"] == "ingredients":
+        for k in keys[keys.index(lid) + 1:]:
+            if R.SECTION_RE.search(rows[k]["text"]):
+                break
+            out.append(rows[k])
+    return out
+
+
+def _line_html(row: dict) -> tuple[str, int]:
+    parts, below = [], 0
     for word, conf in row["words"]:
         if conf is not None and conf < CONF_MIN:
             below += 1
             parts.append(f"<span class='lowword' title='confidence {conf:.0f}'>{html.escape(word)}</span>")
         else:
             parts.append(html.escape(word))
-    words_html = " ".join(parts) if row["words"] else html.escape(row["text"])
-    stats = (f"lowest {_fmt(row['min'])} · mean {_fmt(row['mean'])} · "
-             f"{below} of {len(row['words'])} words under {CONF_MIN}")
-    return (f"<span class='tbl-cell'>{words_html}</span><br>"
+    text = " ".join(parts) if row["words"] else html.escape(row["text"])
+    return text, below
+
+
+def ocr_cell(fd: dict, view: dict) -> str:
+    """The OCR column: the evidence line (and, for ingredients, the list lines under it). Words under
+    CONF_MIN are highlighted and show their exact confidence on hover. Statistics sit underneath."""
+    blocks = _block_rows(fd, view)
+    if not blocks:
+        return f"<span class='tbl-cell'>{html.escape(fd['ocr_value'] or '—')}</span>"
+    html_lines, below, total = [], 0, 0
+    for row in blocks:
+        text, b = _line_html(row)
+        html_lines.append(text)
+        below += b
+        total += len(row["words"])
+    lowest = min((r["min"] for r in blocks if r["min"] is not None), default=None)
+    means = [r["mean"] for r in blocks if r["mean"] is not None]
+    mean = sum(means) / len(means) if means else None
+    stats = f"lowest {_fmt(lowest)} · mean {_fmt(mean)} · {below} of {total} words under {CONF_MIN}"
+    return (f"<span class='tbl-cell'>{'<br>'.join(html_lines)}</span><br>"
             f"<span class='tbl-small'>{html.escape(stats)}</span>")
+
 
 # Table look: thin borders, a header band, and a row that changes colour on mouse-over.
 # Streamlit gives each keyed container the class st-key-<key>, so rows are keyed row-<field>.
@@ -271,9 +302,9 @@ def page(conn):
                     cells[1].markdown(ocr_cell(fd, view), unsafe_allow_html=True)
                     cells[2].markdown(f"<span class='tbl-cell'>{fd['vlm_value'] or '—'}</span>",
                                       unsafe_allow_html=True)
-                    state = {"pass": "passed", "decided": "decided", "open": "open"}[fd["state"]]
-                    cells[3].markdown(f"{STATUS_MARK.get(fd['status'], '')} **{fd['status']}** · {state}  \n"
-                                      f"<span class='tbl-small'>{fd['reason']}</span>", unsafe_allow_html=True)
+                    cells[3].markdown(f"**{status_label(fd)}** · {STATE_WORD[fd['state']]}  \n"
+                                      f"<span class='tbl-small'>{html.escape(fd['reason'])}</span>",
+                                      unsafe_allow_html=True)
                     if fd["decided"]:
                         d = fd["decided"]
                         last = (f"{d['verdict']}: {d['corrected_value'] or '—'}" if d["verdict"] != "unclear"
@@ -286,30 +317,30 @@ def page(conn):
                     typed = cells[4].text_input(
                         f"Human {LABELS[f]}", value=start_value, key=f"h_{view['digest']}_{f}",
                         label_visibility="collapsed", placeholder=human_placeholder(fd), help=HINTS[f])
-                    if can_confirm(fd):
-                        confirm = cells[5].checkbox(
-                            f"Confirm {LABELS[f]}", key=f"c_{view['digest']}_{f}",
-                            label_visibility="collapsed",
-                            help="Confirm the suggested value shown in the cell (records it as confirmed)")
-                    else:
-                        confirm = False
-                        cells[5].markdown("<span class='tbl-small'>—</span>", unsafe_allow_html=True)
-                    unclear = cells[6].checkbox(f"Unclear {LABELS[f]}", key=f"u_{view['digest']}_{f}",
-                                                label_visibility="collapsed")
-                    inputs[f] = {"typed": typed, "unclear": unclear, "confirm": confirm}
+                    inputs[f] = typed
             submitted = st.form_submit_button("Save decisions for this photo", type="primary")
 
         if submitted:
             reviewer = st.session_state.get("reviewer", "").strip()
             if not reviewer:
-                st.error("Enter your name in the sidebar first.")
+                st.error("Not saved: enter your name in the sidebar first.")
             else:
                 try:
                     ids = D.save_photo(conn, view, reviewer, inputs, PHOTOS)
-                    st.toast(f"Saved {len(ids)} decision(s)")
+                    st.session_state["last_save"] = {
+                        "filename": view["filename"], "count": len(ids), "reviewer": reviewer,
+                        "at": datetime.now().strftime("%H:%M:%S")}
                     st.rerun()
                 except ValueError as exc:
-                    st.error(str(exc))
+                    st.error(f"Not saved: {exc}")
+        last = st.session_state.get("last_save")
+        if last and last["filename"] == view["filename"]:
+            if last["count"]:
+                st.success(f"Saved {last['count']} decision(s) for {last['filename']} at {last['at']} "
+                           f"({last['reviewer']}). Each one is in the store now.")
+            else:
+                st.info(f"Saved: nothing new for {last['filename']} at {last['at']}. "
+                        "Every cell matches the last saved decision.")
 
 
 main()

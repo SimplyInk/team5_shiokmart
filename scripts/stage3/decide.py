@@ -36,8 +36,7 @@ SKU_RE = re.compile(r"(SMX?-\d+)")
 
 # Pre-fill: only clean readings at or above this OCR word confidence (provisional, team decision 11 Nov).
 SUGGEST_MIN_CONF = 80
-# Never pre-filled and never confirmed by tick. Halal is a typed human decision; expiry depends on the batch.
-TYPED_ONLY = ("halal", "best_before")
+# Pre-fill is best effort for every field (11 Nov 2026). Halal and best before get the same tick as the rest.
 # Label words that may start a value on the label. Stripped before comparing or pre-filling.
 LABEL_PREFIXES = {
     "best_before": ("best before", "use by", "bbd", "bb"),
@@ -45,11 +44,15 @@ LABEL_PREFIXES = {
     "allergens_may_contain": ("may contain",),
     "ingredients": ("ingredients", "ingredient"),
     "net_weight": ("net wt", "net weight", "net content"),
-    "batch": ("batch",),
+    "batch": ("batch no", "batch number", "batch no.", "batch", "lot no", "lot"),
     "sku": ("sku",),
     "storage": ("storage",),
 }
 CONFIRM_SOURCE = "human_confirmed_suggestion"
+LABEL_NAMES = {"halal": "Halal", "allergens_contains": "Allergens: contains",
+               "allergens_may_contain": "Allergens: may contain", "ingredients": "Ingredients",
+               "best_before": "Best before", "storage": "Storage", "product_name": "Product name",
+               "net_weight": "Net weight", "batch": "Batch", "sku": "SKU"}
 
 
 # ---------------------------------------------------------------- pure rules
@@ -69,58 +72,91 @@ def strip_label(field: str, value: str) -> str:
     never loses its 'may' to the 'contains' rule. Leaves the value alone if nothing follows the label."""
     v = (value or "").strip()
     for prefix in sorted(LABEL_PREFIXES.get(field, ()), key=len, reverse=True):
-        m = re.match(rf"{re.escape(prefix)}\s*[:\-]?\s*", v, re.I)
+        # Each word of the label may be separated by any run of spaces, line breaks, hyphens, dots or
+        # underscores ('NET-WEIGHT', 'net  weight', 'NET\nWEIGHT'), and may end with a dot ('no.').
+        words = [re.escape(w) for w in prefix.split()]
+        pattern = r"[\s\-._]*".join(words) + r"\.?\s*[:\-]?\s*"
+        m = re.match(pattern, v, re.I)
         if m and v[m.end():].strip():
             return v[m.end():].strip()
     return v
 
 
-def suggestion(ai: dict) -> str | None:
-    """The value to pre-fill in the Human cell, or None. Only for clean readings (stage 2 found them
-    in agreement) at confidence SUGGEST_MIN_CONF or more, and never for TYPED_ONLY fields. The VLM
-    wording is used, with the label word removed."""
+# Words that name a field on the label. They are removed from both readings before comparing.
+LABEL_WORDS = {"storage", "net", "weight", "wt", "batch", "sku", "ingredients", "ingredient", "contains",
+               "may", "best", "before", "use", "by", "halal", "certified", "content", "keep", "store"}
+# List fields: an item the OCR line has and the VLM lacks is kept in the pre-fill (greedy), and flagged.
+LIST_FIELDS = ("ingredients", "allergens_contains", "allergens_may_contain")
+
+
+def _items(text: str) -> list[str]:
+    return [p.strip() for p in re.split(r",|;|\.|\band\b", text, flags=re.I) if p.strip()]
+
+
+def _words(text: str) -> set[str]:
+    return {t for t in R.norm(text).split() if t and t not in LABEL_WORDS}
+
+
+def suggestion_info(ai: dict) -> dict | None:
+    """Best-effort pre-fill for one field, with what the two readings disagree on.
+
+    Label words are removed from both readings first, so 'Storage:', 'NET WEIGHT:', 'BATCH:' and 'SKU'
+    never count as differences. For list fields the pre-fill keeps the bigger set: an item only the
+    OCR line has (for example 'egg') is added to the pre-fill and listed in differs. For single
+    values the VLM wording is kept, and only a VLM word missing from the OCR line is a difference
+    (extra words on the OCR line, such as an SKU beside a batch, are ignored).
+
+    exact is True only when stage 2 found the readings in agreement, nothing differs, and the lowest
+    word confidence is at least SUGGEST_MIN_CONF (or unknown)."""
     field = ai.get("field")
-    if field in TYPED_ONLY or not ai.get("clean"):
+    vlm_text = strip_label(field, ai.get("vlm_value") or "")
+    if not vlm_text:
         return None
+    ocr_text = strip_label(field, ai.get("ocr_value") or "")
+    vlm_words, ocr_words = _words(vlm_text), _words(ocr_text)
+    missing = sorted(vlm_words - ocr_words) if ocr_words else []
+    if field not in LIST_FIELDS and ocr_text:
+        # Spacing differs between the readings ('350 g' vs '350g'): the same value, not a difference.
+        if R.norm(vlm_text).replace(" ", "") in R.norm(ocr_text).replace(" ", ""):
+            missing = []
+    extra: list[str] = []
+    value = vlm_text
+    if field in LIST_FIELDS and ocr_words:
+        vlm_keys = {" ".join(R.norm(i).split()) for i in _items(vlm_text)}
+        extra_items = [i for i in _items(ocr_text) if " ".join(R.norm(i).split()) not in vlm_keys]
+        extra = sorted(ocr_words - vlm_words)
+        if extra_items:
+            value = ", ".join(_items(vlm_text) + extra_items)
     conf = ai.get("lowest_conf")
-    if conf is None or conf < SUGGEST_MIN_CONF:
-        return None
-    value = strip_label(field, ai.get("vlm_value") or "")
-    return value or None
+    confident = conf is None or conf >= SUGGEST_MIN_CONF
+    differs = missing + [w for w in extra if w not in missing]
+    exact = bool(ai.get("clean")) and not differs and confident
+    return {"value": value, "missing": differs, "exact": exact, "conf": conf}
 
 
-def decide_field(ai: dict, typed: str | None, unclear: bool, confirm: bool = False) -> dict | None:
-    """Return the check to write for one field, or None when the field stays unresolved.
+def suggestion(ai: dict) -> str | None:
+    info = suggestion_info(ai)
+    return info["value"] if info else None
 
-    ai: {"status", "cls", "clean", "lowest_conf", "field", "vlm_value", "ocr_value"} from the verification table.
-    typed: what the person typed in the human cell (the pre-filled suggestion counts as typed).
-    unclear: the person marked the field unclear.
-    confirm: the person ticked 'Confirm' on this field.
 
-    Safety fields: an untouched suggestion is not recorded; it needs the tick. An empty cell is never
-    accepted. Standard fields: an empty cell accepts the AI value for pass, ai_read or agreeing unchecked.
+def decide_field(ai: dict, typed: str | None) -> dict:
+    """The check to write for one field from what the Human cell holds (11 Nov 2026).
+
+    An empty cell is unclear. A value equal to the pre-filled suggestion is recorded as a confirmed
+    suggestion; any other value is recorded as typed (confirmed when it matches the AI value,
+    corrected when it differs). Passed fields are decided by save_photo, not here.
     """
-    if unclear:
+    value = (typed or "").strip()
+    if not value:
         return {"verdict": "unclear", "corrected_value": None, "source": "human_typed"}
-    safety = ai.get("cls", "standard") == "safety"
-    value = typed.strip() if typed is not None and typed.strip() else None
-    sugg = suggestion(ai)
-    if value and sugg and R.norm(value) == R.norm(sugg):
-        if safety and not confirm:
-            return None
+    info = suggestion_info(ai)
+    sugg = info["value"] if info else None
+    if sugg and R.norm(value) == R.norm(sugg):
         return {"verdict": "confirmed", "corrected_value": value, "source": CONFIRM_SOURCE}
-    if value:
-        aiv = ai_value(ai)
-        if aiv and R.norm(value) == R.norm(aiv):
-            return {"verdict": "confirmed", "corrected_value": value, "source": "human_typed"}
-        return {"verdict": "corrected", "corrected_value": value, "source": "human_typed"}
-    if confirm and sugg:
-        return {"verdict": "confirmed", "corrected_value": sugg, "source": CONFIRM_SOURCE}
-    if not safety and (ai.get("status") in ACCEPTABLE or (ai.get("status") == "unchecked" and ai.get("clean"))):
-        accepted = ai_value(ai)
-        if accepted:
-            return {"verdict": "confirmed", "corrected_value": accepted, "source": "ai_accepted"}
-    return None
+    aiv = ai_value(ai)
+    if aiv and R.norm(value) == R.norm(aiv):
+        return {"verdict": "confirmed", "corrected_value": value, "source": "human_typed"}
+    return {"verdict": "corrected", "corrected_value": value, "source": "human_typed"}
 
 
 def field_state(ai: dict, decided: dict | None) -> str:
@@ -134,6 +170,8 @@ def field_state(ai: dict, decided: dict | None) -> str:
         return "pass"
     if decided is None:
         return "open"
+    if decided.get("verdict") == "unclear":
+        return "open"  # unclear stays in the queue until someone records a value (added 11 Nov 2026)
     recorded = decided.get("ai_status")
     if recorded is not None and recorded != status:
         return "open"
@@ -263,7 +301,7 @@ def photo_views(conn, folder: Path, only_open: bool = True) -> list[dict]:
             state = field_state(a, decided)
             # A passed field needs nothing, so it is never pre-filled.
             fields[f] = {**full, "state": state, "decided": decided,
-                         "suggestion": None if state == "pass" else suggestion(full)}
+                         "suggestion": suggestion(full), "suggestion_info": suggestion_info(full)}
         view = {"filename": name, "digest": digest, "sku": _sku_from_name(name),
                 "ocr_lines": _ocr_text(conn, name, digest), "vlm": _vlm_row(conn, name, digest),
                 "line_rows": _ocr_line_rows(conn, name, digest),
@@ -283,12 +321,19 @@ def _sku_from_name(name: str) -> str:
 
 # ---------------------------------------------------------------- store writes
 
-def save_photo(conn, view: dict, reviewer: str, inputs: dict[str, dict], folder: Path) -> list[int]:
-    """Write the decisions for one photo. inputs: {field: {"typed": str|None, "unclear": bool}}.
+def _typed(given) -> str:
+    """The Human cell's text. Accepts the plain string or the older {'typed': ...} form."""
+    if isinstance(given, dict):
+        given = given.get("typed")
+    return (given or "").strip()
 
-    A field is written when the person typed or marked it, or when it is open and its cell is empty
-    and the AI status allows acceptance. Nothing else is written. Refuses a stale photo: the file on
-    disk must still have the hash the view was built from."""
+
+def save_photo(conn, view: dict, reviewer: str, inputs: dict, folder: Path) -> list[int]:
+    """Write the decisions for one photo, all at once (Save is the decision). inputs: {field: text}.
+
+    Per field: a value is recorded; an empty cell is recorded as unclear, so a field nobody read
+    stays in the queue. A passed field is recorded only when it is edited. A field whose cell still
+    shows its latest decision records nothing. Nothing is written if the photo changed on disk."""
     if not reviewer.strip():
         raise ValueError("a reviewer name is required")
     on_disk = folder / view["filename"]
@@ -297,23 +342,18 @@ def save_photo(conn, view: dict, reviewer: str, inputs: dict[str, dict], folder:
     ids = []
     for f in FIELDS:
         field = view["fields"][f]
-        given = inputs.get(f, {})
-        typed, unclear = given.get("typed"), bool(given.get("unclear"))
-        confirm = bool(given.get("confirm")) and f not in TYPED_ONLY
-        has_typed = bool(typed and typed.strip())
-        if field["state"] == "pass" and not (has_typed or unclear):
-            continue  # nothing to decide for a passed field
-        if field["state"] == "decided" and not (has_typed or unclear or confirm):
-            continue  # an empty cell on a decided field keeps the earlier decision
-        if field["state"] == "decided" and not unclear and field["decided"]["verdict"] != "unclear" \
-                and has_typed and field["decided"]["corrected_value"] is not None \
-                and R.norm(typed) == R.norm(field["decided"]["corrected_value"]):
+        typed = _typed(inputs.get(f))
+        info = field.get("suggestion_info")
+        same_as_suggestion = bool(typed and info and R.norm(typed) == R.norm(info["value"]))
+        decided = field.get("decided")
+        if field["state"] == "pass" and not (typed and not same_as_suggestion):
+            continue  # a passed field needs nothing unless it is edited
+        if decided and decided["verdict"] != "unclear" and decided["corrected_value"] is not None \
+                and typed and R.norm(typed) == R.norm(decided["corrected_value"]):
             continue  # same value as the latest decision: nothing new to record
-        if field["state"] == "open" and not (has_typed or unclear or confirm) and field.get("cls") == "safety":
-            continue  # safety fields are never decided by an empty cell
-        decision = decide_field(field, typed, unclear, confirm)
-        if decision is None:
-            continue
+        if decided and decided["verdict"] == "unclear" and not typed:
+            continue  # still unclear: nothing new to record
+        decision = decide_field(field, typed)
         ids.append(label_store.record_manual_check(
             conn, sku=view["sku"], filename=view["filename"], file_hash=view["digest"], field=f,
             verdict=decision["verdict"], reviewer=reviewer, corrected_value=decision["corrected_value"],

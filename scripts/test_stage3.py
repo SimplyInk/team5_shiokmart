@@ -26,45 +26,28 @@ def ai(status, vlm=None, ocr=None):
 
 
 class DecideField(unittest.TestCase):
-    def test_empty_cell_accepts_pass_and_ai_read(self):
-        for status in ("pass", "ai_read"):
-            d = D.decide_field(ai(status, vlm="Fried Prawn 200g"), None, False)
-            self.assertEqual(d, {"verdict": "confirmed", "corrected_value": "Fried Prawn 200g",
-                                 "source": "ai_accepted"}, status)
+    """One Human cell (11 Nov 2026): empty = unclear; a value is recorded as typed, or as a confirmed
+    suggestion when it equals the pre-fill."""
 
-    def test_empty_cell_stays_unresolved_for_other_statuses(self):
-        for status in ("conflict", "ambiguous", "missing", "expired", "low_conf", "unchecked"):
-            self.assertIsNone(D.decide_field(ai(status, vlm="x", ocr="x"), "", False), status)
-            self.assertIsNone(D.decide_field(ai(status, vlm="x"), None, False), status)
+    def test_empty_cell_is_unclear(self):
+        self.assertEqual(D.decide_field(ai("unchecked", vlm="gluten, milk"), "")["verdict"], "unclear")
+        self.assertEqual(D.decide_field(ai("conflict", vlm="x"), None)["verdict"], "unclear")
 
-    def test_empty_cell_accepts_unchecked_only_when_readings_agreed(self):
-        agreed = {"status": "unchecked", "clean": True, "vlm_value": "Salt, garlic", "ocr_value": "Salt, garlic"}
-        d = D.decide_field(agreed, "", False)
-        self.assertEqual(d, {"verdict": "confirmed", "corrected_value": "Salt, garlic", "source": "ai_accepted"})
-        not_agreed = {"status": "unchecked", "clean": False, "vlm_value": "Salt", "ocr_value": "Salt, garlic"}
-        self.assertIsNone(D.decide_field(not_agreed, None, False))
+    def test_value_equal_to_the_suggestion_is_a_confirmed_suggestion(self):
+        d = D.decide_field({"field": "allergens_contains", "cls": "safety", "status": "unchecked", "clean": True,
+                            "lowest_conf": 90.0, "vlm_value": "gluten, milk", "ocr_value": "gluten, milk"},
+                           "gluten, milk")
+        self.assertEqual(d, {"verdict": "confirmed", "corrected_value": "gluten, milk",
+                             "source": "human_confirmed_suggestion"})
 
-    def test_empty_cell_with_no_value_is_unresolved_even_when_pass(self):
-        self.assertIsNone(D.decide_field(ai("pass"), None, False))
+    def test_value_equal_to_the_ai_value_is_confirmed(self):
+        # The pre-fill is the AI value with its label removed, so a value equal to it counts as the suggestion.
+        d = D.decide_field(ai("conflict", vlm="Keep refrigerated 0-4C"), "keep refrigerated 0-4c")
+        self.assertEqual((d["verdict"], d["source"]), ("confirmed", "human_confirmed_suggestion"))
 
-    def test_typed_value_matching_ai_is_confirmed_by_human(self):
-        d = D.decide_field(ai("conflict", vlm="Keep refrigerated 0-4C"), "keep refrigerated 0-4c", False)
-        self.assertEqual(d["verdict"], "confirmed")
-        self.assertEqual(d["source"], "human_typed")
-
-    def test_typed_value_differing_from_ai_is_corrected(self):
-        d = D.decide_field(ai("conflict", vlm="frozen"), "Keep refrigerated", False)
-        self.assertEqual(d, {"verdict": "corrected", "corrected_value": "Keep refrigerated",
-                             "source": "human_typed"})
-
-    def test_typed_value_overrides_an_ai_pass(self):
-        d = D.decide_field(ai("pass", vlm="200g"), "250g", False)
-        self.assertEqual(d["verdict"], "corrected")
-        self.assertEqual(d["corrected_value"], "250g")
-
-    def test_unclear_is_recorded_and_wins(self):
-        self.assertEqual(D.decide_field(ai("pass", vlm="x"), "x", True),
-                         {"verdict": "unclear", "corrected_value": None, "source": "human_typed"})
+    def test_value_differing_from_the_ai_is_corrected(self):
+        d = D.decide_field(ai("conflict", vlm="Keep refrigerated 0-4C"), "Keep frozen")
+        self.assertEqual((d["verdict"], d["source"]), ("corrected", "human_typed"))
 
 
 class FieldState(unittest.TestCase):
@@ -143,69 +126,80 @@ class StoreCycle(unittest.TestCase):
         self.assertEqual(v["fields"]["storage"]["state"], "open")
         self.assertEqual(v["fields"]["halal"]["state"], "pass")
 
-    def test_empty_save_writes_nothing_and_leaves_fields_open(self):
+    def test_empty_save_records_open_fields_as_unclear(self):
         v = self.views()[0]
         ids = D.save_photo(self.conn, v, "Shanli", {}, self.folder)
-        fields_written = {self.conn.execute("SELECT field FROM manual_checks WHERE id=?", (i,)).fetchone()[0]
-                          for i in ids}
-        # open fields with an empty cell and AI status not in ('pass','ai_read') stay unresolved
-        self.assertEqual(fields_written, set())
+        rows = dict(self.conn.execute(
+            "SELECT field, verdict FROM manual_checks WHERE id IN (%s)" % ",".join("?" * len(ids)), ids).fetchall())
+        # passed fields are not recorded; every open field is unclear
+        self.assertNotIn("halal", rows)
+        self.assertEqual(rows.get("storage"), "unclear")
+        self.assertEqual(rows.get("allergens_contains"), "unclear")
         after = self.views()[0]
-        self.assertEqual(after["fields"]["storage"]["state"], "open")
-        self.assertEqual(after["fields"]["allergens_contains"]["state"], "open")
+        self.assertEqual(after["fields"]["storage"]["state"], "open")  # unclear stays in the queue
 
-    def test_typed_values_resolve_the_photo(self):
+    def test_empty_save_does_not_overwrite_an_earlier_unclear(self):
         v = self.views()[0]
-        inputs = {
-            "allergens_contains": {"typed": "Crustacean"},
-            "allergens_may_contain": {"unclear": True},
-            "ingredients": {"typed": "Prawn, salt"},
-            "best_before": {"typed": "08/2026"},
-            "storage": {"typed": "Keep refrigerated 0-4C"},
-        }
+        D.save_photo(self.conn, v, "Shanli", {}, self.folder)
+        v = self.views()[0]
+        self.assertEqual(D.save_photo(self.conn, v, "Shanli", {}, self.folder), [])
+
+    def test_typed_values_are_recorded_and_the_rest_stay_unclear(self):
+        v = self.views()[0]
+        inputs = {"allergens_contains": "Crustacean", "allergens_may_contain": "",
+                  "ingredients": "Prawn, salt", "best_before": "08/2026", "storage": "Keep refrigerated 0-4C"}
         D.save_photo(self.conn, v, "Shanli", inputs, self.folder)
-        self.assertEqual(self.views(), [])  # every field decided, so the photo leaves the queue
+        remaining = self.views()
+        self.assertEqual(len(remaining), 1)  # the empty field is unclear, so the photo stays in the queue
+        self.assertEqual(remaining[0]["fields"]["allergens_may_contain"]["decided"]["verdict"], "unclear")
 
     def test_typed_storage_is_recorded_with_its_ai_status(self):
         v = self.views()[0]
-        ids = D.save_photo(self.conn, v, "Shanli", {"storage": {"typed": "Keep refrigerated 0-4C"}}, self.folder)
+        ids = D.save_photo(self.conn, v, "Shanli", {"storage": "Keep refrigerated 0-4C"}, self.folder)
         rows = self.conn.execute("SELECT field, verdict, source, ai_status FROM manual_checks WHERE id IN (%s) "
-                                 "ORDER BY id" % ",".join("?" * len(ids)), ids).fetchall()
+                                 "AND field='storage' ORDER BY id" % ",".join("?" * len(ids)), ids).fetchall()
         self.assertEqual(rows, [("storage", "corrected", "human_typed", "conflict")])
+
+    def storage_rows(self, ids):
+        return self.conn.execute("SELECT COUNT(*) FROM manual_checks WHERE id IN (%s) AND field='storage'"
+                                 % ",".join("?" * len(ids)), ids).fetchone()[0] if ids else 0
 
     def test_latest_decision_wins_and_resaving_unchanged_writes_nothing(self):
         v = self.views()[0]
-        first = D.save_photo(self.conn, v, "Shanli", {"storage": {"typed": "Ambient"}}, self.folder)
-        self.assertEqual(len(first), 1)
+        first = D.save_photo(self.conn, v, "Shanli", {"storage": "Ambient"}, self.folder)
+        self.assertEqual(self.storage_rows(first), 1)
         v = self.views()[0]
         self.assertEqual(v["fields"]["storage"]["state"], "decided")
         self.assertEqual(v["fields"]["storage"]["decided"]["corrected_value"], "Ambient")
-        # same value again, and an empty cell: nothing new is recorded
-        self.assertEqual(D.save_photo(self.conn, v, "Shanli", {"storage": {"typed": "Ambient"}}, self.folder), [])
-        self.assertEqual(D.save_photo(self.conn, v, "Shanli", {"storage": {"typed": ""}}, self.folder), [])
+        # the same value again: nothing new is recorded for storage
+        self.assertEqual(self.storage_rows(D.save_photo(self.conn, v, "Shanli", {"storage": "Ambient"}, self.folder)), 0)
         # a revised value is a new row, and it becomes the current decision
-        second = D.save_photo(self.conn, v, "Shanli", {"storage": {"typed": "Keep refrigerated 0-4C"}}, self.folder)
-        self.assertEqual(len(second), 1)
+        second = D.save_photo(self.conn, v, "Shanli", {"storage": "Keep refrigerated 0-4C"}, self.folder)
+        self.assertEqual(self.storage_rows(second), 1)
         v = self.views()[0]
         self.assertEqual(v["fields"]["storage"]["decided"]["corrected_value"], "Keep refrigerated 0-4C")
+        # clearing the cell records unclear: the cell shows what was saved, so emptying it is a change
+        third = D.save_photo(self.conn, v, "Shanli", {"storage": ""}, self.folder)
+        self.assertEqual(self.storage_rows(third), 1)
+        self.assertEqual(self.views()[0]["fields"]["storage"]["decided"]["verdict"], "unclear")
         rows = self.conn.execute("SELECT COUNT(*) FROM manual_checks WHERE file_hash=? AND field='storage'",
                                  (self.digest,)).fetchone()[0]
-        self.assertEqual(rows, 2)
+        self.assertEqual(rows, 3)
 
     def test_changed_photo_is_refused(self):
         v = self.views()[0]
         self.photo.write_bytes(b"changed bytes")
         with self.assertRaises(ValueError):
-            D.save_photo(self.conn, v, "Shanli", {"storage": {"typed": "x"}}, self.folder)
+            D.save_photo(self.conn, v, "Shanli", {"storage": "x"}, self.folder)
 
     def test_no_reviewer_is_refused(self):
         v = self.views()[0]
         with self.assertRaises(ValueError):
-            D.save_photo(self.conn, v, "  ", {"storage": {"typed": "x"}}, self.folder)
+            D.save_photo(self.conn, v, "  ", {"storage": "x"}, self.folder)
 
     def test_manual_checks_stay_append_only(self):
         v = self.views()[0]
-        ids = D.save_photo(self.conn, v, "Shanli", {"storage": {"typed": "x"}}, self.folder)
+        ids = D.save_photo(self.conn, v, "Shanli", {"storage": "x"}, self.folder)
         with self.assertRaises(Exception):
             self.conn.execute("UPDATE manual_checks SET reviewer='x' WHERE id=?", (ids[0],))
         with self.assertRaises(Exception):
@@ -219,7 +213,7 @@ class StoreCycle(unittest.TestCase):
 
     def test_rule_version_change_reopens_only_changed_statuses(self):
         v = self.views()[0]
-        D.save_photo(self.conn, v, "Shanli", {"storage": {"typed": "Keep refrigerated 0-4C"}}, self.folder)
+        D.save_photo(self.conn, v, "Shanli", {"storage": "Keep refrigerated 0-4C"}, self.folder)
         # the same photo, re-analysed under a new rule version, where storage now reads as 'ai_read'
         self.conn.execute("UPDATE verification SET status='ai_read' WHERE file_hash=? AND field='storage'",
                           (self.digest,))
@@ -230,7 +224,8 @@ class StoreCycle(unittest.TestCase):
 
 
 class Suggestion(unittest.TestCase):
-    """Pre-fill and the safety tick (stage 3 spec: pre-fill, source human_confirmed_suggestion)."""
+    """Best-effort pre-fill for every field (11 Nov 2026). Every safety field needs a tick; a standard
+    field is recorded on Save only when untouched and exact."""
 
     def ai(self, field="allergens_contains", cls="safety", **kw):
         base = {"field": field, "cls": cls, "status": "unchecked", "clean": True, "lowest_conf": 87.0,
@@ -238,64 +233,79 @@ class Suggestion(unittest.TestCase):
         base.update(kw)
         return base
 
-    def test_clean_confident_value_is_suggested(self):
-        self.assertEqual(D.suggestion(self.ai()), "gluten, milk")
+    def test_agreeing_confident_value_is_suggested_and_exact(self):
+        info = D.suggestion_info(self.ai())
+        self.assertEqual(info["value"], "gluten, milk")
+        self.assertTrue(info["exact"])
 
-    def test_below_80_is_not_suggested(self):
-        self.assertIsNone(D.suggestion(self.ai(lowest_conf=79.0)))
+    def test_below_80_is_suggested_but_not_exact(self):
+        info = D.suggestion_info(self.ai(lowest_conf=79.0))
+        self.assertEqual(info["value"], "gluten, milk")
+        self.assertFalse(info["exact"])
 
-    def test_disagreeing_readings_are_not_suggested(self):
-        self.assertIsNone(D.suggestion(self.ai(clean=False)))
+    def test_disagreeing_readings_are_suggested_but_not_exact(self):
+        self.assertFalse(D.suggestion_info(self.ai(clean=False))["exact"])
 
-    def test_halal_and_best_before_are_never_suggested(self):
-        self.assertIsNone(D.suggestion(self.ai(field="halal", vlm_value="Certified — MUIS")))
-        self.assertIsNone(D.suggestion(self.ai(field="best_before", vlm_value="04/2027")))
+    def test_vlm_word_missing_from_ocr_is_listed(self):
+        info = D.suggestion_info(self.ai(vlm_value="gluten, milk, egg", ocr_value="gluten, milk"))
+        self.assertEqual(info["missing"], ["egg"])
+        self.assertFalse(info["exact"])
+
+    def test_list_pre_fill_keeps_the_bigger_set_and_flags_the_extra_item(self):
+        info = D.suggestion_info(self.ai(field="ingredients", vlm_value="Wheat flour, sugar",
+                                         ocr_value="Ingredients: Wheat flour, sugar, egg"))
+        self.assertEqual(info["value"], "Wheat flour, sugar, egg")
+        self.assertIn("egg", info["missing"])
+        self.assertFalse(info["exact"])
+
+    def test_list_item_only_the_vlm_has_is_kept_and_flagged(self):
+        info = D.suggestion_info(self.ai(vlm_value="gluten, milk, egg", ocr_value="gluten, milk"))
+        self.assertEqual(info["value"], "gluten, milk, egg")
+        self.assertIn("egg", info["missing"])
+
+    def test_label_words_are_not_differences(self):
+        for field, vlm, ocr in [("batch", "A5196", "BATCH: A5196 | SKU ‘SM-1004"),
+                                ("storage", "Storage: Keep refrigerated 0-4°C", "Keep refrigerated 0-4°C"),
+                                ("net_weight", "NET WEIGHT: 350g", "NET WEIGHT: 350g")]:
+            info = D.suggestion_info(self.ai(field=field, cls="standard", vlm_value=vlm, ocr_value=ocr))
+            self.assertEqual(info["missing"], [], field)
+        self.assertEqual(D.suggestion_info(self.ai(field="batch", cls="standard", vlm_value="A5196",
+                                                   ocr_value="BATCH: A5196 | SKU ‘SM-1004"))["value"], "A5196")
+
+    def test_single_value_keeps_vlm_wording(self):
+        info = D.suggestion_info(self.ai(field="net_weight", cls="standard", vlm_value="350g", ocr_value="350 g"))
+        self.assertEqual(info["value"], "350g")
+        self.assertEqual(info["missing"], [])
+
+    def test_halal_and_best_before_are_pre_filled_too(self):
+        self.assertEqual(D.suggestion(self.ai(field="halal", vlm_value="Certified — MUIS")), "Certified — MUIS")
+        self.assertEqual(D.suggestion(self.ai(field="best_before", vlm_value="BEST BEFORE: 04/2027")), "04/2027")
 
     def test_label_word_is_stripped_before_suggesting(self):
-        ai = self.ai(field="best_before", cls="safety", vlm_value="BEST BEFORE: 04/2027")
-        self.assertIsNone(D.suggestion(ai))  # batch-dependent: not suggested at all
-        ai = self.ai(field="storage", vlm_value="Storage: Keep refrigerated 0-4°C")
-        self.assertEqual(D.suggestion(ai), "Keep refrigerated 0-4°C")
+        self.assertEqual(D.suggestion(self.ai(field="storage", vlm_value="Storage: Keep refrigerated 0-4°C")),
+                         "Keep refrigerated 0-4°C")
 
     def test_may_contain_is_not_read_as_contains(self):
         self.assertEqual(D.strip_label("allergens_contains", "May contain: milk"), "May contain: milk")
         self.assertEqual(D.strip_label("allergens_may_contain", "May contain traces of nuts, sesame and gluten."),
                          "traces of nuts, sesame and gluten.")
 
+    def test_label_stripped_whatever_the_case_spacing_or_punctuation(self):
+        for raw in ["NET WEIGHT: 350g", "net  weight: 350g", "Net-Weight: 350g", "NET\nWEIGHT: 350g",
+                    "net_weight 350g", "Net weight 350g"]:
+            self.assertEqual(D.strip_label("net_weight", raw), "350g", raw)
+        self.assertEqual(D.strip_label("best_before", "BEST-BEFORE: 04/2027"), "04/2027")
+        self.assertEqual(D.strip_label("storage", "STORAGE: Keep refrigerated"), "Keep refrigerated")
+
+    def test_batch_label_variants_are_stripped(self):
+        for raw in ["batch no. A5196", "BATCH NO: A5196", "Batch Number A5196", "batch: A5196", "LOT NO A5196"]:
+            self.assertEqual(D.strip_label("batch", raw), "A5196", raw)
+
+    def test_label_word_inside_the_value_is_not_removed(self):
+        self.assertEqual(D.strip_label("storage", "Keep refrigerated, store in fridge"),
+                         "Keep refrigerated, store in fridge")
+
     def test_bare_label_word_is_left_alone(self):
         self.assertEqual(D.strip_label("batch", "BATCH:"), "BATCH:")
 
-    def test_untouched_prefill_on_safety_field_records_nothing(self):
-        self.assertIsNone(D.decide_field(self.ai(), "gluten, milk", False, confirm=False))
 
-    def test_tick_on_safety_field_records_the_suggestion(self):
-        res = D.decide_field(self.ai(), "gluten, milk", False, confirm=True)
-        self.assertEqual(res, {"verdict": "confirmed", "corrected_value": "gluten, milk",
-                               "source": "human_confirmed_suggestion"})
-
-    def test_tick_without_suggestion_records_nothing(self):
-        self.assertIsNone(D.decide_field(self.ai(clean=False), None, False, confirm=True))
-
-    def test_empty_safety_cell_is_never_accepted(self):
-        ai = self.ai(status="ai_read", clean=False, vlm_value="Certified — MUIS")
-        self.assertIsNone(D.decide_field(ai, None, False))
-        self.assertIsNone(D.decide_field(self.ai(), None, False))
-
-    def test_halal_empty_is_never_accepted_even_as_ai_read(self):
-        ai = self.ai(field="halal", status="ai_read", clean=False, vlm_value="Certified — MUIS")
-        self.assertIsNone(D.decide_field(ai, None, False))
-
-    def test_typed_value_different_from_suggestion_is_corrected(self):
-        res = D.decide_field(self.ai(), "gluten, milk, egg", False, confirm=False)
-        self.assertEqual(res["verdict"], "corrected")
-        self.assertEqual(res["source"], "human_typed")
-
-    def test_standard_empty_pass_still_accepted(self):
-        ai = {"field": "storage", "cls": "standard", "status": "pass", "clean": True, "vlm_value": "Ambient"}
-        res = D.decide_field(ai, None, False)
-        self.assertEqual(res["source"], "ai_accepted")
-
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -262,5 +262,49 @@ class OcrMisreads(unittest.TestCase):
         self.assertEqual(res.status, "conflict")
 
 
+
+class IngredientsHeader(unittest.TestCase):
+    """SM-1006: the 'INGREDIENTS:' header read at 38% on its own line; the list itself reads at 93-95%.
+    The header word must not make the whole list low confidence (added 11 Nov 2026)."""
+
+    def lines(self, header_conf):
+        return [r.Line(1, "INGREDIENTS:", header_conf, ((("INGREDIENTS:", header_conf),))),
+                r.Line(2, "Salt, garlic, pandan", 93.0, (("Salt,", 93.0), ("garlic,", 94.0), ("pandan", 93.0))),
+                r.Line(3, "extract", 95.0, (("extract", 95.0),)),
+                r.Line(4, "ALLERGEN INFO: Contains none", 96.0, (("ALLERGEN", 96.0),))]
+
+    def test_low_header_word_does_not_flag_the_list(self):
+        res = r.ingredients(self.lines(38.0), "Salt, garlic, pandan extract")
+        self.assertEqual(res.status, "unchecked")  # safety field, readings agree: needs a person, not low_conf
+        self.assertEqual(res.reason, "readings agree")
+        self.assertEqual(res.lowest_conf, 93.0)
+
+    def test_low_word_in_the_list_still_flags_it(self):
+        lines = self.lines(38.0)
+        lines[2] = r.Line(3, "extract", 45.0, (("extract", 45.0),))
+        res = r.ingredients(lines, "Salt, garlic, pandan extract")
+        self.assertEqual(res.status, "low_conf")
+        self.assertEqual(res.evidence_line_id, 1)
+
+    def test_list_citation_points_at_the_header_line(self):
+        res = r.ingredients(self.lines(38.0), "Salt, garlic, pandan extract")
+        self.assertEqual(res.evidence_line_id, 1)
+
+
+
+class BatchHeader(unittest.TestCase):
+    """SM-1004: 'BATCH:' and the SKU read low; the batch code itself reads high. Only the code counts (11 Nov 2026)."""
+
+    def test_low_label_word_and_sku_do_not_flag_the_batch(self):
+        line = r.Line(1, "BATCH: A5196 | SKU ‘SM-1004", 40.0,
+                      (("BATCH:", 45.0), ("A5196", 94.0), ("|", 90.0), ("SKU", 50.0), ("‘SM-1004", 38.0)))
+        res = r.batch([line], "A5196")
+        self.assertEqual(res.status, "pass")  # a clean standard field passes
+        self.assertEqual(res.lowest_conf, 94.0)
+
+    def test_low_word_in_the_batch_code_still_flags_it(self):
+        line = r.Line(1, "BATCH: A5196", 40.0, (("BATCH:", 94.0), ("A5196", 40.0)))
+        self.assertEqual(r.batch([line], "A5196").status, "low_conf")
+
 if __name__ == "__main__":
     unittest.main()

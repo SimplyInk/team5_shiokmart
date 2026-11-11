@@ -50,11 +50,20 @@ No accept-all button. Each field is decided on its own.
 
 ## 5b. Pre-fill and Confirm (added 11 Nov 2026)
 
-- A field is pre-filled only when all of these hold: stage 2 marks the readings as agreeing (`clean`); the lowest word confidence of the value's line is **80 or more** (provisional); the field is not halal or best before; and the field is not `pass` (a passed field needs nothing).
-- The pre-filled value is the VLM value with a leading label word removed (for example `BEST BEFORE:`, `Contains:`, `Storage:`). The label words are listed per field in the code. A label word is removed only at the start of the value, and the longest label is tried first, so `May contain:` is never read as `Contains:`.
-- Agreement is decided by stage 2. Stage 3 does not do fuzzy matching. A near match that isn't exact is a conflict, not a suggestion.
-- Pre-fill never changes the stored status. A pre-filled value is recorded only when the reviewer types it, ticks Confirm, or saves an untouched standard field.
-- Pre-filled values are shown with the hint "pre-filled from the readings: keep, edit, or tick Confirm".
+- **Every field is pre-filled, on a best-effort basis:** the VLM's wording with a leading label word removed (for example `BEST BEFORE:`, `Contains:`, `Storage:`). Halal and best before are included. Passed fields show their value too.
+- Label words are removed only at the start of the value, longest first, so `May contain:` is never read as `Contains:`. Matching ignores case, and any run of spaces, line breaks, hyphens, dots or underscores between the words of a label (`NET-WEIGHT`, `net  weight`, `NET\nWEIGHT`). `batch no.` and `batch number` are batch labels.
+- **Exact** means stage 2 found the readings in agreement, every word of the value is on the OCR evidence line, and the lowest word confidence is 80 or more (provisional). Otherwise the suggestion is not exact.
+- **Label words are not differences.** Words that name the field (Storage, Net weight, Batch, SKU, Contains, Best before and the like) are removed from both readings before comparing. Spacing is ignored for single values (`350 g` and `350g` agree).
+- **Lists** (ingredients, allergens): the pre-fill keeps the bigger set. An item only the OCR line has is added to the pre-fill and listed as a difference, so `egg` is never dropped. An item only the VLM has is kept and listed too.
+- **Single values** (batch, SKU, weight, best before, halal, product name, storage): the pre-fill is the VLM wording. Only a VLM word missing from the OCR line counts as a difference. Extra words on the OCR line (an SKU beside a batch) are ignored.
+- The differences are listed beside the cell as "readings differ on: …". An intersection is not used, because it would drop a word one reading has (for example `egg`).
+- **Recording:**
+  - A **Confirm** tick records the suggestion (source `human_confirmed_suggestion`). Every field that has a suggestion gets the tick, including safety fields, halal and best before.
+  - An untouched standard field is recorded on Save only when it is exact. An untouched safety field, or a non-exact field, records nothing without the tick.
+  - A typed value equal to the suggestion is treated like an untouched pre-fill (the page cannot tell them apart), so it needs the tick when the field is not exact.
+  - A passed field records nothing unless it is edited to a different value, or marked unclear.
+- The empty-cell rules in section 5 still apply to fields with no suggestion.
+- Known limitation: a word the OCR line has and the VLM lacks is not caught. Safety fields always need the tick, so a person still looks at the photo.
 
 ## 5. Human column rules
 
@@ -70,7 +79,8 @@ Human has the veto. Each cell does one of four things:
 | Empty | any safety field, with no tick | **Unresolved.** Nothing is recorded. Safety fields are never accepted by an empty cell (changed 11 Nov 2026). |
 | Empty, **Confirm** ticked, a suggestion exists | any field except halal and best before | `confirmed`, with the suggestion stored; source `human_confirmed_suggestion` |
 | Empty | `conflict`, `ambiguous`, `missing`, `expired`, `low_conf`, or any other status without a suggestion | **Unresolved.** Nothing is recorded. The photo stays in the queue. |
-| "Unclear" marked | any | `unclear`; no value |
+| "Unclear" marked | any | `unclear`; no value. The field stays open and the photo stays in the queue until a value is recorded (added 11 Nov 2026) |
+| Typed value **and** "Unclear" marked | any | Refused. Nothing is saved for the photo until one of them is cleared (added 11 Nov 2026) |
 
 Notes:
 - Halal is typed only (or marked unclear). An empty halal cell is never accepted, even when the status is `ai_read`, and it gets no Confirm tick. The chatbot does not answer "halal" from an `ai_read` mark until a person types the confirmed value. (Changed 11 Nov 2026 to match the handoff; it was accepted by an empty cell before.)
@@ -129,7 +139,7 @@ Stage 3 does not update or delete rows.
 *Status: implemented (`scripts/test_stage3.py`).*
 
 - Human cell rules, one test per row of the table in section 5.
-- Pre-fill and Confirm (section 5b): threshold 80; halal and best before never pre-filled; label words stripped; `May contain` not read as `Contains`; an untouched safety pre-fill records nothing; a Confirm tick records `human_confirmed_suggestion`; an empty halal cell is never accepted; passed fields are not pre-filled.
+- Pre-fill and Confirm (section 5b): best-effort pre-fill for every field; exact threshold 80; label words stripped; `May contain` not read as `Contains`; an untouched safety pre-fill records nothing; a Confirm tick records `human_confirmed_suggestion`; an empty halal cell is never accepted; passed fields are not pre-filled.
 - Empty cell on `conflict` stays in the queue; empty cell on `pass` or `ai_read` is recorded as `ai_accepted` with the AI value.
 - A corrected value is recorded as `corrected` and differs from the AI value; a matching typed value is `confirmed`.
 - Latest row per photo and field is the current decision; no update or delete is possible.
