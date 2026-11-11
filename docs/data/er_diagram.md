@@ -186,3 +186,45 @@ erDiagram
 - `policy_clause` comes from `data/docs/policies/returns_policy_v3_draft.txt`. The file is a DRAFT (Mar 2026, pending legal review). Its own note says the v2 policy, still on the website, gives a 14-day window for everything. Legal's instruction is to honour whichever version is more generous until the website changes. v2 is not in our data, so the policy answer must say which version it used.
 - `founder_brief` is the client's email of 25 Jun 2026. It is the source of the questions and the traps (halal, ingredients, expiry, refunds, double-listed SKUs, bundles). The email carries personal data in its headers (sender and recipient addresses). We store only the date, the subject and our summary, and never the addresses.
 - The 6 catalog SKUs with no label photo are exactly the `SMX-` codes (`SMX-205`, `SMX-357`, `SMX-612`, `SMX-672`, `SMX-727`, `SMX-971`). Label lookups for these products must go through their `SM-` alias. The proposed `sku_alias` table is on hold. Its draft is archived in `.ai/archive/erd_sql_verified.md`, and it needs client confirmation.
+
+## Architecture layers: source, inferred relationships, implementation (added 12 Nov 2026)
+
+Four layers. Each arrow is a one-way build step. Nothing writes back to a layer below it.
+
+```mermaid
+flowchart TB
+  subgraph SSOT["1. Source of truth (read-only)"]
+    MYSQL[(MySQL shiokmart: catalog, orders, order_items, refunds)]
+    FILES[/3PL xlsx, courier CSV, reviews JSONL, policy TXT, emails/]
+    PHOTOS[/label photos: data/images/product_labels/]
+  end
+  subgraph REL["2. Inferred relationships (checked, not assumed)"]
+    R1[catalog.sku = order_items.sku]
+    R2[orders.order_id = refunds.order_id]
+    R3[courier order_ref SM-NNNNNN = orders.order_id]
+    R4[label photo SKU = catalog.sku]
+    R5[SMX-nnn twin of SM-nnnn by identical name: candidate only]
+    R6[BND-* in order_items, absent from catalog: gap]
+  end
+  subgraph IMPL["3. Implementation"]
+    SQLITE[(db/product_labels.db: stages 1 to 3 workspace, SQLite)]
+    FACTS[(verified_facts.fact / gap, MySQL)]
+    IDC[(verified_facts.identity_candidate, MySQL)]
+  end
+  subgraph SERVE["4. Chatbot (serving)"]
+    TOOLS[tools: live queries to MySQL for orders, refunds, catalog, 3PL]
+    LABEL[label answers: from fact only, with citation]
+  end
+  PHOTOS -->|stages 1 to 3, human decisions| SQLITE
+  SQLITE -->|stage 4 distil| FACTS
+  MYSQL --> R1 & R2 & R3 & R4 & R5 & R6
+  MYSQL -->|stage 4 candidates, read-only| IDC
+  FACTS --> LABEL
+  MYSQL --> TOOLS
+  R5 -.->|unconfirmed, not used| IDC
+```
+
+Notes:
+- Facts are kept only where a person has reviewed and chosen the statement (label fields). Live orders, refunds and stock are read from MySQL at question time, not copied.
+- The reader account cannot read `catalog.price`. That is a column grant on purpose, so prices are not used in answers.
+- Identity candidates (SMX twins, bundle codes) are recorded, not decided. They wait for a client or team confirmation.

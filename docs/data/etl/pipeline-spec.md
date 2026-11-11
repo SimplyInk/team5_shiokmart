@@ -1,6 +1,6 @@
 # Pipeline spec: per-source checks, quality findings, store separation
 
-Status: DRAFT for team sign-off. Nothing here is built yet.
+Status: DRAFT for team sign-off. Stages 1 to 4 for the label photos are built (stage 4 writes `db/stage4_build.db`). The other sources are not built yet. Parts of the halal mapping and the store layout are proposals.
 Companions: `stage1-spec.md` to `stage4-spec.md`, `../er_diagram.md`, `../../architecture/data_stores.md`.
 
 ## 1. Purpose

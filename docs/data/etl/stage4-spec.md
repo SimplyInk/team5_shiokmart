@@ -1,6 +1,6 @@
 # Stage 4: distil the finalised metadata for the RAG chatbot
 
-Status: DRAFT for team sign-off. Nothing here is built yet. Parts of the halal mapping and the store layout are proposals.
+Status: Built for the label facts (`scripts/stage4/distil.py`, writes `db/stage4_build.db`, 504 facts and 8 gaps on the 64 photos: the 8 gaps are the ambiguous day and month dates, not guessed; best before is stored as an ISO date, rule `2026-11-11.6` store). Publish to MySQL is built (`scripts/stage4/publish.py`, database `verified_facts` on the local MySQL, writer user with rights only there; the source `shiokmart` is refused by name and not writable by that user). Not yet built: the chatbot reading `verified_facts` (the `data.py` guard on `origin/main` approves only `shiokmart`), the tiebreak rules for other sources, and the vector index. The halal codes are confirmed by Shanli; team sign-off is pending. The batch key (§3b) and the store layout (§7) are still proposals until the client confirms the batch practice.
 Companion to `stage1-spec.md`, `stage2-spec.md` and `stage3-spec.md`.
 
 ## 1. Layers (agreed in outline 10 Nov 2026)
@@ -11,7 +11,7 @@ Companion to `stage1-spec.md`, `stage2-spec.md` and `stage3-spec.md`.
 | 1. Raw extract | OCR text and VLM values per photo, one flat file per photo | `outputs/stage1/` flat files, loaded into `db/product_labels.db` | Stage 1 scripts only |
 | 2. AI analysis | Rules compare OCR with VLM and flag each field (pass, ai_read, conflict, missing, ...) | `verification` table in `db/product_labels.db` | Stage 2 script only |
 | 3. Human verification | A person confirms, corrects or marks unclear each field | `manual_checks` (append-only) in `db/product_labels.db` | Review page only |
-| 4. Distil (this stage) | Tiebreak the finalised readings and sources into categorised facts | **New** store for the chatbot (`db/chatbot_facts.db` for now) | Stage 4 script only, rebuilt from layers 0–3 |
+| 4. Distil (this stage) | Tiebreak the finalised readings and sources into categorised facts | **New** store for the chatbot (`db/stage4_build.db` for now) | Stage 4 script only, rebuilt from layers 0–3 |
 | 5. Serve | RAG chatbot: SQL tools for facts, retrieval for free text | Reads layer 4 (and the SSOT for orders and refunds) | Never |
 
 Layer 4 is rebuilt from scratch each time. It is never edited by hand.
@@ -50,7 +50,7 @@ A SKU can have more than one batch, and the batches can have different expiry da
 - Customer answers cite the batch, for example "expiry 05/2027, batch B9028, from label_SM-1006.jpg".
 - Our data has no batch on the order lines, so the chatbot cannot name the customer's batch. It lists the batches we have photographed and says other batches may differ.
 
-## 3a. Halal mapping (draft, for team sign-off)
+## 3a. Halal mapping (four codes confirmed by Shanli, 11 Nov 2026; team sign-off pending)
 
 Stage 3 decides the wording on the label. Stage 4 turns it into one coded value. Only a human decision produces a fact.
 
@@ -69,6 +69,8 @@ Rules:
 
 ## 4. Output tables (draft)
 
+**Planned change (11 Nov 2026, proposal):** `gap` gets a `domain` column (label, catalogue, 3PL, review, policy, email) and a SKU-level row for links across domains, for example a catalogue SKU with no label photo (reason `no_photo`). Facts stay per category, each with its `source_kind`.
+
 ```
 fact           fact_id, sku, batch, category, value_norm, value_raw, source_kind,   -- source_kind: human_typed | ai_accepted | policy | catalogue
                decision_id, photo_file, photo_hash, line_id, rule_version, built_at
@@ -82,6 +84,8 @@ build_log      built_at, rule_version, counts_json
 Allergen and halal answers are built from the `fact` rows for the category. Never from the raw review text.
 
 ## 5. Vector index (free text only)
+
+**Status (11 Nov 2026): tentatively excluded.** The team has not reviewed the vector work (Chris's PR 28, open), and no use case for it has been agreed. Nothing here is built, and layer 4 does not depend on it. Revisit after team review.
 
 - Reviews (2,200), policies and emails only. Not label facts, not prices, not stock (ETL principle 5).
 - Each vector set stores the embedding model name and version with it. A model change means re-embedding everything (ETL principle 8).

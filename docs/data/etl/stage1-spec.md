@@ -295,8 +295,7 @@ their reasons, and a form for the verified value.
 - Gate: a safety-critical field with no current check is never `pass`.
 - Staleness: a changed photo drops its manual checks from the queue.
 - Export: an empty VLM set does not replace a non-empty output.
-- Existing gate tests: the 8 golden cases that now fail (T002, T003, T004, T007, T008, T009, T010,
-  T023) are kept as the spec. Their expectations change only with a human decision (D4).
+- Golden tests (`tests/test_golden.py`, `tests/golden_cases.json`) test chatbot answers. They belong to the chatbot stage, not stages 1 to 3, and are not part of this spec's done list (updated 11 Nov 2026).
 
 ---
 
@@ -320,7 +319,7 @@ their reasons, and a form for the verified value.
 - Every safety-critical field for every photo is either backed by a current manual check or in the
   review queue.
 - The export cannot empty a non-empty output.
-- The tests in section 7 pass, and the golden test results are explained in writing.
+- The tests in section 7 pass. Golden tests are for the chatbot stage and are not part of this list.
 - Spend is logged, and the total is within the per-member and team limits.
 
 ---

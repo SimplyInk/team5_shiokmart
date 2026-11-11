@@ -168,7 +168,7 @@ A photo is in the queue when any of its fields is not `pass`. The queue is a que
 
 ### 7.3 Summary
 
-A short report written with each run: counts per field and status, the number of photos in the queue, and the list of disagreements with the 40 manual checks.
+A short report written with each run: counts per field and status, the number of photos in the queue, and the decisions whose readings have changed since they were made (they reopen). The 40 legacy checks with no value are excluded (see stage 3 §5). The label data quality findings go in `docs/data/data_quality_report.md`, and are counted from the store.
 
 ---
 
@@ -219,7 +219,7 @@ Decided (9 Nov 2026):
 - Every safety field has a status and a reason.
 - No safety field is `pass` without a current manual check.
 - The 7 expired labels and the SM-1014 conflict are flagged.
-- The comparison with the 40 manual checks is written out, and its disagreements are explained.
+- The data quality report records the label traps, with counts taken from the store (updated 11 Nov 2026; the comparison with the 40 legacy checks is no longer needed because they are excluded).
 - Tests in section 9 pass.
 
 ## 11. Current rules (11 Nov 2026)
