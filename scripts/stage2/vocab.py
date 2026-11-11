@@ -75,19 +75,30 @@ def load_taxonomy(path: Path = TAXONOMY_FILE) -> dict:
     return cats
 
 
-def expand(category: str, cats: dict | None = None) -> set[str]:
-    """Every term under a category, including the terms of its children (for example seafood -> fish)."""
+def expand(category: str, cats: dict | None = None, _seen: tuple = ()) -> set[str]:
+    """Every term under a category, including the terms of its children (for example seafood -> fish).
+    Refuses a cycle (a category that is its own ancestor)."""
     cats = cats if cats is not None else ALLERGEN_TAXONOMY
+    if category in _seen:
+        raise ValueError(f"taxonomy cycle: {' -> '.join(_seen + (category,))}")
     out = set(cats[category]["terms"])
     for child in cats[category]["children"]:
-        out |= expand(child, cats)
+        out |= expand(child, cats, _seen + (category,))
     return out
 
 
 ALLERGEN_TAXONOMY = load_taxonomy()
 ALLERGEN_TERMS = frozenset(t for name in ALLERGEN_TAXONOMY for t in expand(name) | {_norm_term(name)})
 # Which top-level category each term belongs to, for flag text.
-ALLERGEN_CATEGORY = {t: name for name in ALLERGEN_TAXONOMY for t in expand(name)}
+# The most specific category that lists the term itself: 'salmon' -> 'fish' (not 'seafood'), 'seafood' -> 'seafood'.
+ALLERGEN_CATEGORY = {}
+for _name, _body in ALLERGEN_TAXONOMY.items():
+    for _t in _body["terms"]:
+        ALLERGEN_CATEGORY.setdefault(_t, _name)
+for _name in ALLERGEN_TAXONOMY:
+    for _child in ALLERGEN_TAXONOMY[_name]["children"]:
+        for _t in ALLERGEN_TAXONOMY[_child]["terms"]:
+            ALLERGEN_CATEGORY.setdefault(_t, _child)
 
 # Common ingredient and label words for food products. A seed, not a complete list.
 FOOD_SEED = frozenset({

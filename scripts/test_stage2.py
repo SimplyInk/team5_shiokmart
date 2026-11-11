@@ -319,6 +319,16 @@ class Taxonomy(unittest.TestCase):
     def test_terms_are_known_to_the_checks(self):
         self.assertEqual(r.VC.check_words("clams, prawns, salmon", r.VC.ALLERGEN_TERMS), [])
 
+    def test_a_child_term_maps_to_its_own_category_not_the_parent(self):
+        self.assertEqual(r.VC.ALLERGEN_CATEGORY["salmon"], "fish")
+        self.assertEqual(r.VC.ALLERGEN_CATEGORY["seafood"], "seafood")
+
+    def test_a_cycle_is_refused(self):
+        cats = {"a": {"terms": set(), "children": ["b"], "source": "s"},
+                "b": {"terms": set(), "children": ["a"], "source": "s"}}
+        with self.assertRaises(ValueError):
+            r.VC.expand("a", cats)
+
     def test_category_without_source_is_refused(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
