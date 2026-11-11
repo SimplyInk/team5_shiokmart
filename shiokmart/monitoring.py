@@ -59,24 +59,30 @@ def cost_by_thread(thread_id: str) -> dict[str, Any]:
 
         row = connection.execute(
             "SELECT COUNT(*), COALESCE(SUM(input_tokens), 0), "
-            "COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cost_usd), '0'), "
+            "COALESCE(SUM(output_tokens), 0), "
             "MIN(created_at), MAX(created_at) FROM requests WHERE thread_id = ?",
             (thread_id,),
         ).fetchone()
+
+        cost_rows = connection.execute(
+            "SELECT cost_usd FROM requests WHERE thread_id = ? AND cost_usd IS NOT NULL AND cost_usd != ''",
+            (thread_id,),
+        ).fetchall()
 
         tools = connection.execute(
             "SELECT DISTINCT tool FROM requests WHERE thread_id = ? AND tool != '' ORDER BY tool",
             (thread_id,),
         ).fetchall()
 
+    total_cost = sum((Decimal(str(r[0])) for r in cost_rows), Decimal("0.00"))
     return {
         "thread_id": thread_id,
         "request_count": row[0] if row else 0,
         "input_tokens": row[1] if row else 0,
         "output_tokens": row[2] if row else 0,
-        "cost_usd": str(sum((Decimal(c) for c in [row[3]] if row and row[3]), Decimal("0"))),
-        "first_request_at": datetime.fromtimestamp(row[4]).isoformat() if row and row[4] else None,
-        "last_request_at": datetime.fromtimestamp(row[5]).isoformat() if row and row[5] else None,
+        "cost_usd": str(total_cost),
+        "first_request_at": datetime.fromtimestamp(row[3]).isoformat() if row and row[3] else None,
+        "last_request_at": datetime.fromtimestamp(row[4]).isoformat() if row and row[4] else None,
         "tools_used": [t[0] for t in tools],
     }
 
@@ -124,9 +130,13 @@ def cost_by_session(session_id: str | None = None) -> dict[str, Any]:
 
         row = connection.execute(
             "SELECT COUNT(*), COALESCE(SUM(input_tokens), 0), "
-            "COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cost_usd), '0') "
+            "COALESCE(SUM(output_tokens), 0) "
             "FROM requests"
         ).fetchone()
+
+        cost_rows = connection.execute(
+            "SELECT cost_usd FROM requests WHERE cost_usd IS NOT NULL AND cost_usd != ''"
+        ).fetchall()
 
     thread_list = []
     for thread_id_row in threads:
@@ -134,13 +144,14 @@ def cost_by_session(session_id: str | None = None) -> dict[str, Any]:
         if thread_id:
             thread_list.append(cost_by_thread(thread_id))
 
+    total_cost = sum((Decimal(str(r[0])) for r in cost_rows), Decimal("0.00"))
     return {
         "session_id": session_id or "all",
         "thread_count": len(thread_list),
         "request_count": row[0] if row else 0,
         "input_tokens": row[1] if row else 0,
         "output_tokens": row[2] if row else 0,
-        "cost_usd": str(sum((Decimal(c) for c in [row[3]] if row and row[3]), Decimal("0"))),
+        "cost_usd": str(total_cost),
         "threads": thread_list,
     }
 
@@ -362,6 +373,6 @@ def spend_summary() -> dict[str, object]:
         "requests": row[0],
         "input_tokens": sum(call[0] for call in calls) if calls else 0,
         "output_tokens": sum(call[1] for call in calls) if calls else 0,
-        "cost_usd": str(sum((Decimal(call[2]) for call in calls), Decimal(0))),
+        "cost_usd": str(sum((Decimal(str(call[2])) for call in calls), Decimal("0.00"))),
         "reserved_calls": sum(1 for call in calls if call[3] != "completed") if calls else 0,
     }
