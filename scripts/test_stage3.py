@@ -228,5 +228,74 @@ class StoreCycle(unittest.TestCase):
         self.assertEqual(states["storage"], "open")
 
 
+
+class Suggestion(unittest.TestCase):
+    """Pre-fill and the safety tick (stage 3 spec: pre-fill, source human_confirmed_suggestion)."""
+
+    def ai(self, field="allergens_contains", cls="safety", **kw):
+        base = {"field": field, "cls": cls, "status": "unchecked", "clean": True, "lowest_conf": 87.0,
+                "vlm_value": "gluten, milk", "ocr_value": "gluten, milk"}
+        base.update(kw)
+        return base
+
+    def test_clean_confident_value_is_suggested(self):
+        self.assertEqual(D.suggestion(self.ai()), "gluten, milk")
+
+    def test_below_80_is_not_suggested(self):
+        self.assertIsNone(D.suggestion(self.ai(lowest_conf=79.0)))
+
+    def test_disagreeing_readings_are_not_suggested(self):
+        self.assertIsNone(D.suggestion(self.ai(clean=False)))
+
+    def test_halal_and_best_before_are_never_suggested(self):
+        self.assertIsNone(D.suggestion(self.ai(field="halal", vlm_value="Certified — MUIS")))
+        self.assertIsNone(D.suggestion(self.ai(field="best_before", vlm_value="04/2027")))
+
+    def test_label_word_is_stripped_before_suggesting(self):
+        ai = self.ai(field="best_before", cls="safety", vlm_value="BEST BEFORE: 04/2027")
+        self.assertIsNone(D.suggestion(ai))  # batch-dependent: not suggested at all
+        ai = self.ai(field="storage", vlm_value="Storage: Keep refrigerated 0-4°C")
+        self.assertEqual(D.suggestion(ai), "Keep refrigerated 0-4°C")
+
+    def test_may_contain_is_not_read_as_contains(self):
+        self.assertEqual(D.strip_label("allergens_contains", "May contain: milk"), "May contain: milk")
+        self.assertEqual(D.strip_label("allergens_may_contain", "May contain traces of nuts, sesame and gluten."),
+                         "traces of nuts, sesame and gluten.")
+
+    def test_bare_label_word_is_left_alone(self):
+        self.assertEqual(D.strip_label("batch", "BATCH:"), "BATCH:")
+
+    def test_untouched_prefill_on_safety_field_records_nothing(self):
+        self.assertIsNone(D.decide_field(self.ai(), "gluten, milk", False, confirm=False))
+
+    def test_tick_on_safety_field_records_the_suggestion(self):
+        res = D.decide_field(self.ai(), "gluten, milk", False, confirm=True)
+        self.assertEqual(res, {"verdict": "confirmed", "corrected_value": "gluten, milk",
+                               "source": "human_confirmed_suggestion"})
+
+    def test_tick_without_suggestion_records_nothing(self):
+        self.assertIsNone(D.decide_field(self.ai(clean=False), None, False, confirm=True))
+
+    def test_empty_safety_cell_is_never_accepted(self):
+        ai = self.ai(status="ai_read", clean=False, vlm_value="Certified — MUIS")
+        self.assertIsNone(D.decide_field(ai, None, False))
+        self.assertIsNone(D.decide_field(self.ai(), None, False))
+
+    def test_halal_empty_is_never_accepted_even_as_ai_read(self):
+        ai = self.ai(field="halal", status="ai_read", clean=False, vlm_value="Certified — MUIS")
+        self.assertIsNone(D.decide_field(ai, None, False))
+
+    def test_typed_value_different_from_suggestion_is_corrected(self):
+        res = D.decide_field(self.ai(), "gluten, milk, egg", False, confirm=False)
+        self.assertEqual(res["verdict"], "corrected")
+        self.assertEqual(res["source"], "human_typed")
+
+    def test_standard_empty_pass_still_accepted(self):
+        ai = {"field": "storage", "cls": "standard", "status": "pass", "clean": True, "vlm_value": "Ambient"}
+        res = D.decide_field(ai, None, False)
+        self.assertEqual(res["source"], "ai_accepted")
+
+
+
 if __name__ == "__main__":
     unittest.main()

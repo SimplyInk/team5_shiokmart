@@ -34,8 +34,8 @@ Stage 2 reads the store. It does not call any API.
 | storage category | **safety** | Sets the expiry threshold (ambient 30 days, chilled or frozen 14 days). |
 | product name | standard | Customers see it, but a wrong name is low harm and easy to spot. |
 | net weight | standard | Checked against the catalogue later (not in stage 2 v1). |
-| SKU | standard | Checked against the filename now; catalogue alias check later. |
-| batch | standard | Not used for any answer yet. |
+| SKU | standard | Checked against the filename (VLM check) and against the SKU printed in the OCR text. A different OCR SKU is a conflict. Catalogue alias check later. |
+| batch | standard | The value printed after the BATCH label in the OCR text, compared with the VLM value. Used on the review page; not yet used for any answer. |
 
 ---
 
@@ -124,7 +124,9 @@ Compared between OCR and VLM after normalising. Disagreement is `conflict`. Low-
 ### 4.6 Standard fields
 
 - **Product name, batch:** pass if the two readings agree after normalising, and no word is below the threshold. Otherwise `conflict` or `low_conf`.
-- **SKU:** `pass` only if the label SKU matches the filename SKU as a whole token (the existing check). A mismatch is `conflict`. SM-1052 is the current example.
+- **SKU:** `pass` when the SKU read from the OCR text matches the filename SKU, or when the VLM check says the label SKU matches the filename. A different SKU in the OCR text is `conflict`, and so is a label that prints two different SKUs. SM-1052 is the current example.
+- **Batch (added 11 Nov 2026):** the value after the `BATCH` label is the OCR reading. It must contain a digit, so the word `BATCH` is never a value. It is compared with the VLM value: agreement is `clean`, a difference is `conflict` (for example OCR `01624`, model `D1624`), a low-confidence line is `low_conf`. A label with two different batch codes is `conflict`. If the label has no `BATCH` label, the older presence check is used.
+- **Extraction (added 11 Nov 2026):** `scripts/stage2/ocr_meta.py` picks the SKU and batch out of the OCR lines. The SKU pattern is `SM-NNNN` or `SMX-NNN`, with or without the word `SKU`; curly quotes count as spaces.
 - **Net weight:** stage 2 v1 only checks that the two readings agree. The catalogue check comes later.
 
 ---
@@ -189,6 +191,7 @@ Decided (9 Nov 2026):
 | D2 | "Check" means a person records what the label says for a field in the review UI. |
 | D3 | Expiry is a comparison of the best-before date with a reference date. |
 | D4 | SKU aliases can be confirmed in the review UI by our team or the client, never by customers. Each alias is stored with its evidence. Until confirmed, both codes stay separate. |
+| S8 | (11 Nov 2026) Rule version `2026-11-11.1`: SKU and batch are read from the OCR text after their labels (`scripts/stage2/ocr_meta.py`), and compared as described in section 4. Every rule change bumps `RULE_VERSION` and re-runs stage 2; the store was re-verified on that date (backup first). |
 
 ---
 

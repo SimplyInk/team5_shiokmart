@@ -187,7 +187,7 @@ CREATE VIEW current_vlm_scans AS
 CHECK_FIELDS = ("halal", "expiry", "ingredients", "storage", "allergens",
                 "best_before", "allergens_contains", "allergens_may_contain",
                 "product_name", "net_weight", "batch", "sku")
-CHECK_SOURCES = ("human_typed", "ai_accepted")
+CHECK_SOURCES = ("human_typed", "ai_accepted", "human_confirmed_suggestion")
 VLM_FIELDS = [
     "product_name", "net_weight", "ingredients", "allergens_contains", "allergens_may_contain",
     "halal_status", "best_before", "batch", "sku", "storage",
@@ -438,8 +438,8 @@ def record_manual_check(conn: sqlite3.Connection, *, sku: str, filename: str, fi
         raise ValueError("a corrected verdict needs the corrected value")
     if source is not None and source not in CHECK_SOURCES:
         raise ValueError(f"source must be one of {CHECK_SOURCES}")
-    if source == "ai_accepted" and (verdict != "confirmed" or not corrected_value):
-        raise ValueError("an ai_accepted check must be confirmed and carry the accepted value")
+    if source in ("ai_accepted", "human_confirmed_suggestion") and (verdict != "confirmed" or not corrected_value):
+        raise ValueError(f"a {source} check must be confirmed and carry the value")
     if not reviewer.strip():
         raise ValueError("a reviewer name is required")
     cur = conn.execute(

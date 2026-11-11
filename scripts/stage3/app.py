@@ -9,6 +9,7 @@ Client photos and OCR text stay on this screen: nothing is logged, published or 
 
 from __future__ import annotations
 
+import html
 import sys
 from pathlib import Path
 
@@ -44,8 +45,9 @@ HINTS = {"halal": "What the label says about halal: MUIS mark, NON HALAL, NOT CE
          "sku": "The SKU as printed on the label (SM-NNNN)"}
 STATUS_MARK = {"pass": "🟢", "ai_read": "🔵", "unchecked": "⚪", "conflict": "🔴", "expired": "🔴",
                "ambiguous": "🟠", "missing": "🟠", "low_conf": "🟡"}
-COLUMNS = [1.5, 2.0, 1.8, 2.4, 2.8, 1.0]  # Field, OCR, VLM, AI analysis, Human, Unclear
-HEADERS = ["Field", "OCR", "VLM", "AI analysis", "Human (type here)", "Unclear"]
+COLUMNS = [1.5, 2.2, 1.8, 2.3, 2.6, 0.8, 0.9]  # Field, OCR, VLM, AI analysis, Human, Confirm, Unclear
+HEADERS = ["Field", "OCR", "VLM", "AI analysis", "Human (type here)", "Confirm", "Unclear"]
+CONF_MIN = 60  # words under this are marked in the OCR column (the stage 2 threshold)
 
 
 def human_placeholder(fd: dict) -> str:
@@ -54,11 +56,40 @@ def human_placeholder(fd: dict) -> str:
         return "empty = keep last decision; type to revise"
     if fd["state"] != "open":
         return ""
-    accepts = fd["status"] in ("pass", "ai_read") or (fd["status"] == "unchecked" and fd.get("clean"))
-    shown = (fd.get("vlm_value") or fd.get("ocr_value") or "").strip()
-    if accepts and shown:
-        return f"empty = accept: {shown[:40]}"
+    if fd.get("suggestion"):
+        return "pre-filled from the readings: keep, edit, or tick Confirm"
+    if fd.get("cls") != "safety" and fd["status"] in ("pass", "ai_read"):
+        shown = (fd.get("vlm_value") or fd.get("ocr_value") or "").strip()
+        if shown:
+            return f"empty = accept: {shown[:40]}"
     return "type the value, or tick Unclear"
+
+
+def can_confirm(fd: dict) -> bool:
+    """A tick is offered only where a suggestion exists and the field is not typed-only."""
+    return bool(fd.get("suggestion")) and fd["field"] not in D.TYPED_ONLY and fd["state"] == "open"
+
+
+def ocr_cell(fd: dict, view: dict) -> str:
+    """The OCR column: the evidence line with its words; words under CONF_MIN are marked and show
+    their exact confidence on hover. Statistics for the line sit underneath."""
+    lid = fd.get("evidence_line_id")
+    row = view.get("line_rows", {}).get(lid) if lid is not None else None
+    if not row:
+        return f"<span class='tbl-cell'>{html.escape(fd['ocr_value'] or '—')}</span>"
+    parts = []
+    below = 0
+    for word, conf in row["words"]:
+        if conf is not None and conf < CONF_MIN:
+            below += 1
+            parts.append(f"<span class='lowword' title='confidence {conf:.0f}'>{html.escape(word)}</span>")
+        else:
+            parts.append(html.escape(word))
+    words_html = " ".join(parts) if row["words"] else html.escape(row["text"])
+    stats = (f"lowest {_fmt(row['min'])} · mean {_fmt(row['mean'])} · "
+             f"{below} of {len(row['words'])} words under {CONF_MIN}")
+    return (f"<span class='tbl-cell'>{words_html}</span><br>"
+            f"<span class='tbl-small'>{html.escape(stats)}</span>")
 
 # Table look: thin borders, a header band, and a row that changes colour on mouse-over.
 # Streamlit gives each keyed container the class st-key-<key>, so rows are keyed row-<field>.
@@ -85,6 +116,7 @@ CSS = """
 .fileban-meta { font-size: 0.9rem; opacity: 0.8; }
 .tbl-small { font-size: 0.85rem; opacity: 0.75; }
 .tbl-cell  { font-size: 0.92rem; overflow-wrap: anywhere; }
+.lowword { background: rgba(245, 158, 11, 0.35); border-radius: 3px; padding: 0 2px; cursor: help; }
 </style>
 """
 
@@ -236,8 +268,7 @@ def page(conn):
                     cells = st.columns(COLUMNS)
                     cells[0].markdown(f"**{LABELS[f]}**  \n<span class='tbl-small'>{fd['cls']}</span>",
                                       unsafe_allow_html=True)
-                    cells[1].markdown(f"<span class='tbl-cell'>{fd['ocr_value'] or '—'}</span>",
-                                      unsafe_allow_html=True)
+                    cells[1].markdown(ocr_cell(fd, view), unsafe_allow_html=True)
                     cells[2].markdown(f"<span class='tbl-cell'>{fd['vlm_value'] or '—'}</span>",
                                       unsafe_allow_html=True)
                     state = {"pass": "passed", "decided": "decided", "open": "open"}[fd["state"]]
@@ -251,12 +282,21 @@ def page(conn):
                                           f"{d['decided_at'][:16].replace('T', ' ')} · {last}</span>",
                                           unsafe_allow_html=True)
                     prior = fd["decided"]["corrected_value"] if fd["decided"] else None
+                    start_value = prior or fd.get("suggestion") or ""
                     typed = cells[4].text_input(
-                        f"Human {LABELS[f]}", value=prior or "", key=f"h_{view['digest']}_{f}",
+                        f"Human {LABELS[f]}", value=start_value, key=f"h_{view['digest']}_{f}",
                         label_visibility="collapsed", placeholder=human_placeholder(fd), help=HINTS[f])
-                    unclear = cells[5].checkbox(f"Unclear {LABELS[f]}", key=f"u_{view['digest']}_{f}",
+                    if can_confirm(fd):
+                        confirm = cells[5].checkbox(
+                            f"Confirm {LABELS[f]}", key=f"c_{view['digest']}_{f}",
+                            label_visibility="collapsed",
+                            help="Confirm the suggested value shown in the cell (records it as confirmed)")
+                    else:
+                        confirm = False
+                        cells[5].markdown("<span class='tbl-small'>—</span>", unsafe_allow_html=True)
+                    unclear = cells[6].checkbox(f"Unclear {LABELS[f]}", key=f"u_{view['digest']}_{f}",
                                                 label_visibility="collapsed")
-                    inputs[f] = {"typed": typed, "unclear": unclear}
+                    inputs[f] = {"typed": typed, "unclear": unclear, "confirm": confirm}
             submitted = st.form_submit_button("Save decisions for this photo", type="primary")
 
         if submitted:
