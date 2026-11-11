@@ -49,6 +49,7 @@ LABEL_PREFIXES = {
     "storage": ("storage",),
 }
 CONFIRM_SOURCE = "human_confirmed_suggestion"
+NO_HALAL_TEXT = "No halal certification on label"
 LABEL_NAMES = {"halal": "Halal", "allergens_contains": "Allergens: contains",
                "allergens_may_contain": "Allergens: may contain", "ingredients": "Ingredients",
                "best_before": "Best before", "storage": "Storage", "product_name": "Product name",
@@ -110,6 +111,11 @@ def suggestion_info(ai: dict) -> dict | None:
     word confidence is at least SUGGEST_MIN_CONF (or unknown)."""
     field = ai.get("field")
     vlm_text = strip_label(field, ai.get("vlm_value") or "")
+    if not vlm_text and field == "halal":
+        # No mark read by OCR or the model: suggest the spec's wording for that case. Never exact, since
+        # OCR can miss a mark (SM-1004), so the reviewer checks the photo (added 11 Nov 2026).
+        return {"value": NO_HALAL_TEXT, "missing": [], "exact": False, "conf": None,
+                "note": "no halal mark read by OCR or the model. Check the photo for a MUIS mark"}
     if not vlm_text:
         return None
     ocr_text = strip_label(field, ai.get("ocr_value") or "")

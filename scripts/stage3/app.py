@@ -59,6 +59,8 @@ def human_placeholder(fd: dict) -> str:
     if fd["state"] == "pass":
         return "passed: nothing to decide"
     info = fd.get("suggestion_info") or {}
+    if fd.get("suggestion") and info.get("note"):
+        return f"{info['note']}. Pre-filled: keep, edit, or clear"
     if fd.get("suggestion") and info.get("missing"):
         return f"readings differ on: {', '.join(info['missing'])}. Check the photo before saving"
     if fd.get("suggestion"):

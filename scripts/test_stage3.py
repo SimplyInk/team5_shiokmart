@@ -286,6 +286,12 @@ class Suggestion(unittest.TestCase):
         self.assertEqual(info["value"], "350g")
         self.assertEqual(info["missing"], [])
 
+    def test_no_halal_mark_is_suggested_as_no_certification_and_never_exact(self):
+        info = D.suggestion_info({"field": "halal", "cls": "safety", "status": "missing", "clean": False,
+                                  "vlm_value": None, "ocr_value": None, "lowest_conf": None})
+        self.assertEqual(info["value"], "No halal certification on label")
+        self.assertFalse(info["exact"])
+
     def test_halal_and_best_before_are_pre_filled_too(self):
         self.assertEqual(D.suggestion(self.ai(field="halal", vlm_value="Certified — MUIS")), "Certified — MUIS")
         self.assertEqual(D.suggestion(self.ai(field="best_before", vlm_value="BEST BEFORE: 04/2027")), "04/2027")
