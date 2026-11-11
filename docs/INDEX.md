@@ -17,6 +17,8 @@
 ### ✅ For Demo Preparation & Gate Reviews
 - [docs/project-brief/presentation_deck.md](project-brief/presentation_deck.md) — **Demo Day Pitch Deck (5-Minute Script, Slides & Q&A Defense)**
 - [docs/review/PDR_DELIVERY_REVIEW.md](review/PDR_DELIVERY_REVIEW.md) — Preliminary Design Review (PDR) & Stage-Gate Transition Report
+- [docs/project-brief/Evaluation_Matrix.md](project-brief/Evaluation_Matrix.md) — **Ship-Readiness Evaluation Matrix (Go / No-Go Gates) & Detailed Eval Suite**
+- [docs/project-brief/Evaluation_Matrix-chat.md](project-brief/Evaluation_Matrix-chat.md) — Transcript export for Evaluation Matrix design
 - [docs/project-brief/HARNESS_CHECKLIST.md](project-brief/HARNESS_CHECKLIST.md) — 8 grading criteria (Grounding, citations, guardrails, error handling, state, human-in-loop, observability, evals)
 - [docs/project-brief/CHECKPOINTS.md](project-brief/CHECKPOINTS.md) — Week-by-week milestones (Week 1 ✅ | Week 2 🟡 | Week 3 ⬜ | Demo 📅)
 - [docs/review/checkpoint2/README.md](review/checkpoint2/README.md) — Checkpoint 2 evidence screenshots
