@@ -227,3 +227,18 @@ class SourceAndToolEvals(unittest.TestCase):
         for amount in ("NaN", "-1", None, "not-money"):
             with self.subTest(amount=amount), self.assertRaises(SourceError):
                 money(amount)
+
+    def test_stock_lookup_unit_conversion_and_hold_flags(self):
+        sources = settings
+        local = self.sources.__class__(settings)
+        res_hold = local.stock("SM-1026")
+        self.assertTrue(res_hold["found"])
+        self.assertEqual(res_hold["record"]["unit_weight_g"], 220)
+        self.assertEqual(res_hold["record"]["expiry_nearest_batch_iso"], "2026-07-29")
+        self.assertTrue(res_hold["record"]["has_qc_hold"])
+        self.assertIn("QC hold noted", res_hold["text"])
+        self.assertIn("3pl_stock_on_hand.xlsx", res_hold["source"])
+
+        res_missing = local.stock("SM-1012")
+        self.assertFalse(res_missing["found"])
+        self.assertIn("No 3PL warehouse stock record", res_missing["text"])

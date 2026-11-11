@@ -53,6 +53,7 @@ class ChatState(TypedDict, total=False):
 # Which fact a customer is asking about, found by keyword. First match wins.
 LABEL_TOPICS = (("halal", r"halal|muis|certified"), ("expiry", r"expiry|expire"),
                 ("ingredients", r"ingredient"), ("storage", r"\bstor(?:e|age)\b"),
+                ("stock", r"\bstock\b|warehouse|inventory|\bqoh\b|on\s+hand"),
                 ("label", r"label"))
 
 EMAIL_FIELD_KEYS = {"email", "customer_email"}
@@ -149,7 +150,8 @@ def product_query(text: str) -> str:
         r"\b(?:please|can|could|you|tell|me|about|show|find|product|products|"
         r"price|cost|how|much|does|what|is|are|the|of|a|an|label|"
         r"ingredients?|weight|storage|for|information|on|buy|its|it|this|that|"
-        r"when|expiry|expires?|expired|halal|muis|certified|store|should|i)\b", " ", text, flags=re.I
+        r"when|expiry|expires?|expired|halal|muis|certified|store|should|i|"
+        r"stock|warehouse|inventory|qoh)\b", " ", text, flags=re.I
     )
     return " ".join(re.findall(r"[\w'-]+", cleaned))[:160]
 
@@ -217,7 +219,10 @@ def route(state: ChatState) -> dict[str, Any]:
         return {**common, "candidates": [], "confirmed_sku": "", "outcome": "clarification",
                 "answer": "Please provide the correct product name or SKU."}
     # A follow-up like "what is the price?" reuses the product confirmed earlier.
-    followup = bool(re.search(r"\b(price|weight|storage|ingredients?|label|expiry|expire|cost|halal|muis|store)\b", text, re.I))
+    followup = bool(re.search(
+        r"\b(price|weight|storage|ingredients?|label|expiry|expire|cost|halal|muis|store|"
+        r"stock|warehouse|inventory|qoh)\b", text, re.I
+    ))
     query = product_query(text)
     sku = state.get("confirmed_sku", "")
     if sku and followup and not query:

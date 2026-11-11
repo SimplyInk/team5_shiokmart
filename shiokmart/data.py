@@ -5,6 +5,9 @@ import hashlib
 import json
 import re
 import time
+import xml.etree.ElementTree as ET
+import zipfile
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -208,3 +211,134 @@ class LocalSources:
                 "source": row.get("source_file") or f"label_{sku}.jpg",
                 "warning": "Read from the team-verified label record, not a safety or "
                            "batch-expiry guarantee."}
+
+    def _read_xlsx_rows(self, path: Path) -> list[dict[str, str]]:
+        """Read worksheet 1 rows from an .xlsx file starting at header row 3."""
+        ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+        try:
+            with zipfile.ZipFile(path) as archive:
+                strings: list[str] = []
+                if "xl/sharedStrings.xml" in archive.namelist():
+                    root = ET.fromstring(archive.read("xl/sharedStrings.xml"))
+                    strings = ["".join(si.itertext()) for si in root.findall("s:si", ns)]
+                sheet = ET.fromstring(archive.read("xl/worksheets/sheet1.xml"))
+        except (OSError, zipfile.BadZipFile, ET.ParseError, KeyError, ValueError) as exc:
+            raise SourceError("I couldn't check the 3PL stock file; the source is unavailable or unreadable.") from exc
+
+        headers: dict[str, str] = {}
+        records: list[dict[str, str]] = []
+        for row in sheet.findall(".//s:row", ns):
+            row_num = int(row.attrib.get("r", "0") or 0)
+            cells: dict[str, str] = {}
+            for cell in row.findall("s:c", ns):
+                col = "".join(ch for ch in cell.attrib.get("r", "") if ch.isalpha())
+                cell_type = cell.attrib.get("t")
+                val_node = cell.find("s:v", ns)
+                inline_node = cell.find("s:is", ns)
+                if val_node is not None and val_node.text is not None:
+                    val = strings[int(val_node.text)] if cell_type == "s" else val_node.text
+                elif inline_node is not None:
+                    val = "".join(inline_node.itertext())
+                else:
+                    val = ""
+                cells[col] = val.strip()
+            if row_num == 3:
+                headers = {col: name for col, name in cells.items() if name}
+            elif row_num > 3 and headers and any(cells.values()):
+                records.append({name: cells.get(col, "") for col, name in headers.items()})
+        if not {"SKU", "QOH", "Unit Wt (kg)", "Loc", "Expiry (nearest batch)", "Remarks"}.issubset(set(headers.values())):
+            raise SourceError("3PL stock file has missing columns.")
+        return records
+
+    def all_stock(self) -> tuple[list[dict[str, Any]], str]:
+        """Read and normalize all rows from the 3PL warehouse stock snapshot."""
+        path = self.config.stock_file
+        raw_rows = self._read_xlsx_rows(path)
+        source = str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else path.name
+        cleaned: list[dict[str, Any]] = []
+        seen_skus: set[str] = set()
+        for row in raw_rows:
+            sku = row.get("SKU", "").strip().upper()
+            if not sku:
+                continue
+            if sku in seen_skus:
+                raise SourceError("3PL stock file has duplicate SKUs.")
+            seen_skus.add(sku)
+            try:
+                qoh = int(round(float(row["QOH"])))
+            except (KeyError, ValueError) as exc:
+                raise SourceError("3PL stock file has an invalid QOH quantity.") from exc
+            wt_raw = row.get("Unit Wt (kg)", "").strip()
+            unit_weight_kg: float | None = None
+            unit_weight_g: int | None = None
+            if wt_raw:
+                try:
+                    unit_weight_kg = float(wt_raw)
+                    unit_weight_g = int(round(unit_weight_kg * 1000))
+                except ValueError as exc:
+                    raise SourceError("3PL stock file has an invalid unit weight.") from exc
+            expiry_raw = row.get("Expiry (nearest batch)", "").strip()
+            expiry_iso: str | None = None
+            if expiry_raw:
+                try:
+                    expiry_iso = datetime.strptime(expiry_raw, "%d/%m/%Y").strftime("%Y-%m-%d")
+                except ValueError:
+                    expiry_iso = None
+            remarks = row.get("Remarks", "").strip()
+            low_remarks = remarks.lower()
+            cleaned.append({
+                "sku": sku,
+                "desc_3pl": row.get("Desc (3PL)", "").strip(),
+                "qoh": qoh,
+                "unit_weight_kg": unit_weight_kg,
+                "unit_weight_g": unit_weight_g,
+                "location": row.get("Loc", "").strip(),
+                "expiry_nearest_batch_raw": expiry_raw or None,
+                "expiry_nearest_batch_iso": expiry_iso,
+                "remarks": remarks or None,
+                "has_qc_hold": "qc hold" in low_remarks,
+                "has_damaged": "damaged" in low_remarks,
+                "is_short_dated": "short-dated" in low_remarks,
+                "is_bundle": sku.startswith("BND-"),
+            })
+        return cleaned, source
+
+    def stock(self, sku: str) -> dict[str, Any]:
+        """Return sanitized 3PL stock record for one SKU, with hold flags and unit conversion."""
+        normalized = sku.strip().upper()
+        if not re.fullmatch(r"(?:SMX?-\d{3,6}|BND-[A-Z0-9-]+)", normalized):
+            raise SourceError("Invalid SKU for stock lookup.")
+        rows, base_source = self.all_stock()
+        source = f"{base_source} (SKU {normalized})"
+        match = next((r for r in rows if r["sku"] == normalized), None)
+        if match is None:
+            return {
+                "found": False,
+                "sku": normalized,
+                "record": None,
+                "source": source,
+                "text": f"No 3PL warehouse stock record was found for {normalized} in the 30/06/2026 snapshot.",
+            }
+        weight_str = f"{match['unit_weight_g']} g ({match['unit_weight_kg']} kg)" if match["unit_weight_g"] is not None else "not recorded"
+        expiry_str = (
+            f"{match['expiry_nearest_batch_raw']} (ISO {match['expiry_nearest_batch_iso']})"
+            if match["expiry_nearest_batch_iso"]
+            else (match["expiry_nearest_batch_raw"] or "not recorded")
+        )
+        flags = []
+        if match["has_qc_hold"]:
+            flags.append("QC hold noted")
+        if match["has_damaged"]:
+            flags.append("damaged units noted")
+        if match["is_short_dated"]:
+            flags.append("short-dated batch noted")
+        remarks_str = match["remarks"] or "none"
+        if flags:
+            remarks_str += f" ({', '.join(flags)}; available sellable stock cannot be guaranteed without warehouse confirmation)"
+        text = (
+            f"3PL Stock Snapshot (30/06/2026) for {normalized}: "
+            f"QOH {match['qoh']} units; Location: {match['location']}; "
+            f"3PL unit weight: {weight_str}; Nearest batch expiry: {expiry_str}; "
+            f"Remarks: {remarks_str}."
+        )
+        return {"found": True, "sku": normalized, "record": match, "source": source, "text": text}
