@@ -70,7 +70,7 @@ classDiagram
 | R1 | A product has one canonical SKU. `SMX-` codes are aliases for an `SM-` product. | Catalogue has no duplicate SKUs. Six `SMX-` rows exist in the catalogue and 1,797 order lines use `SMX-`. The six pairs are matched by name only and are not yet confirmed by the client. | `catalog`, `order_items` |
 | R2 | Every order line refers to a product or a bundle. | 429 lines use `BND-*` (3 codes), none in the catalogue. No line is orphaned from its order. | `order_items`, `catalog` |
 | R3 | A refund is at most one per order. | Holds: 1,310 refunds, at most one per order. | `refunds` |
-| R4 | A refund should not exceed what was paid (`order_total + shipping_fee`). | Broken in 29 cases. Surface to the CFO; do not silently cap. | `refunds`, `orders` |
+| R4 | A refund should not exceed what was paid (`order_total`, or `order_total + shipping_fee`). | Broken in **26 non-rejected refunds** vs `order_total` (**22** vs `order_total + shipping_fee`; **36** total if including rejected refunds; **29** across all 1,310 refunds vs `order_total + shipping_fee`). See `docs/data/refund_exceeds_order_report.md`. Surface to the CFO; do not silently cap. | `refunds`, `orders` |
 | R5 | Weights are grams in the catalogue and kg in the 3PL report. Keep units separate. | Catalogue weight is in grams; the 6 `SMX-` rows have NULL weight. | `catalog`, 3PL xlsx |
 | R6 | Customer PII stays out of prompts and outputs. | `customer_name` and `customer_phone` sit on `orders`. | `orders` |
 | R7 | Refund reasons can be safety-critical. | Reasons include "allergic - no ingredient list online". These go to escalation, not the standard refund flow (policy v3 point 6). | `refunds`, policy v3 txt |

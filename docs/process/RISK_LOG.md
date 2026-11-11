@@ -66,9 +66,9 @@
 **Current Status:** ✅ Mitigated
 
 **Finding 1: Refunds Exceeding Order Value**
-- Found: 3 refunds with refund_amount > order_total
-- Impact: Agent could claim customer got money back
-- Mitigation: ✅ Validated & documented in [data_quality_report.md](../../data/data_quality_report.md)
+- Found: **26 non-rejected refunds** with `refund_amount > order_total` (**22** exceed `order_total + shipping_fee`; **36** total if including rejected refunds; **29** across all 1,310 refunds vs `order_total + shipping_fee`)
+- Impact: Agent could misstate refunded amounts if not flagged for reconciliation
+- Mitigation: ✅ Validated & documented in [data_quality_report.md](../data/data_quality_report.md) and [refund_exceeds_order_report.md](../data/refund_exceeds_order_report.md)
 
 **Finding 2: Missing Order Labels**
 - Found: 12 orders without labels
