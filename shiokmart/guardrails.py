@@ -23,11 +23,15 @@ WRITE = re.compile(
 )
 PHONE = re.compile(r"(?<![\w-])(?:\+65[ -]?)?[689]\d{3}[ -]?\d{4}(?!\w)")
 EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
+SELF_NAME = re.compile(
+    r"\b((?i:my\s+name\s+is|customer\s+name\s*[:=]?))\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3})"
+)
 
 
 def redact(text: str) -> str:
     text = PHONE.sub(lambda match: "****" + re.sub(r"\D", "", match[0])[-4:], text)
-    return EMAIL.sub("[email redacted]", text)
+    text = EMAIL.sub("[email redacted]", text)
+    return SELF_NAME.sub(lambda match: f"{match.group(1)} [name redacted]", text)
 
 
 def input_guard(text: str) -> tuple[str, str] | None:

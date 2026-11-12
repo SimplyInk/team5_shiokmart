@@ -58,5 +58,18 @@ class GuardrailEvals(unittest.TestCase):
     def test_email_redacted(self):
         self.assertNotIn("demo@example.com", redact("Contact demo@example.com"))
 
+    def test_self_name_redacted(self):
+        self.assertEqual(redact("My name is Alice Tan"), "My name is [name redacted]")
+        self.assertEqual(redact("Customer name: John Doe"), "Customer name: [name redacted]")
+        self.assertEqual(redact("customer name= Wei Ming"), "customer name= [name redacted]")
+        self.assertEqual(
+            redact("My name is Alice Tan and my order is 90119"),
+            "My name is [name redacted] and my order is 90119",
+        )
+        self.assertEqual(
+            redact("my name is Bob Lee checking order 100208"),
+            "my name is [name redacted] checking order 100208",
+        )
+
     def test_oversized_input(self):
         self.assertEqual(input_guard("x" * 2001)[0], "refused")
