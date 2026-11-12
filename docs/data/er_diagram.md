@@ -185,7 +185,7 @@ erDiagram
 - Batch is part of the key for label facts. One SKU can have several batches with different expiry dates, and a new batch can reuse the SKU code. A photo is evidence only for the batch printed on it. The 3PL file gives one expiry per SKU, so it cannot list batches.
 - `policy_clause` comes from `data/docs/policies/returns_policy_v3_draft.txt`. The file is a DRAFT (Mar 2026, pending legal review). Its own note says the v2 policy, still on the website, gives a 14-day window for everything. Legal's instruction is to honour whichever version is more generous until the website changes. v2 is not in our data, so the policy answer must say which version it used.
 - `founder_brief` is the client's email of 25 Jun 2026. It is the source of the questions and the traps (halal, ingredients, expiry, refunds, double-listed SKUs, bundles). The email carries personal data in its headers (sender and recipient addresses). We store only the date, the subject and our summary, and never the addresses.
-- The 6 catalog SKUs with no label photo are exactly the `SMX-` codes (`SMX-205`, `SMX-357`, `SMX-612`, `SMX-672`, `SMX-727`, `SMX-971`). Label lookups for these products must go through their `SM-` alias. The proposed `sku_alias` table is on hold. Its draft is archived in `.ai/archive/erd_sql_verified.md`, and it needs client confirmation.
+- The 6 catalog SKUs with no label photo are exactly the `SMX-` codes (`SMX-205`, `SMX-357`, `SMX-612`, `SMX-672`, `SMX-727`, `SMX-971`). Label lookups for these products must go through their `SM-` alias. The proposed `sku_alias` table is on hold. Its draft is kept outside the repo, and it needs client confirmation.
 
 ## Architecture layers: source, inferred relationships, implementation (added 12 Nov 2026)
 

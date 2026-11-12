@@ -24,7 +24,8 @@ Stage order matters: stage 2 needs stage 1 results, and stage 3 reads stage 2.
 3. `.env` holds the team key (see SETUP.md). Never commit it or paste it into output.
 4. Back up the live store before any run that writes to it:
    ```
-   cp db/product_labels.db .ai/archive/stage3/product_labels.$(date +%Y%m%d-%H%M).db
+   mkdir -p outputs/backups
+   cp db/product_labels.db outputs/backups/product_labels.$(date +%Y%m%d-%H%M).db
    ```
 
 **Output buffering:** `conda run` holds all output until the command ends, so a long run looks frozen.
@@ -97,18 +98,6 @@ Open the address it prints (usually `http://127.0.0.1:8501`).
 
 Do not publish this page or share its address. It shows client photos and OCR text.
 
-## Manual checks: export and import
-
-Export every manual check to a file outside git (keep the file, it cannot be regenerated):
-```
-conda run -n shiokmart python scripts/stage1/migrate_checks.py export --db db/product_labels.db --out .ai/archive/manual_checks.json
-```
-
-Import a file into a store (for example, a fresh copy):
-```
-conda run -n shiokmart python scripts/stage1/migrate_checks.py import --src .ai/archive/manual_checks.json --db <store path>
-```
-
 ## Settings (`.env`)
 
 Set these in `.env` (copy the lines from `.env.example`). Each default is the team setup.
@@ -129,9 +118,10 @@ stage 2 by hand after any change (see "Changing a rule or setting").
 Every run that writes to the store (stage 1 `--ocr` or `--vlm`, stage 2, and saves on the review page) changes
 `db/product_labels.db`. Copy it first:
 ```
-cp db/product_labels.db .ai/archive/stage3/product_labels_before_<what>.db
+mkdir -p outputs/backups
+cp db/product_labels.db outputs/backups/product_labels_before_<what>.db
 ```
-Keep the copy outside git. Manual checks cannot be regenerated, so the copy is the only way back.
+Keep the copy in `outputs/` (git-ignored). Once the review page has saved decisions in the store, they cannot be regenerated, so the copy is the only way back.
 
 ## Check a run
 

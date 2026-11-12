@@ -1,6 +1,6 @@
 # Data stores: one database per stage
 
-Status: DRAFT for team review. Target layout. The current code still keeps stages 1 to 3 in one SQLite file (`db/product_labels.db`); moving them apart is part of the pipeline spec (`.ai/ETL/pipeline-spec.md`).
+Status: DRAFT for team review. Target layout. The current code still keeps stages 1 to 3 in one SQLite file (`db/product_labels.db`); moving them apart is part of the pipeline spec (`docs/data/etl/pipeline-spec.md`).
 
 Why separate stores: each stage has one writer, and a later stage can be rebuilt from earlier ones without touching them. A bad rule run in stage 2 cannot overwrite a human decision in stage 3.
 

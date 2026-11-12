@@ -27,7 +27,7 @@ Run every command from the repository root, with the environment active or prefi
    ```
    If the value differs, stop and ask for the file again.
 
-2. **Copy the dump** into the repository, e.g. `.ai/` (git-ignored) or any folder outside git.
+2. **Copy the dump** into the repository, e.g. `outputs/` (git-ignored).
 
 3. **Check the photos.** Every photo must match the hash the dump holds for its name:
    ```

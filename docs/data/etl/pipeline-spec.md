@@ -1,6 +1,6 @@
 # Pipeline spec: per-source checks, quality findings, store separation
 
-Status: DRAFT for team sign-off. Stages 1 to 4 for the label photos are built (stage 4 writes `db/stage4_build.db`). The other sources are not built yet. Parts of the halal mapping and the store layout are proposals.
+Status: DRAFT for team sign-off. Stages 1 to 4 for the label photos are built (stage 4 writes `db/stage4_build.db`). The other sources are not built yet. Current state: stages 1 to 3 share one store, `db/product_labels.db`. The split into separate stores (step 8 of section 5) is not started. Parts of the halal mapping and the store layout are proposals.
 Companions: `stage1-spec.md` to `stage4-spec.md`, `../er_diagram.md`, `../../architecture/data_stores.md`.
 
 ## 1. Purpose
@@ -108,7 +108,7 @@ Already built. Findings come from stage 2 counts and the stage 3 gap report. Exa
 5. **Policy and email pipelines:** POL-01 to POL-04, EML-01 to EML-02.
 6. **Label findings:** LBL rules read from stages 2 and 3.
 7. **Report generation:** from `q_quality.db`.
-8. **Store separation:** move stages 1 to 3 out of `db/product_labels.db` into `s1_raw.db`, `s2_analysis.db` and `s3_review.db`, with a backup first and the 40 manual checks verified after the move.
+8. **Store separation (deferred, not started):** move stages 1 to 3 out of `db/product_labels.db` into `s1_raw.db`, `s2_analysis.db` and `s3_review.db`. Before the move, back up `db/product_labels.db` and record the `manual_checks` row count; after the move, the count must match. A documented restore step does not exist yet; add and test one before this runs.
 
 Estimate: framework about 2 days; each source about 1 day; store separation about 1 day; report about 1 day.
 
@@ -125,7 +125,7 @@ Estimate: framework about 2 days; each source about 1 day; store separation abou
 
 - Every rule in section 4 produces a finding on the real data, with a count and a handling decision.
 - The data quality report's numbers match the generated findings.
-- Stages 1 to 3 are in their own stores, the 40 manual checks are intact, and the stage 2 summary matches before and after the move.
+- Stages 1 to 3 are in their own stores, the `manual_checks` row count is the same before and after the move, and the stage 2 summary matches before and after the move.
 - No personal data appears in any store, finding, report or prompt.
 
 ## 8. Decisions needed

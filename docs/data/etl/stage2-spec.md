@@ -207,7 +207,7 @@ Decided (9 Nov 2026):
 - Gate: no safety field is `pass` without a current check, including when both readings agree.
 - Staleness: a changed photo's checks stop counting.
 - Repeatable: a rerun with the same inputs gives the same rows.
-- Manual checks: every one of the 40 is compared, and any disagreement is listed.
+- Manual checks: every manual check in the store is compared, and any disagreement is listed.
 
 ---
 
