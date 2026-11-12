@@ -18,6 +18,7 @@ from shiokmart.config import settings
 from shiokmart.data import LocalSources, SourceError
 from shiokmart.intent import enabled
 from shiokmart.monitoring import cost_by_thread, cost_trend, get_budget_status, export_usage_report
+from shiokmart.tools import hide_staff_notes
 
 
 EXPLICIT_INTERNAL_REVIEW_MODE = os.getenv("INTERNAL_REVIEW_MODE", "").strip().lower() in {
@@ -61,6 +62,7 @@ def customer_visible_answer(text: str, internal_mode: bool | None = None) -> str
     is_internal = INTERNAL_REVIEW_MODE if internal_mode is None else internal_mode
     if is_internal:
         return text
+    text = hide_staff_notes(text)
     marker = "\n\nSources: "
     index = text.find(marker)
     if index < 0:
@@ -508,7 +510,12 @@ if INTERNAL_REVIEW_MODE:
         if not history:
             st.caption("No persisted trace entries for this conversation yet.")
         for entry in history:
-            label = f"{entry['timestamp']} | {entry['tool'] or 'n/a'} | {entry['outcome'] or 'n/a'}"
+            # Name the order/SKU so each entry is not mistaken for another request's trace.
+            details = entry["details"]
+            subject = (f"order {details['order_id']}" if details.get("order_id")
+                       else details.get("image_sku") or "n/a")
+            label = (f"{entry['timestamp']} | {entry['tool'] or 'n/a'} | {subject} | "
+                     f"{entry['outcome'] or 'n/a'}")
             with st.expander(label):
                 st.json(entry["details"])
 

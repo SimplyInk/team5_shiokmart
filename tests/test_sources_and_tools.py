@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from shiokmart.config import settings
 from shiokmart.data import CommerceRepository, SourceError
-from shiokmart.tools import EnquiryTools, money
+from shiokmart.tools import STAFF_NOTE, EnquiryTools, hide_staff_notes, money
 from tests.conftest import FakeRepository, sources_in
 
 
@@ -89,6 +89,66 @@ class SourceAndToolEvals(unittest.TestCase):
         result = self.tools.refund_enquiry_tool(100208)
         self.assertIn("Refund 1: PENDING", result.render())
         self.assertIn("shiokmart.refunds", result.sources)
+
+    def test_refund_status_only_shows_status_and_amount(self):
+        self.repo.refund_rows = [{
+            "refund_id": 7, "refund_date": "2026-06-07",
+            "refund_amount": Decimal("2.87"), "status": "REJECTED",
+        }]
+        result = self.tools.refund_enquiry_tool(100208, status_only=True)
+        self.assertEqual(result.answer, "Order 100208 refund status:\nRefund 7: REJECTED; SGD 2.87.")
+        self.assertEqual(result.sources, ["shiokmart.orders", "shiokmart.refunds"])
+
+    def test_refund_request_with_refund_record_shows_status_and_amount(self):
+        # "I request for refund 100208" (not a status question) on an order with a refund.
+        self.repo.refund_rows = [{
+            "refund_id": 7, "refund_date": "2026-06-07",
+            "refund_amount": Decimal("2.87"), "status": "APPROVED",
+        }]
+        text = self.tools.refund_enquiry_tool(100208).render()
+        self.assertIn("Refund 7: APPROVED; SGD 2.87.", text)
+        for absent in ("No refund has been initiated", "Eligibility:", "Policy",
+                       "require reconciliation"):
+            self.assertNotIn(absent, text)
+
+    def test_refund_request_without_refund_record_keeps_eligibility(self):
+        text = self.tools.refund_enquiry_tool(100208).render()
+        self.assertIn("Eligibility: undetermined", text)
+        self.assertIn("No refund has been initiated", text)
+        self.assertIn("Policy reference", text)
+
+    def test_refund_request_client_view_hides_policy_clauses(self):
+        staff = self.tools.refund_enquiry_tool(100208).render()
+        client = hide_staff_notes(staff)
+        self.assertIn("Eligibility: undetermined", client)
+        self.assertIn("Contact customer support", client)
+        self.assertIn("Policy source: returns policy", client)
+        self.assertNotIn("Policy reference", client)
+        self.assertNotRegex(client, r"(?m)^\s*1\. ")
+        self.assertIn("Sources:", client)
+
+    def test_refund_request_staff_view_keeps_policy_clauses(self):
+        staff = self.tools.refund_enquiry_tool(100208).render()
+        self.assertIn(STAFF_NOTE + "Policy reference (draft, subject to review):", staff)
+        self.assertRegex(staff, r"(?m)^  1\. ")
+
+    def test_refund_status_only_without_refund_record(self):
+        text = self.tools.refund_enquiry_tool(100208, status_only=True).render()
+        self.assertIn("No refund record", text)
+        self.assertNotIn("Policy reference", text)
+
+    def test_refund_exceeds_note_is_staff_only(self):
+        self.repo.refund_rows = [
+            {"refund_id": i, "refund_date": "2026-06-03",
+             "refund_amount": Decimal("6.01"), "status": "APPROVED"} for i in (1, 2)
+        ]
+        result = self.tools.refund_enquiry_tool(100208, status_only=True)
+        self.assertEqual(result.outcome, "undetermined")
+        self.assertIn("exceeding the original order total", result.handoff_reason)  # trace
+        self.assertIn(STAFF_NOTE + "Recorded refund amounts", result.render())    # staff view
+        client = hide_staff_notes(result.render())
+        self.assertNotIn("exceeding", client)
+        self.assertIn("Refund 2: APPROVED; SGD 6.01.", client)
 
     def test_dump_refunded_status_looks_up_refunds(self):
         self.repo.order_row["status"] = "REFUNDED"

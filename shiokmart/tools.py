@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 import re
 from typing import Any
 
@@ -45,8 +46,28 @@ def money(value: object) -> Decimal:
     return amount
 
 
-def refund_lines(rows: list[dict[str, Any]], total: object) -> tuple[str, bool]:
-    """List refund records; flag it when they add up to more than the order total."""
+# Lines starting with STAFF_NOTE are for staff only: kept in Internal (Staff) mode and the
+# trace, removed from the External (Client) view by hide_staff_notes(). Lines right after
+# a staff note that start with STAFF_BLOCK_INDENT belong to it and are removed too.
+STAFF_NOTE = "[Staff note] "
+STAFF_BLOCK_INDENT = "  "
+
+
+def hide_staff_notes(text: str) -> str:
+    """Drop staff-only lines (and their indented block) before a customer sees an answer."""
+    kept, in_block = [], False
+    for line in text.split("\n"):
+        if line.startswith(STAFF_NOTE):
+            in_block = True
+        elif not (in_block and line.startswith(STAFF_BLOCK_INDENT)):
+            in_block = False
+            kept.append(line)
+    return "\n".join(kept)
+
+
+def refund_lines(rows: list[dict[str, Any]], total: object, dated: bool = True) -> tuple[str, bool]:
+    """List refund records; flag it (as a staff note) when they add up to more than
+    the order total. dated=False lists status and amount only."""
     if not rows:
         return "No refund record was found; a refund status cannot be inferred.", False
     lines = []
@@ -57,11 +78,12 @@ def refund_lines(rows: list[dict[str, Any]], total: object) -> tuple[str, bool]:
         status = row["status"]
         if status not in REFUND_STATUSES:
             raise SourceError("Refund status is unknown; manual review is required.")
-        lines.append(f"Refund {row['refund_id']}: {status}; SGD {amount:.2f}; {row['refund_date']}.")
+        date = f"; {row['refund_date']}" if dated else ""
+        lines.append(f"Refund {row['refund_id']}: {status}; SGD {amount:.2f}{date}.")
     exceeds = recorded_total > money(total)
     if exceeds:
         lines.append(
-            f"Recorded refund amounts total SGD {recorded_total:.2f}, exceeding the "
+            f"{STAFF_NOTE}Recorded refund amounts total SGD {recorded_total:.2f}, exceeding the "
             f"original order total SGD {money(total):.2f}. Manual reconciliation is needed. "
             "This is a sum of recorded amounts, including pending/rejected records, not money paid."
         )
@@ -307,14 +329,28 @@ class EnquiryTools:
         return ToolResult("undetermined" if len(statuses) > 1 else "found",
                           answer, sources, business_status=status, order_id=order["order_id"])
 
-    def refund_enquiry_tool(self, order_id: int) -> ToolResult:
+    def refund_enquiry_tool(self, order_id: int, status_only: bool = False) -> ToolResult:
         """Show refund records and why eligibility is or is not decided. It never
-        approves a refund: the policy is a draft, so the answer stays "undetermined"."""
+        approves a refund: the policy is a draft, so the answer stays "undetermined".
+        An order that already has refund records gets each record's status and amount
+        only, whatever the question's wording. Otherwise the eligibility answer follows;
+        with status_only (a "refund status" question) the policy lines are left out."""
+        order = self.repository.order(order_id)
+        refunds = self.repository.refunds(order_id) if order else []
+        if order and refunds:
+            text, exceeds = refund_lines(refunds, order["order_total"], dated=False)
+            note = next((line.removeprefix(STAFF_NOTE) for line in text.split("\n")
+                         if line.startswith(STAFF_NOTE)), "")
+            return ToolResult("undetermined" if exceeds else "found",
+                              f"Order {order_id} refund status:\n{text}",
+                              ["shiokmart.orders", "shiokmart.refunds"],
+                              business_status=order["status"], order_id=order_id,
+                              handoff_reason=note)
+        # No refund record from here on, so there is no amount to reconcile.
         order, courier, sources = self._order_context(order_id, None)
         if order is None:
             return ToolResult("not_found", "No matching order was found. Please verify the order ID.", sources)
-        refunds = self.repository.refunds(order_id)
-        text, exceeds = refund_lines(refunds, order["order_total"])
+        text, _ = refund_lines(refunds, order["order_total"])
         sources.append("shiokmart.refunds")
         policy = self.sources.policy()
         sources.append(f"{policy['source']} (sha256 {policy['version']})")
@@ -351,19 +387,21 @@ class EnquiryTools:
                 f"The policy is {policy_state} and the delivery date, reported date, item condition, "
                 f"photo evidence and batch expiry have not been verified. {conflict}"
             )
-        if exceeds:
-            outcome = "undetermined"
-            reason += " Recorded refunds exceed the order value and require reconciliation."
         answer = (
             f"Order {order_id}; orders status: {status}; "
             f"courier status: {', '.join(sorted(statuses)) or 'not found'}.\n{text}\n"
             f"Eligibility: {outcome}. {reason}\n"
             "No refund has been initiated. Contact customer support for a policy assessment."
         )
-        # Only expose customer-relevant policy clauses, not internal document notes.
-        clauses = [line for line in policy["text"].splitlines()
-                   if line[:2] in {"1.", "2.", "3.", "4.", "5.", "6."}]
-        answer += "\nPolicy reference (draft, subject to review):\n" + "\n".join(clauses)
+        if not status_only:
+            # Customers get a one-line policy source; the clause list is a staff-only block.
+            # Only customer-relevant clauses are listed, not internal document notes.
+            clauses = [line for line in policy["text"].splitlines()
+                       if line[:2] in {"1.", "2.", "3.", "4.", "5.", "6."}]
+            answer += (f"\nPolicy source: returns policy {Path(policy['source']).name} "
+                       "(draft, subject to review)."
+                       f"\n{STAFF_NOTE}Policy reference (draft, subject to review):\n"
+                       + "\n".join(STAFF_BLOCK_INDENT + clause for clause in clauses))
         return ToolResult(outcome, answer, sources, business_status=outcome,
                           missing_fields=["delivery_date", "report_date", "item_condition",
                                           "photo_evidence", "batch_expiry"],

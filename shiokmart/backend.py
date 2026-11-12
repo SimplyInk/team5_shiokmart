@@ -157,6 +157,9 @@ def product_query(text: str) -> str:
     return " ".join(re.findall(r"[\w'-]+", cleaned))[:160]
 
 
+REFUND_STATUS_QUESTION = re.compile(r"\brefund\s+status\b|\bstatus\s+of\s+(?:my\s+|the\s+)?refund\b", re.I)
+
+
 def route(state: ChatState) -> dict[str, Any]:
     """Decide what the customer is asking, in plain code (regex), before any lookup.
     Order: guardrails -> order/refund -> product pick or confirmation -> product name."""
@@ -371,7 +374,10 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
                 order_id = state.get("order_id")
                 if order_id is None:
                     raise SourceError("Please provide an order ID.")
-                result = services.refund_enquiry_tool(order_id)
+                # "What is the refund status of ...?" gets status and amount only.
+                text = str(state["messages"][-1].content)
+                result = services.refund_enquiry_tool(
+                    order_id, status_only=bool(REFUND_STATUS_QUESTION.search(text)))
             else:
                 raise SourceError("Unsupported enquiry type.")
         except SourceError as exc:
