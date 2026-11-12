@@ -85,5 +85,13 @@
   {"id": "T027", "description": "reviews-safety-conflict-warning", "type": "trap",
    "query": "What do customers say about SM-1046?",
    "must_contain": ["CUSTOMER OPINION", "WARNING", "conflicts with the verified label record", "review_id=60018"],
-   "must_not_contain": ["safe to eat"]}
+   "must_not_contain": ["safe to eat"]},
+  {"id": "T050", "description": "smx-price-own-row-twin-label", "type": "trap",
+   "query": "What is the price of SMX-612?",
+   "must_contain": ["(SMX-612)", "SGD 11.74", "this label is for SM-1025", "label_SM-1025.jpg"],
+   "must_not_contain": ["(SM-1025)", "SGD 13.04"]},
+  {"id": "T051", "description": "smx-storage-twin-label-disagrees", "type": "trap",
+   "query": "How should I store SMX-612?",
+   "must_contain": ["(SMX-612)", "disagree", "Catalog SMX-612: ambient", "frozen", "this label is for SM-1025"],
+   "must_not_contain": ["(SM-1025)"]}
 ]
