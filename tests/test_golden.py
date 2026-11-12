@@ -21,11 +21,28 @@ from shiokmart.config import settings
 CASES = json.loads((Path(__file__).parent / "golden_cases.json").read_text(encoding="utf-8"))
 
 
+def require_label_file(path: Path) -> None:
+    """Fail, never skip, when the verified-label file is missing: a skip looks like a pass."""
+    if not Path(path).exists():
+        raise FileNotFoundError(
+            f"Golden cases need the verified labels file {path}, but it is missing. "
+            "It is git-ignored, so copy it from a teammate."
+        )
+
+
+class GoldenPreconditions(unittest.TestCase):
+    def test_missing_label_file_fails_loudly_and_names_the_file(self):
+        """Regression: a missing label file was skipped, and a skip looks like a pass."""
+        with self.assertRaises(FileNotFoundError) as caught:
+            require_label_file(Path("outputs/not_there_label_checked.json"))
+        self.assertIn("not_there_label_checked.json", str(caught.exception))
+        self.assertNotIsInstance(caught.exception, unittest.SkipTest)
+
+
 class GoldenCases(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not settings.label_checked_file.exists():
-            raise unittest.SkipTest("outputs/label_checked.json is missing")
+        require_label_file(settings.label_checked_file)
         cls.temp = tempfile.TemporaryDirectory()
         cls.conn = sqlite3.connect(Path(cls.temp.name) / "state.sqlite", check_same_thread=False)
         cls.graph = build_chatbot(SqliteSaver(cls.conn))
