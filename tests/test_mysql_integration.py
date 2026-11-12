@@ -109,7 +109,9 @@ class MySQLIntegration(unittest.TestCase):
         self.assertIn("shiokmart.order_items", result.sources)
         self.assertNotIn("Synthetic Person", result.render())
         self.assertNotIn("81234567", result.render())
-        self.assertEqual(self.repo.products("SMX-123")[0]["sku"], "SM-1001")
+        smx = self.repo.products("SMX-123")
+        self.assertEqual([row["sku"] for row in smx], ["SMX-123"])
+        self.assertEqual(smx[0]["label_twin"], "SM-1001")
 
     def test_readonly_account_rejects_writes(self):
         with pymysql.connect(host="127.0.0.1", port=self.port, user="shiokmart_reader",

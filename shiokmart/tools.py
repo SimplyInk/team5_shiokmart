@@ -98,6 +98,16 @@ def date_note(value: object) -> str:
             "the date format is unclear)")
 
 
+def twin_note(row: dict[str, Any]) -> str:
+    """Say when a label belongs to the SM- twin of an SMX- product, not the product itself."""
+    twin = row.get("label_twin")
+    if not twin:
+        return ""
+    return (f"\nNote: this label is for {twin}, the same-name product. {row['sku']} has no label "
+            f"of its own, and the {row['sku']}/{twin} link is matched by name only (not confirmed "
+            f"by the client), so {row['sku']}'s pack may differ.")
+
+
 class EnquiryTools:
     def __init__(self, repository: CommerceRepository | None = None,
                  sources: LocalSources | None = None):
@@ -139,10 +149,10 @@ class EnquiryTools:
         outcome = "found"
         if read_label:
             try:
-                label = self.sources.label(row["sku"])
+                label = self.sources.label(row.get("label_twin") or row["sku"])
                 # Verified label facts are quoted, never turned into safety claims or expiry guarantees.
                 answer += (
-                    f"\nLabel (verified): {label['text']}\n{label['warning']}"
+                    f"\nLabel (verified): {label['text']}{twin_note(row)}\n{label['warning']}"
                     "\nIf the label and catalog differ, neither is silently substituted; "
                     "customer support must verify the physical batch."
                 )
@@ -150,17 +160,22 @@ class EnquiryTools:
             except SourceError as exc:
                 answer += f"\n{exc}"
                 outcome = "undetermined"
-        return self.with_image(ToolResult(outcome, answer, sources), row["sku"])
+        return self.with_image(ToolResult(outcome, answer, sources), row)
 
-    def with_image(self, result: ToolResult, sku: str) -> ToolResult:
-        result.sku = sku
-        image = self.sources.image_path(sku)
+    def with_image(self, result: ToolResult, row: dict[str, Any]) -> ToolResult:
+        """Attach the product's label image; for an SMX- row, its SM- twin's, saying so."""
+        result.sku = row["sku"]
+        label_sku = row.get("label_twin") or row["sku"]
+        image = self.sources.image_path(label_sku)
         if image:
             name = (str(image.relative_to(self.sources.config.image_dir))
                     if image.is_relative_to(self.sources.config.image_dir) else image.name)
             if name not in result.sources:
                 result.sources.append(name)
-            result.image_sku = sku
+            result.image_sku = label_sku
+            note = twin_note(row).strip()
+            if note and note not in result.answer:
+                result.answer += f"\n{note}"
         return result
 
     def label_fact(self, row: dict[str, Any], topic: str) -> ToolResult:
@@ -168,12 +183,13 @@ class EnquiryTools:
         key, name = LABEL_FACTS[topic]
         title = f"{row['product_name']} ({row['sku']})"
         try:
-            label = self.sources.label(row["sku"])
+            label = self.sources.label(row.get("label_twin") or row["sku"])
         except SourceError as exc:
             return ToolResult("undetermined", f"{title}\n{exc}", ["shiokmart.catalog"],
                               sku=row["sku"])
         value = label["facts"].get(key)
         answer = f"{title}\n{name}: {value}" if value else f"{title}\n{name} is not on the label record."
+        answer += twin_note(row)
         sources = [str(label["source"])]
         if value and topic == "expiry":
             answer += date_note(value)  # warn when the label date is ambiguous
@@ -188,7 +204,7 @@ class EnquiryTools:
                 answer = (f"{title}\nSources disagree on storage:\n- Label: {value}\n{lines}\n"
                           "We cannot confirm which is right. Please check the pack or contact customer support.")
                 sources.append("shiokmart.catalog")
-        return self.with_image(ToolResult("found", answer, sources), row["sku"])
+        return self.with_image(ToolResult("found", answer, sources), row)
 
     def stock_fact(self, row: dict[str, Any]) -> ToolResult:
         """Answer warehouse stock and batch expiry from the 3PL snapshot with unit conversion and twin checks."""
@@ -228,7 +244,7 @@ class EnquiryTools:
         for cite in review_info["sources"]:
             if cite not in sources:
                 sources.append(cite)
-        return self.with_image(ToolResult("found", "\n".join(lines), sources), row["sku"])
+        return self.with_image(ToolResult("found", "\n".join(lines), sources), row)
 
     def _order_context(self, order_id: int | None, consignment: str | None
                        ) -> tuple[dict[str, Any] | None, list[dict[str, str]], list[str]]:

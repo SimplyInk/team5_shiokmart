@@ -211,17 +211,58 @@ class SourceAndToolEvals(unittest.TestCase):
         self.assertTrue(all(args == (100208,) for _, args in captured))
         self.assertTrue(all("customer_name" not in sql and "customer_phone" not in sql for sql, _ in captured))
 
-    def test_current_sku_preferred_for_legacy_duplicate(self):
+    def test_smx_query_keeps_own_row_and_names_sm_twin(self):
+        """Regression: "price of SMX-612" answered with SM-1025's row (the SM twin)."""
         repo = CommerceRepository()
-        old = {**self.repo.product_rows[0], "sku": "SMX-123"}
+        old = {**self.repo.product_rows[0], "sku": "SMX-123", "unit_price": Decimal("2.50")}
         with patch.object(repo, "_query", side_effect=[[old], [self.repo.product_rows[0], old]]):
-            self.assertEqual([row["sku"] for row in repo.products("SMX-123")], ["SM-1001"])
+            rows = repo.products("SMX-123")
+        self.assertEqual([row["sku"] for row in rows], ["SMX-123"])
+        self.assertEqual(rows[0]["unit_price"], Decimal("2.50"))
+        self.assertEqual(rows[0]["label_twin"], "SM-1001")
 
-    def test_legacy_only_not_silently_removed(self):
+    def test_smx_without_sm_twin_has_no_label_twin(self):
         repo = CommerceRepository()
         old = {**self.repo.product_rows[0], "sku": "SMX-123"}
         with patch.object(repo, "_query", side_effect=[[old], [old]]):
-            self.assertEqual([row["sku"] for row in repo.products("SMX-123")], ["SMX-123"])
+            rows = repo.products("SMX-123")
+        self.assertEqual([row["sku"] for row in rows], ["SMX-123"])
+        self.assertNotIn("label_twin", rows[0])
+
+    def test_smx_with_two_sm_name_matches_does_not_guess_twin(self):
+        repo = CommerceRepository()
+        old = {**self.repo.product_rows[0], "sku": "SMX-123"}
+        sm_a, sm_b = self.repo.product_rows[0], {**self.repo.product_rows[0], "sku": "SM-1002"}
+        with patch.object(repo, "_query", side_effect=[[old], [sm_a, sm_b, old]]):
+            self.assertNotIn("label_twin", repo.products("SMX-123")[0])
+
+    def smx_row(self):
+        return {**self.repo.product_rows[0], "sku": "SMX-123", "unit_price": Decimal("2.50"),
+                "net_weight_g": None, "label_twin": "SM-1001"}
+
+    def test_smx_price_answer_uses_own_row_and_says_label_is_twins(self):
+        self.repo.product_rows = [self.smx_row()]
+        (self.folder / "label_SM-1001.jpg").write_bytes(b"x")
+        result = self.tools.product_enquiry_tool("SMX-123")
+        text = result.render()
+        self.assertIn("(SMX-123)", text)
+        self.assertIn("SGD 2.50", text)
+        self.assertNotIn("SGD 3.50", text)
+        self.assertIn("this label is for SM-1001", text)
+        self.assertEqual((result.sku, result.image_sku), ("SMX-123", "SM-1001"))
+
+    def test_smx_label_fact_reads_twin_label_and_says_so(self):
+        self.repo.product_rows = [self.smx_row()]
+        self.write_labels([{**self.VERIFIED, "sku": "SM-1001", "source_file": "label_SM-1001.jpg"}])
+        text = self.tools.product_enquiry_tool("SMX-123", read_label="halal").render()
+        self.assertIn("(SMX-123)", text)
+        self.assertIn("Halal: NON HALAL", text)
+        self.assertIn("this label is for SM-1001", text)
+        self.assertIn("label_SM-1001.jpg", text)
+
+    def test_sm_answer_has_no_twin_note(self):
+        (self.folder / "label_SM-1001.jpg").write_bytes(b"x")
+        self.assertNotIn("this label is for", self.tools.product_enquiry_tool("SM-1001").render())
 
     def test_invalid_amounts(self):
         for amount in ("NaN", "-1", None, "not-money"):
