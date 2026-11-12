@@ -1,7 +1,7 @@
 """Export the human manual checks from one label store and import them into another, unchanged.
 
-    python scripts/stage1/migrate_checks.py export --db db/product_labels.db --out .ai/archive/manual_checks.json
-    python scripts/stage1/migrate_checks.py import --src .ai/archive/manual_checks.json --db <target store>
+    python scripts/stage1/migrate_checks.py export --db db/product_labels.db --out outputs/manual_checks.json
+    python scripts/stage1/migrate_checks.py import --src outputs/manual_checks.json --db <target store>
 
 export  opens the source store read-only. It writes every row with its original decided_at,
         reviewer and note, plus a SHA-256 of the row list so the file can be checked later.

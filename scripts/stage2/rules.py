@@ -1,6 +1,6 @@
 """Stage 2 rules: decide what each label reading is worth. Pure functions. No database, no API.
 
-Spec: .ai/ETL/stage2-spec.md (sections 3 and 4). Every rule returns a Result with a status,
+Spec: docs/data/etl/stage2-spec.md (sections 3 and 4). Every rule returns a Result with a status,
 a reason, and the OCR line it relied on, so a citation can point at the words.
 
 Rules that never change: a safety field is never 'pass' from this module. The best a clean

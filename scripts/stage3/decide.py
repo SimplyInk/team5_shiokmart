@@ -1,6 +1,6 @@
 """Stage 3 decisions: what a person decided for each field of each photo.
 
-Spec: .ai/ETL/stage3-spec.md. The AI analysis (stage 2, verification table) is read here, never
+Spec: docs/data/etl/stage3-spec.md. The AI analysis (stage 2, verification table) is read here, never
 recomputed. A human cell has the veto: a typed value wins; an empty cell accepts the AI value only
 when the AI status is 'pass' or 'ai_read'; anything else stays unresolved; 'unclear' is recorded.
 

@@ -183,7 +183,7 @@ CREATE VIEW current_vlm_scans AS
   WHERE s.status = 'ok' AND m.present = 1;
 """
 # Legacy names (expiry, allergens) stay valid so the 40 existing checks keep their meaning.
-# Stage 3 (.ai/ETL/stage3-spec.md) writes the rule-field names below.
+# Stage 3 (docs/data/etl/stage3-spec.md) writes the rule-field names below.
 CHECK_FIELDS = ("halal", "expiry", "ingredients", "storage", "allergens",
                 "best_before", "allergens_contains", "allergens_may_contain",
                 "product_name", "net_weight", "batch", "sku")
