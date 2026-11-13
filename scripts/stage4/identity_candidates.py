@@ -5,7 +5,7 @@ client or the team confirms it (stage4-spec §4 sku_alias, decision D4). The cha
 candidate as the same product, nor price it, nor answer for a bundle's contents.
 
 Reads the shiokmart database with the READER account (MYSQL_USER in .env). Writes only verified_facts with the
-WRITER account (FACTS_MYSQL_USER). Run from the repository root:
+WRITER account (FACTS_MYSQL_WRITER_USER). Run from the repository root:
     python scripts/stage4/identity_candidates.py
 """
 
@@ -71,7 +71,7 @@ def main() -> int:
         read.close()
     built_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     write = pymysql.connect(host=_env("MYSQL_HOST", "127.0.0.1"), port=int(_env("MYSQL_PORT", "3307")),
-                            user=_env("FACTS_MYSQL_USER"), password=_env("FACTS_MYSQL_PASSWORD"),
+                            user=_env("FACTS_MYSQL_WRITER_USER"), password=_env("FACTS_MYSQL_WRITER_PASSWORD"),
                             database=_env("FACTS_MYSQL_DATABASE", "verified_facts"), autocommit=False)
     try:
         with write.cursor() as cur:

@@ -1,7 +1,7 @@
 """Publish the stage 4 facts to MySQL, in their own database (docs/data/etl/stage4-spec.md, publish step).
 
 Reads db/stage4_build.db (built by distil.py) and loads it into the MySQL database `verified_facts`, using the
-writer user in .env (FACTS_MYSQL_USER, FACTS_MYSQL_PASSWORD, FACTS_MYSQL_DATABASE). The `shiokmart` database is
+writer user in .env (FACTS_MYSQL_WRITER_USER, FACTS_MYSQL_WRITER_PASSWORD, FACTS_MYSQL_DATABASE). The `shiokmart` database is
 the source and is never written: the publish refuses it by name.
 
 The tables are loaded under temporary names and swapped in with one RENAME TABLE, so readers never see a
@@ -38,9 +38,9 @@ def connect_settings() -> dict:
         raise SystemExit(f"refusing to publish into {SOURCE_DB!r}: that is the source database")
     return {
         "host": _env("MYSQL_HOST", "127.0.0.1"),
-        "port": int(_env("MYSQL_PORT", "3306")),
-        "user": _env("FACTS_MYSQL_USER"),
-        "password": _env("FACTS_MYSQL_PASSWORD"),
+        "port": int(_env("MYSQL_PORT", "3307")),
+        "user": _env("FACTS_MYSQL_WRITER_USER"),
+        "password": _env("FACTS_MYSQL_WRITER_PASSWORD"),
         "database": db,
     }
 
@@ -48,7 +48,7 @@ def connect_settings() -> dict:
 def publish(sqlite_path: Path, settings: dict) -> dict[str, int]:
     import pymysql
     if not settings["user"] or not settings["password"]:
-        raise SystemExit("FACTS_MYSQL_USER and FACTS_MYSQL_PASSWORD must be set in .env")
+        raise SystemExit("FACTS_MYSQL_WRITER_USER and FACTS_MYSQL_WRITER_PASSWORD must be set in .env")
     src = sqlite3.connect(f"file:{sqlite_path}?mode=ro", uri=True)
     rows = {t: src.execute(f"SELECT * FROM {t}").fetchall() for t in TABLES}
     cols = {t: [c[1] for c in src.execute(f"PRAGMA table_info({t})")] for t in TABLES}
