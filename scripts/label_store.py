@@ -257,10 +257,13 @@ def connect(path: Path) -> sqlite3.Connection:
         return conn
 
     # Open read-write only if it exists: mode=rw never creates a file.
+    conn = None
     try:
         conn = sqlite3.connect(f"file:{path.as_posix()}?mode=rw", uri=True, timeout=5)
         found = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     except sqlite3.Error as exc:
+        if conn is not None:
+            conn.close()  # release the file, so it is not left locked (Windows)
         raise StoreError(f"{path} exists but cannot be opened as SQLite ({type(exc).__name__}). "
                          "It was not changed. Move it aside and rerun to create a new store.") from exc
     missing = REQUIRED_TABLES - found

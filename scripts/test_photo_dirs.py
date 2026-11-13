@@ -33,8 +33,9 @@ class Config(unittest.TestCase):
         self.assertEqual(PD.photo_dirs(), [PD.REPO / "data/a", PD.REPO / "tests/b"])
 
     def test_absolute_path_is_kept(self):
-        os.environ["LABEL_PHOTO_DIRS"] = "/tmp/x"
-        self.assertEqual(PD.photo_dirs(), [Path("/tmp/x")])
+        absolute = Path(tempfile.gettempdir()) / "x"  # an absolute path on every OS
+        os.environ["LABEL_PHOTO_DIRS"] = str(absolute)
+        self.assertEqual(PD.photo_dirs(), [absolute])
 
 
 class Files(unittest.TestCase):

@@ -8,6 +8,7 @@ Run from the repository root:
 import base64
 import hashlib
 import json
+import os
 import sqlite3
 import sys
 import tempfile
@@ -182,7 +183,9 @@ class SpendTests(unittest.TestCase):
                 spend_log.check_budget(Decimal("0.01"))  # pool is full; nothing beyond it
 
     def test_budget_file_is_validated(self):
-        bad = Path(tempfile.mkstemp(suffix=".yaml")[1])
+        fd, name = tempfile.mkstemp(suffix=".yaml")
+        os.close(fd)  # close the handle, or Windows will not delete the file
+        bad = Path(name)
         bad.write_text("team_cap_usd: 50\n", encoding="utf-8")
         with self.assertRaises(spend_log.BudgetError):
             spend_log.load_budget(bad)
