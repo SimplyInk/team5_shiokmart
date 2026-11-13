@@ -1,4 +1,5 @@
 import json
+import sys
 import tempfile
 import unittest
 from dataclasses import replace
@@ -207,48 +208,46 @@ class SourceAndToolEvals(unittest.TestCase):
         with self.assertRaisesRegex(SourceError, "policy"):
             self.tools.refund_enquiry_tool(100208)
 
-    def write_labels(self, rows):
-        path = self.folder / "label_checked.json"
-        path.write_text(json.dumps(rows), encoding="utf-8")
-        self.sources.config = replace(self.sources.config, label_checked_file=path)
+    def test_unreachable_label_facts_degrade_honestly(self):
+        """If the verified facts database cannot be reached, a label question says so and never invents a value."""
+        from shiokmart.data import SourceError
+        from shiokmart.tools import EnquiryTools
 
-    VERIFIED = {"sku": "SM-1010", "verified": True, "halal_status": "NON HALAL",
-                "ingredients": "Pork, soy", "best_before": "05 Mar 2027",
-                "source_file": "label_SM-1010.jpg"}
+        class Unreachable:
+            def lookup(self, sku, category):
+                raise SourceError("I'm unable to check the verified label facts right now.")
 
-    def test_verified_label_returns_facts_and_citation(self):
-        self.write_labels([self.VERIFIED])
-        result = self.sources.label("SM-1010")
-        self.assertIn("Halal: NON HALAL", result["text"])
-        self.assertEqual(result["source"], "label_SM-1010.jpg")
-
-    def test_unverified_or_missing_label_is_refused(self):
-        self.write_labels([{**self.VERIFIED, "sku": "SM-1011", "verified": False}])
-        with self.assertRaisesRegex(SourceError, "No verified label"):
-            self.sources.label("SM-1011")
-        with self.assertRaisesRegex(SourceError, "No verified label"):
-            self.sources.label("SM-1012")
-
-    def test_missing_label_file_honest_degradation(self):
-        self.sources.config = replace(self.sources.config,
-                                      label_checked_file=self.folder / "absent.json")
-        result = self.tools.product_enquiry_tool("SM-1001", True, True)
-        self.assertEqual(result.outcome, "undetermined")
-        self.assertIn("Verified label data is not available", result.render())
-        self.assertIn("SGD 3.50", result.render())
+        tools = EnquiryTools(self.tools.repository, self.tools.sources, Unreachable())
+        result = tools.product_enquiry_tool("SM-1001", True, True)
+        self.assertEqual(result.outcome, "error")
+        self.assertIn("unable to check", result.render())
+        self.assertNotIn("MUIS", result.render())
 
     def test_halal_question_gets_only_the_halal_answer(self):
-        self.write_labels([{**self.VERIFIED, "sku": "SM-1001"}])
-        text = self.tools.product_enquiry_tool("SM-1001", False, "halal").render()
-        self.assertIn("Halal: NON HALAL", text)
-        self.assertIn("label_SM-1010.jpg", text)
+        text = self._tools_with_check("SM-1001", "halal").product_enquiry_tool("SM-1001", False, "halal").render()
+        self.assertIn("batch A1: The label says non-halal", text)
+        self.assertIn("decision 1", text)
         for extra in ("SGD 3.50", "Ingredients", "Batch"):
             self.assertNotIn(extra, text)
 
     def test_topic_missing_from_label_is_said_plainly(self):
-        self.write_labels([{"sku": "SM-1001", "verified": True, "halal_status": "NON HALAL"}])
-        text = self.tools.product_enquiry_tool("SM-1001", False, "expiry").render()
-        self.assertIn("Best before is not on the label record", text)
+        text = self._tools_with_check("SM-1001", "expiry").product_enquiry_tool("SM-1001", False, "expiry").render()
+        self.assertIn("batch A1: not stated on the label", text)
+
+    def _tools_with_check(self, sku, field):
+        """Tools whose verified facts hold one stored value for this SKU and field.
+        halal stores NON_HALAL; any other field stores an empty value (not stated on the label)."""
+        from shiokmart.verified_facts import LabelFact, LabelLookup
+        category = {"expiry": "best_before"}.get(field, field)
+        value = "NON_HALAL" if field == "halal" else ""
+
+        class StoredFact:
+            def lookup(self, asked_sku, asked_category):
+                if (asked_sku, asked_category) == (sku, category):
+                    return LabelLookup([LabelFact("A1", value, f"label_{sku}.jpg", 1, "2026-11-12", "2026-11-11.8")])
+                return LabelLookup()
+
+        return EnquiryTools(self.tools.repository, self.tools.sources, StoredFact())
 
     def test_missing_mysql_password_explicit(self):
         repo = CommerceRepository(replace(settings, mysql_password=""))
@@ -312,11 +311,21 @@ class SourceAndToolEvals(unittest.TestCase):
         self.assertEqual((result.sku, result.image_sku), ("SMX-123", "SM-1001"))
 
     def test_smx_label_fact_reads_twin_label_and_says_so(self):
+        # Ported from the label-file version: the SM- twin's verified fact is read and cited.
+        from shiokmart.verified_facts import LabelFact, LabelLookup
+
+        class TwinFact:
+            def lookup(self, asked_sku, asked_category):
+                if (asked_sku, asked_category) == ("SM-1001", "halal"):
+                    return LabelLookup([LabelFact("A1", "NON_HALAL", "label_SM-1001.jpg", 1,
+                                                  "2026-11-12", "2026-11-11.8")])
+                return LabelLookup()
+
+        tools = EnquiryTools(self.tools.repository, self.tools.sources, TwinFact())
         self.repo.product_rows = [self.smx_row()]
-        self.write_labels([{**self.VERIFIED, "sku": "SM-1001", "source_file": "label_SM-1001.jpg"}])
-        text = self.tools.product_enquiry_tool("SMX-123", read_label="halal").render()
+        text = tools.product_enquiry_tool("SMX-123", read_label="halal").render()
         self.assertIn("(SMX-123)", text)
-        self.assertIn("Halal: NON HALAL", text)
+        self.assertIn("non-halal", text.lower())
         self.assertIn("this label is for SM-1001", text)
         self.assertIn("label_SM-1001.jpg", text)
 
@@ -349,7 +358,9 @@ class SourceAndToolEvals(unittest.TestCase):
         all_rows, _ = local.all_reviews()
         # 2,200 raw rows minus 1 exact 4-key duplicate (60589 & 62060 on SM-1064) = 2,199
         self.assertEqual(len(all_rows), 2199)
-        res_1046 = local.reviews("SM-1046", query="prawn", limit=3)
+        # The verified label for SM-1046 lists no shellfish, so the prawn claims conflict with it.
+        no_shellfish = lambda sku: "noodles wheat"  # noqa: E731
+        res_1046 = local.reviews("SM-1046", query="prawn", limit=3, label_allergen_text=no_shellfish)
         self.assertTrue(res_1046["found"])
         self.assertIn("CUSTOMER OPINION", res_1046["text"])
         self.assertIn("review_id=60018", res_1046["text"])
@@ -357,7 +368,19 @@ class SourceAndToolEvals(unittest.TestCase):
 
     def test_reviews_safety_conflict_warning_uses_requested_sku(self):
         local = self.sources.__class__(settings)
-        res_1034 = local.reviews("SM-1034", query="prawn", limit=3)
+        no_shellfish = lambda sku: "noodles wheat"  # noqa: E731
+        res_1034 = local.reviews("SM-1034", query="prawn", limit=3, label_allergen_text=no_shellfish)
         self.assertTrue(res_1034["found"])
-        self.assertIn("conflicts with the verified label record for SM-1034", res_1034["text"])
+        self.assertIn("conflicts with the verified label facts for SM-1034", res_1034["text"])
         self.assertNotIn("SM-1046", res_1034["text"])
+
+    def test_shellfish_claim_with_no_verified_facts_is_flagged_not_silent(self):
+        local = self.sources.__class__(settings)
+        res = local.reviews("SM-1034", query="prawn", limit=3, label_allergen_text=lambda sku: None)
+        self.assertIn("couldn't check it against the verified label facts for SM-1034", res["text"])
+        self.assertNotIn("WARNING", res["text"])
+
+    def test_shellfish_claim_checked_against_shellfish_label_is_not_a_conflict(self):
+        local = self.sources.__class__(settings)
+        res = local.reviews("SM-1034", query="prawn", limit=3, label_allergen_text=lambda sku: "prawn crackers")
+        self.assertNotIn("WARNING", res["text"])

@@ -127,7 +127,7 @@ erDiagram
         int qoh
         decimal unit_weight_kg
         string location
-        string expiry_nearest_batch "dd/mm/yyyy text in source"
+        string expiry_nearest_batch "dd/mm/yyyy text in source; one batch per SKU only, no batch list"
         string remarks
     }
 
@@ -139,10 +139,10 @@ erDiagram
         string ingredients
         string allergens_contains
         string allergens_may_contain
-        string halal_status "CERTIFIED | NOT_CERTIFIED | NON_HALAL_PORK | NONE (coded)"
+        string halal_status "CERTIFIED | NOT_CERTIFIED | NON_HALAL | NONE (coded)"
         string halal_text "verbatim halal wording"
         string best_before "text; formats vary"
-        string batch_no
+        string batch_no PK "a SKU can have several batches; label facts are keyed by sku + batch_no"
         string storage
         string manufacturer
     }
@@ -156,7 +156,21 @@ erDiagram
         boolean verified_purchase
         string channel
     }
-```
+    policy_clause["file: returns_policy_v3_draft.txt (v3 DRAFT, Mar 2026)"] {
+        string policy_version "v3_draft; v2 is on the website but not in our data"
+        int clause_no PK "1-6 plus the internal note"
+        string applies_to "storage_type or channel, where the clause says so"
+        string rule_kind "window | refund | expiry | method | escalation | note"
+        string text "verbatim clause"
+    }
+
+    founder_brief["file: 2026-06-25_founder_brief.txt"] {
+        date sent_date
+        string subject
+        string body_summary "our summary only; sender and recipient addresses are not stored"
+    }
+
+    catalog }o--o{ policy_clause : "clauses apply by storage_type (chilled, frozen, ambient)"
 
 ## Notes
 
@@ -168,4 +182,49 @@ erDiagram
 - `product_label` covers 64 label images for 70 catalog SKUs, so the link is zero or one. Fields come from `scripts/extract_labels.py`, saved by Whale as `data/images/product_labels/.vlm-gpt-4o-mini/label_checked.json`. The script calls gpt-4o-mini (the course model); the file does not record the model or run settings, so Whale should confirm them. Our own 5-label run matched it except for wording. Net weight matches the catalog for all 64. Spot-checked against the images: SM-1003, SM-1005, SM-1010 (the three non-halal ones); SM-1001 is unchecked. An independent Tesseract OCR run (`scripts/ocr_labels.py`) agrees with the transcription on the non-halal statement for all 64 labels; net weight appears in the OCR text for 59 of 64, and those five need checking against the image.
 - Halal is safety-critical: store it as a coded `halal_status`, never as free text. Labels say "NON HALAL" or "NOT CERTIFIED HALAL", or have no halal statement at all. "No halal information on the label" must not be answered as halal.
 - `PL_stocks`: 62 rows, of which 59 match a catalog SKU; the other 3 are `BND-*` bundles. There is no direct link from `PL_stocks` to `order_items`, because that would duplicate the path through `catalog` and add no fact.
-- The 6 catalog SKUs with no label photo are exactly the `SMX-` codes (`SMX-205`, `SMX-357`, `SMX-612`, `SMX-672`, `SMX-727`, `SMX-971`). Label lookups for these products must go through their `SM-` alias. The proposed `sku_alias` table is on hold. Its draft is archived in `.ai/archive/erd_sql_verified.md`, and it needs client confirmation.
+- Batch is part of the key for label facts. One SKU can have several batches with different expiry dates, and a new batch can reuse the SKU code. A photo is evidence only for the batch printed on it. The 3PL file gives one expiry per SKU, so it cannot list batches.
+- `policy_clause` comes from `data/docs/policies/returns_policy_v3_draft.txt`. The file is a DRAFT (Mar 2026, pending legal review). Its own note says the v2 policy, still on the website, gives a 14-day window for everything. Legal's instruction is to honour whichever version is more generous until the website changes. v2 is not in our data, so the policy answer must say which version it used.
+- `founder_brief` is the client's email of 25 Jun 2026. It is the source of the questions and the traps (halal, ingredients, expiry, refunds, double-listed SKUs, bundles). The email carries personal data in its headers (sender and recipient addresses). We store only the date, the subject and our summary, and never the addresses.
+- The 6 catalog SKUs with no label photo are exactly the `SMX-` codes (`SMX-205`, `SMX-357`, `SMX-612`, `SMX-672`, `SMX-727`, `SMX-971`). Label lookups for these products must go through their `SM-` alias. The proposed `sku_alias` table is on hold. Its draft is kept outside the repo, and it needs client confirmation.
+
+## Architecture layers: source, inferred relationships, implementation (added 12 Nov 2026)
+
+Four layers. Each arrow is a one-way build step. Nothing writes back to a layer below it.
+
+```mermaid
+flowchart TB
+  subgraph SSOT["1. Source of truth (read-only)"]
+    MYSQL[(MySQL shiokmart: catalog, orders, order_items, refunds)]
+    FILES[/3PL xlsx, courier CSV, reviews JSONL, policy TXT, emails/]
+    PHOTOS[/label photos: data/images/product_labels/]
+  end
+  subgraph REL["2. Inferred relationships (checked, not assumed)"]
+    R1[catalog.sku = order_items.sku]
+    R2[orders.order_id = refunds.order_id]
+    R3[courier order_ref SM-NNNNNN = orders.order_id]
+    R4[label photo SKU = catalog.sku]
+    R5[SMX-nnn twin of SM-nnnn by identical name: candidate only]
+    R6[BND-* in order_items, absent from catalog: gap]
+  end
+  subgraph IMPL["3. Implementation"]
+    SQLITE[(db/product_labels.db: stages 1 to 3 workspace, SQLite)]
+    FACTS[(verified_facts.fact / gap, MySQL)]
+    IDC[(verified_facts.identity_candidate, MySQL)]
+  end
+  subgraph SERVE["4. Chatbot (serving)"]
+    TOOLS[tools: live queries to MySQL for orders, refunds, catalog, 3PL]
+    LABEL[label answers: from fact only, with citation]
+  end
+  PHOTOS -->|stages 1 to 3, human decisions| SQLITE
+  SQLITE -->|stage 4 distil| FACTS
+  MYSQL --> R1 & R2 & R3 & R4 & R5 & R6
+  MYSQL -->|stage 4 candidates, read-only| IDC
+  FACTS --> LABEL
+  MYSQL --> TOOLS
+  R5 -.->|unconfirmed, not used| IDC
+```
+
+Notes:
+- Facts are kept only where a person has reviewed and chosen the statement (label fields). Live orders, refunds and stock are read from MySQL at question time, not copied.
+- The reader account cannot read `catalog.price`. That is a column grant on purpose, so prices are not used in answers.
+- Identity candidates (SMX twins, bundle codes) are recorded, not decided. They wait for a client or team confirmation.

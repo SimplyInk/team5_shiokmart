@@ -136,7 +136,7 @@ shiokmart/                           app.py, backend.py, data.py, tools.py, conf
                                      guardrails.py, intent.py, monitoring.py
 scripts/
 ├── setup/                           mysql_schema.sql, run_mysql_tests.py
-├── ocr/                             ocr_labels.py, extract_labels.py, verify_labels.py
+├── ocr/                             ocr_labels.py, extract_labels.py
 ├── monitoring/                      check_api.py
 └── label_store.py, spend_log.py     (on feat/label-store; not yet on main)
 tests/                               unit/, integration/, test_*.py, golden_test_cases.md

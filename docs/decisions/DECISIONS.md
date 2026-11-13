@@ -491,10 +491,10 @@ Nov 21: "Post-demo, we'll implement vector search"
 
 | Document | Purpose |
 |----------|---------|
-| [ARCHITECTURE.md](./ARCHITECTURE.md) | System design & layers |
-| [AGENTS.md](../AGENTS.md) | Team development standards |
-| [TEAM_CHARTER.md](./TEAM_CHARTER.md) | Roles & decision authority |
-| [DECISIONS_LOG.md](./DECISIONS_LOG.md) | Weekly decisions (quick log) |
+| [ARCHITECTURE.md](../architecture/ARCHITECTURE.md) | System design & layers |
+| [AGENTS.md](../../AGENTS.md) | Team development standards |
+| [TEAM_CHARTER.md](../process/TEAM_CHARTER.md) | Roles & decision authority |
+| DECISIONS_LOG.md | Weekly decisions (quick log) |
 
 ---
 
