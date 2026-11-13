@@ -51,7 +51,7 @@
 **Owner:** Data Engineer  
 **Escalation:** If weekly spend > $125, escalate to PO for scope reduction
 
-**Related:** [spend_log.md](../../monitoring/spend_log.md)
+**Related:** [spend_log.md](../monitoring/spend_log.md)
 
 ---
 
@@ -103,7 +103,7 @@
 
 **Mitigation 1: Grounding Policy**
 - Policy: "Every fact must come from a tool call at query time"
-- Status: ✅ Documented in [DECISIONS.md](../../decisions/DECISIONS.md) (ADR-002)
+- Status: ✅ Documented in [DECISIONS.md](../decisions/DECISIONS.md) (ADR-002)
 
 **Mitigation 2: No RAG/Retrieval Training**
 - Agent doesn't have vector DB or retrieval memory
@@ -135,7 +135,7 @@
 
 **Mitigation 1: Read-Only Agent**
 - Agent has no write permissions (no refund approval)
-- Status: ✅ Implemented & documented in [DECISIONS.md](../../decisions/DECISIONS.md) (ADR-001)
+- Status: ✅ Implemented & documented in [DECISIONS.md](../decisions/DECISIONS.md) (ADR-001)
 
 **Mitigation 2: Input Guard**
 - Detects and rejects malicious queries
@@ -358,4 +358,4 @@ Risk detected → Tech Lead → PO (if demo impact) → Program Manager (if fund
 **Last Reviewed:** 2026-11-08  
 **Next Review:** 2026-11-15  
 **Owner:** Tech Lead  
-**Related Docs:** [ISSUE_LOG.md](./ISSUE_LOG.md), [TEAM_CHARTER.md](./TEAM_CHARTER.md), [TIMELINE.md](./TIMELINE.md), [DECISIONS.md](../../decisions/DECISIONS.md), [PDR_DELIVERY_REVIEW.md](../review/PDR_DELIVERY_REVIEW.md)
+**Related Docs:** [ISSUE_LOG.md](./ISSUE_LOG.md), [TEAM_CHARTER.md](./TEAM_CHARTER.md), [TIMELINE.md](./TIMELINE.md), [DECISIONS.md](../decisions/DECISIONS.md), [PDR_DELIVERY_REVIEW.md](../review/PDR_DELIVERY_REVIEW.md)

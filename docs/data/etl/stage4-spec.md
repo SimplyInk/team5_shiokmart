@@ -1,6 +1,6 @@
 # Stage 4: distil the finalised metadata for the RAG chatbot
 
-Status: Built for the label facts (`scripts/stage4/distil.py`, writes `db/stage4_build.db`, 504 facts and 8 gaps on the 64 photos: the 8 gaps are the ambiguous day and month dates, not guessed; best before is stored as an ISO date, rule `2026-11-11.6` store). Publish to MySQL is built (`scripts/stage4/publish.py`, database `verified_facts` on the local MySQL, writer user with rights only there; the source `shiokmart` is refused by name and not writable by that user). Not yet built: the chatbot reading `verified_facts` (the `data.py` guard on `origin/main` approves only `shiokmart`), the tiebreak rules for other sources, and the vector index. The halal codes are confirmed by Shanli; team sign-off is pending. The batch key (§3b) and the store layout (§7) are still proposals until the client confirms the batch practice.
+Status: Built for the label facts (`scripts/stage4/distil.py`, writes `db/stage4_build.db`, 504 facts and 8 gaps on the 64 photos: the 8 gaps are the ambiguous day and month dates, not guessed; best before is stored as an ISO date, rule `2026-11-11.6` store). Publish to MySQL is built (`scripts/stage4/publish.py`, database `verified_facts` on the local MySQL, writer user with rights only there; the source `shiokmart` is refused by name and not writable by that user). The chatbot reading `verified_facts` is built (`shiokmart/verified_facts.py`, reader account only; see [label-to-chatbot-spec.md](label-to-chatbot-spec.md)). Not yet built: the tiebreak rules for other sources, and the vector index. The halal codes are confirmed by Shanli; team sign-off is pending. The batch key (§3b) and the store layout (§7) are still proposals until the client confirms the batch practice.
 Companion to `stage1-spec.md`, `stage2-spec.md` and `stage3-spec.md`.
 
 ## 1. Layers (agreed in outline 10 Nov 2026)
@@ -57,7 +57,7 @@ Stage 3 decides the wording on the label. Stage 4 turns it into one coded value.
 | Human decision (stage 3) | Coded value | Notes |
 |---|---|---|
 | MUIS certification mark, confirmed by a person | `CERTIFIED` | An `ai_read` mark is not a fact until a person confirms it. |
-| Statement "NON HALAL" (label says non-halal) | `NON_HALAL` | The ERD (`docs/data/er_diagram.md`) was `NON_HALAL_PORK` on `origin/main`; changed to `NON_HALAL` on 11 Nov 2026 because the label does not say pork, and `origin/main`'s `scripts/ocr/verify_labels.py` already uses `NON_HALAL`. The remote ERD still says `NON_HALAL_PORK`, so the team must update it on the remote. |
+| Statement "NON HALAL" (label says non-halal) | `NON_HALAL` | The ERD (`docs/data/er_diagram.md`) was `NON_HALAL_PORK` on `origin/main`; changed to `NON_HALAL` on 11 Nov 2026 because the label does not say pork, and `origin/main`'s old OCR check (since removed) already used `NON_HALAL`. The remote ERD still says `NON_HALAL_PORK`, so the team must update it on the remote. |
 | Statement "NOT CERTIFIED HALAL" | `NOT_CERTIFIED` | Answer cites the label's wording. It is not a halal finding. |
 | No halal statement on the label, confirmed by a person | `NONE` | Answer: "no halal information on the label; please ask our staff". Never "halal" or "not halal". |
 | Unclear, or unresolved | no fact | Gap. |

@@ -285,7 +285,7 @@ their reasons, and a form for the verified value.
 
 ## 7. Tests (to write before the code)
 
-*Status: partly implemented. See the test list in `docs/process/LABEL_PIPELINE.md`.*
+*Status: partly implemented. See the test list in `docs/process/LABEL_RUNBOOK.md`, section 13.*
 
 - Processed check: same hash skipped; changed photo re-run; prompt change re-run.
 - Per-step status: VLM failure after OCR success leaves OCR `ok`.
@@ -333,7 +333,7 @@ their reasons, and a form for the verified value.
 
 ### 3.10 Settings and photo set (added 11 Nov 2026)
 
-- The photo folders, the file-name pattern (which names are label photos, and the SKU in the name), and the SKU shape are set in `.env` (see `docs/process/LABEL_PIPELINE.md`, "Settings").
+- The photo folders, the file-name pattern (which names are label photos, and the SKU in the name), and the SKU shape are set in `.env` (see `docs/process/LABEL_RUNBOOK.md`, section 9).
 - A file is a label photo only when its name matches `LABEL_FILE_PATTERN`. Other files in the folder are skipped.
 - The same file name in two folders is refused.
 - The photo set is checked by SHA-256 of each file's bytes. The store keys each photo by that hash.
