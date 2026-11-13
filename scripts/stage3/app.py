@@ -393,7 +393,7 @@ def page(conn):
         with st.expander("OCR text (whole photo)", expanded=True):
             for line in view["ocr_lines"]:
                 st.text(line)
-        with st.expander("Mined metadata", expanded=False):
+        with st.expander("Mined metadata", expanded=True):
             render_metadata(view)
 
     with table_col:
