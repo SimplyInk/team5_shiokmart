@@ -133,7 +133,7 @@ Start the page, bound to this computer only:
 conda run --no-capture-output -n shiokmart streamlit run scripts/stage3/app.py --server.address 127.0.0.1
 ```
 
-Open `http://127.0.0.1:8501`, or the address it prints.
+Start it with `python scripts/run_ui.py review` (port `REVIEW_UI_PORT` in `.env`, default 8502), then open `http://127.0.0.1:8502`, or the address it prints.
 
 - Enter your name in the sidebar. It is required before any save.
 - Choose a photo in the left list. Each row is one field: OCR, VLM, AI analysis, then Human. The full rules for the Human column are in [stage3-spec.md](../data/etl/stage3-spec.md), section 5.

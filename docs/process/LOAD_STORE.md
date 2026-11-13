@@ -62,7 +62,7 @@ Run every command from the repository root, with the environment active or prefi
    ```
    conda run --no-capture-output -n shiokmart streamlit run scripts/stage3/app.py --server.address 127.0.0.1
    ```
-   Open `http://127.0.0.1:8501/`. Enter your name before you press Save. Saving adds decisions to your copy only.
+   Open `http://127.0.0.1:8502/` (start with `python scripts/run_ui.py review`). Enter your name before you press Save. Saving adds decisions to your copy only.
 
 ## Reproducing the store instead
 
