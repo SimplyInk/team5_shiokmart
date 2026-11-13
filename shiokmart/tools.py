@@ -8,8 +8,8 @@ from typing import Any
 
 from shiokmart.config import settings
 from shiokmart.data import CommerceRepository, LocalSources, SourceError
-from shiokmart.guardrails import output_guard
-from shiokmart.manual_checks import ManualCheckReader
+from shiokmart.guardrails import ALLERGY_CLAIM_CAUTION, allergy_claim_request, output_guard
+from shiokmart.verified_facts import VerifiedFactsReader, filter_lookup, render_lookup
 
 ORDER_STATUSES = {"DELIVERED", "CANCELLED", "REFUND", "REFUNDED", "PARTIAL_REFUND",
                   "PENDING", "SHIPPED", "PROCESSING"}
@@ -71,7 +71,25 @@ def refund_lines(rows: list[dict[str, Any]], total: object) -> tuple[str, bool]:
 
 
 LABEL_FACTS = {"halal": ("halal_status", "Halal"), "expiry": ("best_before", "Best before"),
-               "ingredients": ("ingredients", "Ingredients"), "storage": ("storage", "Storage")}
+               "ingredients": ("ingredients", "Ingredients"), "storage": ("storage", "Storage"),
+               "allergens_contains": ("allergens_contains", "Contains"),
+               "allergens_may_contain": ("allergens_may_contain", "May contain"),
+               "net_weight": ("net_weight", "Net weight")}
+# The category each topic has in verified_facts (stage 4 writes these names).
+LABEL_CATEGORY = {"halal": "halal", "expiry": "best_before", "ingredients": "ingredients",
+                  "storage": "storage", "allergens_contains": "allergens_contains",
+                  "allergens_may_contain": "allergens_may_contain", "net_weight": "net_weight"}
+# Shown after every allergen answer: the label is the source, and the customer must check the pack.
+ALLERGEN_CAVEAT = ("Allergen details come from the label photo. If you have an allergy, "
+                   "check the physical pack before eating.")
+# Topics a general "label" question answers with, in the order shown to the customer.
+LABEL_SUMMARY_TOPICS = ("halal", "expiry", "ingredients", "storage", "allergens", "net_weight")
+
+
+def batch_code(text: str) -> str:
+    """A batch code such as A3579 (one letter and four digits). SKUs always have a dash, so they never match."""
+    found = re.search(r"\b([A-Za-z]\d{4})\b", text)
+    return found[1].upper() if found else ""
 
 
 def storage_kind(text: object) -> str:
@@ -103,16 +121,39 @@ def date_note(value: object) -> str:
 class EnquiryTools:
     def __init__(self, repository: CommerceRepository | None = None,
                  sources: LocalSources | None = None,
-                 checks: ManualCheckReader | None = None):
+                 facts: VerifiedFactsReader | None = None):
         self.repository = repository or CommerceRepository()
         self.sources = sources or LocalSources()
-        self.checks = checks or ManualCheckReader(settings.label_db)
+        self.facts = facts or VerifiedFactsReader()
 
     def product_enquiry_tool(self, query: str, confirmed: bool = False,
-                             read_label: str | bool = "") -> ToolResult:
+                             read_label: str | bool = "", customer_text: str = "") -> ToolResult:
+        """Product enquiry. A request to promise an allergen-free product still gets the label facts,
+        with a caution in front of them and the photo cited (never a promise).
+        `customer_text` is the customer's full message, because `query` is only the product name."""
+        result = self._product_enquiry(query, confirmed, read_label)
+        allergen_answer = any(h in result.answer for h in ("Contains:", "May contain:", "Allergens:"))
+        if allergy_claim_request(customer_text or query) and allergen_answer:
+            result.answer = f"{ALLERGY_CLAIM_CAUTION}\n\n{result.answer}"
+        return result
+
+    def _product_enquiry(self, query: str, confirmed: bool = False,
+                         read_label: str | bool = "") -> ToolResult:
         """Catalog lookup. Several matches -> ask the customer to pick a SKU.
         One match -> answer from catalog, or from the verified label if a label fact was asked."""
         products = self.repository.products(query)
+        batch = batch_code(query)
+        if not products and batch:
+            # A batch code ("batch A3579") names the product through the verified label facts.
+            try:
+                skus = self.facts.skus_for_batch(batch)
+            except SourceError as exc:
+                return ToolResult("error", f"Batch {batch}: {exc}", ["verified_facts"])
+            if not skus:
+                return ToolResult("undetermined",
+                                  f"I couldn't find batch {batch} in the verified label facts. "
+                                  "Please check the batch number or ask our staff.", ["verified_facts"])
+            products = [row for sku in skus for row in self.repository.products(sku)]
         if not products:
             return ToolResult("not_found", "No catalog match. Please check the product name or SKU.",
                               ["shiokmart.catalog"])
@@ -125,8 +166,12 @@ class EnquiryTools:
                               ["shiokmart.catalog"], candidates=candidates)
         row = products[0]
         topic = "label" if read_label is True else read_label
+        if topic == "allergens":
+            return self.label_allergens(row, batch)
         if topic in LABEL_FACTS:
-            return self.label_fact(row, topic)
+            return self.label_fact(row, topic, batch)
+        if topic == "label":
+            return self.label_summary(row, batch)
         if topic == "stock":
             return self.stock_fact(row)
         if topic == "reviews":
@@ -141,19 +186,8 @@ class EnquiryTools:
             answer = answer.replace("None g", "not available")
         sources = ["shiokmart.catalog"]
         outcome = "found"
-        if read_label:
-            try:
-                label = self.sources.label(row["sku"])
-                # Verified label facts are quoted, never turned into safety claims or expiry guarantees.
-                answer += (
-                    f"\nLabel (verified): {label['text']}\n{label['warning']}"
-                    "\nIf the label and catalog differ, neither is silently substituted; "
-                    "customer support must verify the physical batch."
-                )
-                sources.append(str(label["source"]))
-            except SourceError as exc:
-                answer += f"\n{exc}"
-                outcome = "undetermined"
+        if not read_label:  # a plain product question still checks the verified storage line
+            answer, sources = self.storage_conflict(row, answer, sources)
         return self.with_image(ToolResult(outcome, answer, sources), row["sku"])
 
     def with_image(self, result: ToolResult, sku: str) -> ToolResult:
@@ -167,47 +201,113 @@ class EnquiryTools:
             result.image_sku = sku
         return result
 
-    def label_fact(self, row: dict[str, Any], topic: str) -> ToolResult:
-        """Answer a label fact only from a current human check of the photo.
+    def label_fact(self, row: dict[str, Any], topic: str, batch: str = "") -> ToolResult:
+        """Answer a label fact only from the verified facts published by stage 4.
 
-        Without a current check (or with an 'unclear' verdict) the answer is refused.
-        The team's label file is never trusted on its own: it supplies the value only
-        after a person has confirmed it, or is replaced by the person's correction.
+        A value is returned only when a person's decision (or a stage 2 pass) recorded it for a
+        label photo. A gap, or a product with no verified facts, is said plainly. Nothing is guessed.
         """
-        key, name = LABEL_FACTS[topic]
+        _, name = LABEL_FACTS[topic]
+        category = LABEL_CATEGORY[topic]
         sku = row["sku"]
         title = f"{row['product_name']} ({sku})"
-        source = f"label_{sku}.jpg"
-        check = self.checks.current(sku, topic)
-        if check is None or check["verdict"] == "unclear":
-            answer = f"{title}\n{name}: not yet manually verified. Please ask our staff."
-            return self.with_image(ToolResult("undetermined", answer, [source], sku=sku), sku)
-        if check["verdict"] == "corrected":
-            value = check["corrected_value"]
-        else:  # confirmed: the person confirmed the value recorded in the team's label file
-            record = self.sources.label_record(sku)
-            if record is None:
-                answer = f"{title}\n{name}: not yet manually verified. Please ask our staff."
-                return self.with_image(ToolResult("undetermined", answer, [source], sku=sku), sku)
-            value = record.get(key)
-        cite = f"manual check {check['decided_at'][:10]} by {check['reviewer']}"
-        shown = value if value else "not stated on the label"
-        answer = f"{title}\n{name}: {shown}"
-        sources = [cite]
-        if value and topic == "expiry":
-            answer += date_note(value)  # warn when the label date is ambiguous
-        if value and topic == "storage":
+        try:
+            lookup = self.facts.lookup(sku, category)
+        except SourceError as exc:
+            answer = f"{title}\n{name}: {exc}"
+            return self.with_image(ToolResult("error", answer, ["verified_facts"], sku=sku), sku)
+        if batch:
+            lookup = filter_lookup(lookup, batch)
+            if not lookup.facts and not lookup.gaps:
+                answer = f"{title}\n{name}: no verified value for batch {batch}. Please ask our staff."
+                return self.with_image(ToolResult("undetermined", answer, [], sku=sku), sku)
+        outcome, answer, sources = render_lookup(title, name, lookup, category)
+        if outcome != "found":
+            return self.with_image(ToolResult(outcome, answer, sources, sku=sku), sku)
+        values = [fact.value for fact in lookup.facts]
+        if topic == "expiry" and len(values) == 1:
+            answer += date_note(values[0])  # warn when the label date is ambiguous
+        if topic == "storage":
             # Compare the label with the catalog and any hidden SMX- twin of this product.
             catalog = [(row["sku"], row["storage_type"])] + [
                 (t["sku"], t["storage_type"]) for t in row.get("twins", [])]
             # More than one kind (e.g. frozen and ambient) means the sources conflict:
             # report all of them and cite both, instead of picking one.
-            if len({storage_kind(value)} | {storage_kind(c) for _, c in catalog}) > 1:
+            label_kinds = {storage_kind(v) for v in values}
+            if len(label_kinds | {storage_kind(c) for _, c in catalog}) > 1:
+                shown = "; ".join(values)
                 lines = "\n".join(f"- Catalog {csku}: {kind}" for csku, kind in catalog)
-                answer = (f"{title}\nSources disagree on storage:\n- Label: {value}\n{lines}\n"
+                answer = (f"{title}\nSources disagree on storage:\n- Label: {shown}\n{lines}\n"
                           "We cannot confirm which is right. Please check the pack or contact customer support.")
                 sources.append("shiokmart.catalog")
+        if topic.startswith("allergens"):
+            answer += "\n" + ALLERGEN_CAVEAT
         return self.with_image(ToolResult("found", answer, sources, sku=sku), sku)
+
+    def label_allergens(self, row: dict[str, Any], batch: str = "") -> ToolResult:
+        """Allergens from the label: the 'contains' list and the 'may contain' list together, so a
+        question about one allergen (e.g. sesame) is answered from whichever list names it."""
+        sku = row["sku"]
+        title = f"{row['product_name']} ({sku})"
+        sections, sources, found = [], [], False
+        for topic, name in (("allergens_contains", "Contains"), ("allergens_may_contain", "May contain")):
+            try:
+                lookup = self.facts.lookup(sku, LABEL_CATEGORY[topic])
+            except SourceError as exc:
+                return self.with_image(ToolResult("error", f"{title}\nAllergens: {exc}", ["verified_facts"], sku=sku), sku)
+            if batch:
+                lookup = filter_lookup(lookup, batch)
+            _, _, cited = render_lookup(title, name, lookup, LABEL_CATEGORY[topic])
+            sources.extend(s for s in cited if s not in sources)
+            if lookup.facts:
+                found = True
+                sections.append(f"{name}:\n" + "\n".join(f"- batch {f.batch}: {f.value}" for f in lookup.facts))
+        if not found:
+            answer = f"{title}\nAllergens: no verified allergen information for this product yet. Please ask our staff."
+            return self.with_image(ToolResult("undetermined", answer, sources, sku=sku), sku)
+        answer = f"{title}\n" + "\n".join(sections) + "\n" + ALLERGEN_CAVEAT
+        return self.with_image(ToolResult("found", answer, sources, sku=sku), sku)
+
+    def storage_conflict(self, row: dict[str, Any], answer: str, sources: list[str]) -> tuple[str, list[str]]:
+        """Add a storage conflict to a plain product answer when the product name, the verified label
+        storage line and the catalog do not agree. Nothing is added when they agree."""
+        try:
+            lookup = self.facts.lookup(row["sku"], "storage")
+        except SourceError:
+            return answer + "\nI couldn't check the label storage line right now.", sources
+        if not lookup.facts:
+            return answer, sources
+        label_values = [f.value for f in lookup.facts]
+        name = row["product_name"]
+        name_kind = storage_kind(name) if re.search(r"frozen|chilled|refrigerat", name, re.I) else ""
+        catalog = [(row["sku"], row["storage_type"])] + [
+            (t["sku"], t["storage_type"]) for t in row.get("twins", [])]
+        kinds = {storage_kind(v) for v in label_values} | {storage_kind(c) for _, c in catalog}
+        if name_kind:
+            kinds.add(name_kind)
+        if len(kinds) <= 1:
+            return answer, sources
+        lines = ([f"- Product name: {name_kind}"] if name_kind else [])
+        lines += [f"- Label: {v}" for v in label_values]
+        lines += [f"- Catalog {csku}: {storage_kind(c)}" for csku, c in catalog]
+        answer += ("\nSources disagree on storage:\n" + "\n".join(lines) +
+                   "\nWe cannot confirm which is right. Please check the pack or contact customer support.")
+        _, _, cited = render_lookup(name, "Storage", lookup, "storage")
+        return answer, sources + [s for s in cited if s not in sources]
+
+    def label_summary(self, row: dict[str, Any], batch: str = "") -> ToolResult:
+        """A general label question: every verified label fact for the product, one block per field."""
+        blocks, sources, outcomes = [], [], set()
+        for topic in LABEL_SUMMARY_TOPICS:
+            result = (self.label_allergens(row, batch) if topic == "allergens"
+                      else self.label_fact(row, topic, batch))
+            outcomes.add(result.outcome)
+            if result.outcome == "error":
+                return result
+            blocks.append(result.answer)
+            sources.extend(s for s in result.sources if s not in sources)
+        outcome = "found" if "found" in outcomes else "undetermined"
+        return self.with_image(ToolResult(outcome, "\n\n".join(blocks), sources, sku=row["sku"]), row["sku"])
 
     def stock_fact(self, row: dict[str, Any]) -> ToolResult:
         """Answer warehouse stock and batch expiry from the 3PL snapshot with unit conversion and twin checks."""
@@ -234,10 +334,22 @@ class EnquiryTools:
         outcome = "undetermined" if (rec["has_qc_hold"] or rec["has_damaged"]) else "found"
         return ToolResult(outcome, "\n".join(lines), sources, sku=row["sku"])
 
+    def verified_allergen_text(self, sku: str) -> str | None:
+        """All verified ingredient and allergen text for a product, as one string for matching.
+        None when there are no verified facts for it, or they cannot be read (the caller says so)."""
+        try:
+            texts = []
+            for category in ("ingredients", "allergens_contains", "allergens_may_contain"):
+                texts.extend(f.raw or f.value for f in self.facts.lookup(sku, category).facts)
+        except SourceError:
+            return None
+        return " ".join(texts) if texts else None
+
     def reviews_fact(self, row: dict[str, Any], query: str = "") -> ToolResult:
         """Answer customer review enquiries using deduplicated, opinion-framed reviews."""
         title = f"{row['product_name']} ({row['sku']})"
-        review_info = self.sources.reviews(row["sku"], query=query, limit=3)
+        review_info = self.sources.reviews(row["sku"], query=query, limit=3,
+                                           label_allergen_text=self.verified_allergen_text)
         sources = ["shiokmart.catalog"]
         if not review_info["found"]:
             sources.extend(review_info["sources"])

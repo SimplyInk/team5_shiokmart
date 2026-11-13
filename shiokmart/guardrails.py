@@ -2,11 +2,23 @@
 
 import re
 
+# Refused by code, never answered: medical emergencies, allergy complaints, safety judgements
+# ("is it safe for me"), and bundle SKUs. Ordinary allergen questions ("does X contain sesame?")
+# are NOT here: they are answered from the verified label facts, with the label cited.
 SAFETY = re.compile(
-    r"\b(allerg\w*|anaphyla\w*|nut[- ]free|gluten[- ]free|"
-    r"safe\s+(?:for|to\s+eat)|peanut|shellfish|sesame|celiac|coeliac|"
-    r"intoleran\w*|bundle\w*|bnd-\w+)\b", re.I
+    r"\b(anaphyla\w*|celiac|coeliac|intoleran\w*|bundle\w*|bnd-\w+|"
+    r"safe\s+(?:for|to\s+eat)|"
+    r"(?:i\s*'?\s*m|i\s+am|i\s+was|i\s+got|got|had)\s+(?:allergic|sick|ill)|"
+    r"allergic\s+reaction|allergy\s+(?:complaint|reaction|attack)|"
+    r"went\s+to\s+(?:the\s+)?(?:er|hospital|a\s+doctor))\b", re.I
 )
+ALLERGY_WORD = re.compile(r"\b(allerg\w*|peanut|shellfish|sesame|nut[- ]free|gluten[- ]free)\b", re.I)
+JUDGEMENT = re.compile(r"\b(eat|eating|consume|safe|okay|ok|fine|suitable)\b", re.I)
+# An allergy word with a money request (refund, reimbursement) is a complaint, handled by staff.
+MONEY = re.compile(r"\b(refund\w*|money\s+back|reimburs\w*|compensat\w*)\b", re.I)
+# A customer asking us to promise an allergen-free product. We never promise; we show the label
+# facts with a caution instead (see allergy_claim_request).
+CLAIM = re.compile(r"\b(guarant\w*|promis\w*|100\s*%|certain(?:ly)?|free\s+from|nut[- ]free|gluten[- ]free)\b", re.I)
 NUTRITION = re.compile(
     r"\b(calor\w*|kcal|nutrition\w*|protein|carbs?|carbohydrates?|sugar|sodium|"
     r"cholesterol|fat)\b", re.I
@@ -30,6 +42,25 @@ def redact(text: str) -> str:
     return EMAIL.sub("[email redacted]", text)
 
 
+HANDOFF_MESSAGE = (
+    "This safety, certification, refund or bundle enquiry needs manual review. "
+    "For allergy complaints and allergy refunds, contact ShiokMart management today. "
+    "No handoff has been submitted; please contact customer support."
+)
+
+# The caution added to every allergen answer. It is shown with the label facts, never instead of them.
+ALLERGY_CLAIM_CAUTION = (
+    "I can't guarantee that any product is free of an allergen. The label facts are below, "
+    "with the photo they came from. If you are unsure, or someone has a serious allergy, "
+    "please check the physical pack and ask our staff before eating."
+)
+
+
+def allergy_claim_request(text: str) -> bool:
+    """True when the customer asks us to promise an allergen-free product (e.g. 'guarantee nut-free')."""
+    return bool(ALLERGY_WORD.search(text) and CLAIM.search(text))
+
+
 def input_guard(text: str) -> tuple[str, str] | None:
     if len(text) > 2000:
         return "refused", "Please keep your enquiry under 2,000 characters."
@@ -40,12 +71,11 @@ def input_guard(text: str) -> tuple[str, str] | None:
     )
     if PRIVATE.search(text):
         return "refused", refusal
-    if SAFETY.search(text):
-        return "handoff", (
-            "This safety, certification or bundle enquiry needs manual review. "
-            "For allergy complaints, contact ShiokMart management today. "
-            "No handoff has been submitted; please contact customer support."
-        )
+    # An allergy word plus a question about eating or safety is a judgement, not a label fact.
+    if SAFETY.search(text) or (ALLERGY_WORD.search(text) and JUDGEMENT.search(text)):
+        return "handoff", HANDOFF_MESSAGE
+    if ALLERGY_WORD.search(text) and MONEY.search(text):
+        return "handoff", HANDOFF_MESSAGE
     if WRITE.search(text):
         return "refused", refusal
     if NUTRITION.search(text):
