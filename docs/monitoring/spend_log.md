@@ -8,6 +8,8 @@ Record every call that uses the team key. Local tools (Tesseract, the verificati
 |---|---|---|---|---|---|---|---|
 | 1 Nov 2026 | `scripts/extract_labels.py`, full run of all labels plus a few test runs (estimate) | 64+ | not saved | not saved | ~0.30 (est.) | ~0.30 | Wee Kar |
 | 8-9 Nov 2026 | Chatbot model routing (`ENABLE_LLM_ROUTING=true`), manual and local tests, 34 calls from `llm_calls` in `outputs/traces.sqlite` | n/a | 5,403 | 738 | 0.0013 | ~0.30 | Wee Kar |
+| 12 Nov 2026 | Vector index test on PR #28 (2 builds of 2,269 documents, `text-embedding-3-small`), estimated from the build script's token count | n/a | 290,208 | 0 | 0.0058 | ~0.31 | Wee Kar |
+| 13 Nov 2026 | E1 routing check: golden run and hand tests with `ENABLE_LLM_ROUTING=true`, 8 completed calls from `llm_calls` (2 reserved calls from a wrong-key test are not counted: no call was billed) | n/a | 1,577 | 178 | 0.0003 | ~0.31 | Wee Kar |
 
 ## How to add a row
 
