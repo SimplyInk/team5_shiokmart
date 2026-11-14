@@ -4,7 +4,7 @@ What was wrong with the client's data, and what we did about it. Figures recheck
 
 | Source | What was wrong | What we did |
 |---|---|---|
-| **Labels** (64 photos) | Best-before dates use four formats, some ambiguous (`12/01/27` is 12 Jan or 1 Dec). | Kept as printed, read as DD/MM. The answer says when a date is ambiguous. |
+| **Labels** (64 photos) | Best-before dates use four formats, some ambiguous (`12/01/27` is 12 Jan or 1 Dec). | Kept as printed, not converted. When both parts are 12 or less, the answer shows both readings and does not pick one. |
 | | 7 labels say "NON HALAL" only in the allergen line (e.g. SM-1010). | Stored as NON HALAL. Halal and allergen answers come from the label only. |
 | | SM-1014 is named "frozen" but its label says "Keep refrigerated 0-4°C". | Show both and cite the label. Do not pick one. |
 | | AI reading errors (batch `D8092` for `D8902`, a wrong SKU). | Corrected from the photos. Only rows a person checked are used. |
