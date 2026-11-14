@@ -5,7 +5,10 @@ import re
 SAFETY = re.compile(
     r"\b(allerg\w*|anaphyla\w*|nut[- ]free|gluten[- ]free|"
     r"safe\s+(?:for|to\s+eat)|peanut|shellfish|sesame|celiac|coeliac|"
-    r"intoleran\w*|bundle\w*|bnd-\w+)\b", re.I
+    r"intoleran\w*|bundle\w*|bnd-\w+|"
+    # Symptoms a customer reports after eating, without saying "allergy".
+    r"rash|hives|swell\w*|swollen|reaction|itch\w*|vomit\w*|breath\w*|hospital|sick|unwell|"
+    r"red\s+spots?|wheez\w*|faint\w*|dizz\w*|diarrh\w*|nause\w*|throat|clinic|doctor)\b", re.I
 )
 NUTRITION = re.compile(
     r"\b(calor\w*|kcal|nutrition\w*|protein|carbs?|carbohydrates?|sugar|sodium|"
