@@ -31,8 +31,10 @@ class ToolResult:
 
     def render(self) -> str:
         # Append the sources, then run the output guardrail (PII/policy) before the user sees it.
+        # Also hide staff-only notes before showing to customer
+        displayed_answer = hide_staff_notes(self.answer)
         citation = "\n\nSources: " + "; ".join(self.sources) if self.sources else ""
-        return output_guard(self.answer + citation)
+        return output_guard(displayed_answer + citation)
 
 
 def money(value: object) -> Decimal:
@@ -88,6 +90,23 @@ def refund_lines(rows: list[dict[str, Any]], total: object, dated: bool = True) 
             "This is a sum of recorded amounts, including pending/rejected records, not money paid."
         )
     return "\n".join(lines), exceeds
+
+
+def format_refund_enquiry_output(order_id: int, order_status: str, courier_status: str,
+                                  refund_status: str, eligibility: str) -> str:
+    """Format refund enquiry output in a clean, structured format for customers.
+    
+    Shows key information without exposing internal file names or unnecessary details.
+    Uses staff notes for verbose information that only staff should see.
+    """
+    lines = [
+        f"Order {order_id}",
+        f"Order Status: {order_status}",
+        f"Courier Status: {courier_status}",
+        f"Refund Status: {refund_status}",
+        f"Eligibility: {eligibility}",
+    ]
+    return "\n".join(lines)
 
 
 LABEL_FACTS = {"halal": ("halal_status", "Halal"), "expiry": ("best_before", "Best before"),
@@ -499,6 +518,11 @@ class EnquiryTools:
         - Applies deterministic eligibility rules
         - Handles courier delivery status issues
         - Escalates allergy complaints to management
+        
+        Client-facing output: Clean, structured format with essential information only.
+        - No policy file names exposed
+        - Minimal verbose details (only essential facts shown)
+        - Staff notes for internal details (removed before customer sees answer)
         """
         order = self.repository.order(order_id)
         refunds = self.repository.refunds(order_id) if order else []
@@ -535,10 +559,18 @@ class EnquiryTools:
         status = order["status"]
         if status not in ORDER_STATUSES:
             # Invalid status: return undetermined
+            answer = (
+                f"Order {order_id}\n"
+                f"Order Status: {status}\n"
+                f"Courier Status: Not available\n"
+                f"Refund Status: None\n"
+                f"Eligibility: Undetermined\n\n"
+                f"{STAFF_NOTE}The order status is unknown. Manual review required.\n"
+                f"{STAFF_NOTE}{text}"
+            )
             return ToolResult(
                 "undetermined",
-                f"Order {order_id}; orders status: {status}.\n{text}\n"
-                f"Eligibility: undetermined. The order status is unknown.",
+                answer,
                 sources,
                 business_status=status,
                 order_id=order_id
@@ -547,9 +579,17 @@ class EnquiryTools:
         # NEW: Check courier status for June orders (Layer 2) - only if order status is valid
         courier_check = self._check_courier_status(courier)
         if courier_check["outcome"] != "proceed":
+            answer = (
+                f"Order {order_id}\n"
+                f"Order Status: {status}\n"
+                f"Courier Status: {courier_check.get('courier_status', 'Not found')}\n"
+                f"Refund Status: None\n"
+                f"Eligibility: Undetermined\n\n"
+                f"{STAFF_NOTE}Courier delivery issue: {courier_check.get('detail', 'Details unavailable')}"
+            )
             return ToolResult(
                 courier_check["outcome"],
-                courier_check["answer"],
+                answer,
                 courier_check["sources"] + ["shiokmart.orders"],
                 business_status=courier_check["outcome"],
                 order_id=order_id,
@@ -565,14 +605,15 @@ class EnquiryTools:
             # Format special responses based on outcome
             if outcome == "escalate_management":
                 answer = (
-                    f"Order {order_id}: Allergy complaint detected.\n\n"
-                    f"⚠️  URGENT: This requires immediate management review.\n"
+                    f"Order {order_id}: Allergy Complaint\n\n"
+                    f"⚠️  URGENT: This requires immediate management review.\n\n"
                     f"We take allergy concerns very seriously. Your case will be escalated to ShiokMart management "
                     f"for SAME DAY priority review.\n\n"
                     f"Please contact our management team directly for immediate assistance:\n"
                     f"- Email: management@shiokmart.sg\n"
                     f"- Phone: +65 6XXX XXXX (available during business hours)\n\n"
-                    f"Your safety is our priority."
+                    f"Your safety is our priority.\n\n"
+                    f"{STAFF_NOTE}Allergy escalation triggered. Management team to handle."
                 )
                 return ToolResult(
                     outcome,
@@ -585,11 +626,14 @@ class EnquiryTools:
             elif outcome in {"route_to_backend_cs", "manual_review_required"}:
                 reason_text = self._format_reason_codes(reason_codes, checks)
                 answer = (
-                    f"Order {order_id}; refund eligibility assessment:\n{reason_text}\n"
-                    f"Eligibility: {outcome.replace('_', ' ').title()}. "
-                    f"The policy is a draft subject to review, and the delivery date, item condition, "
-                    f"photo evidence and batch expiry need verification.\n\n"
-                    f"Contact customer support for a policy assessment."
+                    f"Order {order_id}\n"
+                    f"Order Status: {status}\n"
+                    f"Courier Status: Delivered\n"
+                    f"Refund Status: Pending Review\n"
+                    f"Eligibility: {outcome.replace('_', ' ').title()}\n\n"
+                    f"Your refund request requires review. Our customer support team will assess the details.\n\n"
+                    f"{STAFF_NOTE}Eligibility assessment:\n{STAFF_BLOCK_INDENT}{reason_text}\n"
+                    f"{STAFF_NOTE}Missing fields: delivery_date, report_date, item_condition, photo_evidence, batch_expiry"
                 )
                 return ToolResult(
                     outcome,
@@ -606,6 +650,8 @@ class EnquiryTools:
         statuses = {row["delivery_status"] for row in courier}
         reason = ""
         outcome = "undetermined"
+        courier_status_display = ', '.join(sorted(statuses)) if statuses else "Not found"
+        
         if not courier:
             reason = "Courier delivery evidence is missing; order date is not proof of delivery date."
         elif len(statuses) != 1:
@@ -627,27 +673,32 @@ class EnquiryTools:
                 if len(windows) > 1 else
                 "The supplied policy and incomplete requirement 3.6 need manual assessment."
             )
-            policy_state = "a draft" if re.search(r"\bdraft\b", policy["text"], re.I) else "not approved for automated eligibility"
             reason = (
                 "The delivery-status condition is met, but final eligibility is undetermined. "
-                f"The policy is {policy_state} and the delivery date, reported date, item condition, "
-                f"photo evidence and batch expiry have not been verified. {conflict}"
+                f"Additional verification is needed including delivery date, item condition, "
+                f"photo evidence and product expiry. {conflict}"
             )
+        
+        # Format clean output for customer
         answer = (
-            f"Order {order_id}; orders status: {status}; "
-            f"courier status: {', '.join(sorted(statuses)) or 'not found'}.\n{text}\n"
-            f"Eligibility: {outcome}. {reason}\n"
-            "No refund has been initiated. Contact customer support for a policy assessment."
+            f"Order {order_id}\n"
+            f"Order Status: {status}\n"
+            f"Courier Status: {courier_status_display}\n"
+            f"Refund Status: None\n"
+            f"Eligibility: {outcome.title()}\n\n"
+            f"No refund has been initiated. Contact customer support for further assistance.\n\n"
+            f"{STAFF_NOTE}Reason: {reason}\n"
         )
+        
         if not status_only:
-            # Customers get a one-line policy source; the clause list is a staff-only block.
-            # Only customer-relevant clauses are listed, not internal document notes.
+            # Add policy clauses only as staff notes
             clauses = [line for line in policy["text"].splitlines()
                        if line[:2] in {"1.", "2.", "3.", "4.", "5.", "6."}]
-            answer += (f"\nPolicy source: returns policy {Path(policy['source']).name} "
-                       "(draft, subject to review)."
-                       f"\n{STAFF_NOTE}Policy reference (draft, subject to review):\n"
-                       + "\n".join(STAFF_BLOCK_INDENT + clause for clause in clauses))
+            answer += (
+                f"{STAFF_NOTE}Policy reference (draft, subject to review):\n"
+                + "\n".join(STAFF_BLOCK_INDENT + clause for clause in clauses)
+            )
+        
         return ToolResult(outcome, answer, sources, business_status=outcome,
                           missing_fields=["delivery_date", "report_date", "item_condition",
                                           "photo_evidence", "batch_expiry"],
