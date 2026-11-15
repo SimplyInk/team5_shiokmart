@@ -322,6 +322,24 @@ class SourceAndToolEvals(unittest.TestCase):
         # Client view does NOT have numbered clauses
         self.assertNotRegex(client_text, r"(?m)^\s*1\. ")
 
+    def test_refund_policy_conflict_and_eligibility_notes_are_staff_only(self):
+        """Conflict and full-refund notes show in Internal (Staff) mode only."""
+        path = self.sources.config.policy_file
+        path.write_text(path.read_text(encoding="utf-8")
+                        + "3. Wrong item sent: full refund + redelivery.\n", encoding="utf-8")
+        staff_text = self.tools.refund_enquiry_tool(100208).render()
+        self.assertIn(STAFF_NOTE + "The supplied policy conflicts on 7 versus 14", staff_text)
+        self.assertIn(STAFF_NOTE + "A case may be full refund eligible", staff_text)
+        client_text = hide_staff_notes(staff_text)
+        self.assertNotIn("more generous", client_text)
+        self.assertNotIn("full refund eligible", client_text)
+        self.assertIn("Policy source: returns policy", client_text)
+
+    def test_refund_policy_tool_client_view_hides_conflict_note(self):
+        client_text = hide_staff_notes(self.tools.refund_policy_tool().render())
+        self.assertNotIn("versus", client_text)
+        self.assertIn("Eligibility: undetermined", client_text)
+
     def write_labels(self, rows):
         path = self.folder / "label_checked.json"
         path.write_text(json.dumps(rows), encoding="utf-8")

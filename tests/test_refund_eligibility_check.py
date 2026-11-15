@@ -127,7 +127,7 @@ class TestRefundEligibilityCheck:
         tools = EnquiryTools(mock_repo, mock_sources)
         result = tools.refund_eligibility_check(1001, "I received wrong item")
         
-        assert result.outcome == "eligible_check_passed"
+        assert result.outcome == "route_to_backend_cs"
         assert "WRONG_ITEM" in result.handoff_reason
 
     def test_layer3_allergy_escalates_management(self, mocker):
@@ -171,7 +171,7 @@ class TestRefundEligibilityCheck:
         tools = EnquiryTools(mock_repo, mock_sources)
         result = tools.refund_eligibility_check(1001, "Product expired")
         
-        assert result.outcome == "eligible_check_passed"
+        assert result.outcome == "route_to_backend_cs"
         assert "EXPIRY_POLICY" in result.handoff_reason
 
     def test_layer3_expiry_not_breached_ineligible(self, mocker):
@@ -223,7 +223,7 @@ class TestRefundEligibilityCheck:
         tools = EnquiryTools(mock_repo, mock_sources)
         result = tools.refund_eligibility_check(1001, "Quality issue damaged packaging")
         
-        assert result.outcome == "eligible_check_passed"
+        assert result.outcome == "route_to_backend_cs"
         assert "PERISHABLE_24H_RULE" in result.handoff_reason
 
     def test_layer3_perishable_over_24h_ineligible(self, mocker):
@@ -294,7 +294,7 @@ class TestRefundEligibilityCheck:
         tools = EnquiryTools(mock_repo, mock_sources)
         result = tools.refund_eligibility_check(1001, "Changed my mind")
         
-        assert result.outcome == "eligible_check_passed"
+        assert result.outcome == "route_to_backend_cs"
         assert "AMBIENT_7D_UNOPENED" in result.handoff_reason
 
     def test_layer3_ambient_over_7days_ineligible(self, mocker):

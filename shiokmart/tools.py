@@ -525,14 +525,14 @@ class EnquiryTools:
         """Quote runtime policy clauses and flag conflicting return windows."""
         windows = sorted(set(re.findall(r"\b(\d+)[ -]day\b", policy["text"], re.I)), key=int)
         conflict = (
-            f"The supplied policy conflicts on {' versus '.join(windows)} days; "
+            f"{STAFF_NOTE}The supplied policy conflicts on {' versus '.join(windows)} days; "
             "the more generous window must be honoured, not silently narrowed.\n"
             if len(windows) > 1 else ""
         )
         clauses = [line for line in policy["text"].splitlines()
                    if line[:2] in {"1.", "2.", "3.", "4.", "5.", "6."}]
         eligibility_note = (
-            "A case may be full refund eligible under the quoted policy, but final "
+            f"{STAFF_NOTE}A case may be full refund eligible under the quoted policy, but final "
             "eligibility remains undetermined until the evidence is verified.\n"
             if any("full refund" in clause.lower() for clause in clauses) else ""
         )
