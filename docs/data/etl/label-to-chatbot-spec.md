@@ -88,14 +88,14 @@ Stage 5 reads only what stage 4 publishes. It never reads the photos, the store,
 
 For one customer message, the path is:
 
-1. **Guardrails first.** `input_guard()` refuses or hands off unsafe requests before any tool runs (for example medical emergencies, allergy complaints, and requests the policy does not allow). See `shiokmart/guardrails.py`.
+1. **Guardrails first.** `input_guard()` refuses or hands off unsafe requests before any tool runs (for example medical emergencies, allergy words such as "allergy", "allergic", "allergen", "sesame", "peanut", "shellfish", "nut-free" and "gluten-free", symptoms after eating, bundle SKUs, and requests the policy does not allow). See `shiokmart/guardrails.py`.
 2. **Routing in code.** `route()` in `shiokmart/backend.py` picks the intent with regular expressions. The LLM does not choose tools. Label questions go to `product_enquiry_tool` in `shiokmart/tools.py`.
 3. **Product resolution.** The SKU or product name is matched against the catalogue in SQL (`shiokmart` database, read-only account). A batch code (one letter and four digits) narrows the answer to that batch.
 4. **Label lookup.** `label_fact()` and `label_summary()` call `VerifiedFactsReader.lookup(sku, category)` in `shiokmart/verified_facts.py`. It returns the facts and gaps for that SKU and category, with no writes.
 5. **Render.** `render_lookup()` turns the lookup into the answer text, the outcome, and the citations. No database access happens here.
 6. **Show.** The Streamlit page (`shiokmart/app.py`) shows the answer and its sources. Internal Mode also shows the tool trace and the photo.
 
-Label topics and their stage 4 categories are in `shiokmart/tools.py`, `LABEL_CATEGORY`: halal, expiry (`best_before`), ingredients, storage, allergens (contains and may contain), net weight. A general "label" question answers with the summary topics in `LABEL_SUMMARY_TOPICS`.
+Label topics and their stage 4 categories are in `shiokmart/tools.py`, `LABEL_CATEGORY`: halal, expiry (`best_before`), ingredients, storage, allergens (contains and may contain), net weight. Price questions use the catalogue row, not a label fact (`label_topic()` returns `price`). A general "label" question answers with the summary topics in `LABEL_SUMMARY_TOPICS`.
 
 ---
 
@@ -112,12 +112,13 @@ These rules are required. They are what the judges will test.
 | Batch given | Answer for that batch only. If the batch is unknown, say so | As above |
 | Date ambiguous (for example `12/01/27`) | Both readings, and that day and month order is unclear | Photo file |
 | Sources disagree (for example storage text and product name) | Say they disagree, and say which source is trusted and why | Both sources |
-| Allergen question | The contains and may-contain lists from the label, with the caveat that the customer must check the physical pack | Photo file |
+| Allergy or allergen word the guard blocks ("allergy", "allergen", "allergic", "sesame", "peanut", "shellfish", "nut-free", "gluten-free") | Handed to staff by code, not answered. Says no handoff was submitted and gives the customer-support contact | None |
+| Symptoms after eating ("I got a rash after eating SM-1001") | Handed to staff by code, not answered. Same handoff text | None |
+| Contains, traces or guarantee wording with no blocked word ("does SM-1041 contain nuts?", "guarantee SM-1041 is free from traces of nuts") | The label's contains and may-contain lists for the SKU, from verified facts, with the `ALLERGEN_CAVEAT` text | Photo file, decision ID |
 | Allergy safety judgement ("is it safe for me?") | Handed to staff by code, not answered. Says no handoff was submitted and gives the customer-support contact | None |
-| Request to guarantee a product is allergen-free ("guarantee this is nut-free") | Never promised. The label facts are shown with a caution: "I can't guarantee...", check the pack, ask staff if unsure | Photo file, decision ID |
 | Allergy refund or complaint ("an allergy refund please") | Handed to staff by code. Management contact given. No refund is promised | None |
 
-**Caution on every allergen answer.** Allergen answers always carry the caution from `shiokmart/guardrails.py` (`ALLERGY_CLAIM_CAUTION` for guarantee requests, and the caveat in `ALLERGEN_CAVEAT` for all allergen answers). Where the photo exists, the answer also offers the label image to the customer (planned, see section 10).
+**Caution on every allergen answer.** Every allergen answer from the label ends with `ALLERGEN_CAVEAT` (`shiokmart/tools.py:105`, appended at `:278` and `:302`). The earlier `ALLERGY_CLAIM_CAUTION` in `shiokmart/guardrails.py` and the `allergy_claim_request()` check were removed on this branch, so guarantee wording has no separate answer path. Where the photo exists, the answer also offers the label image to the customer (planned, see section 10).
 
 **Citation standard.** A label citation has two forms:
 - *Stored and checked in code:* the photo file name, relative to the photo folder, plus the decision ID and date, for example `label_SM-1009.jpg · decision 52 · 2026-11-12`. The full path is `data/images/product_labels/label_SM-1009.jpg` (`PRODUCT_LABEL_DIR` in `.env`). The reviewer's name is never shown.
@@ -131,7 +132,7 @@ These rules are required. They are what the judges will test.
 
 **Unit tests:** `tests/test_verified_facts.py` (the reader, the renderer, the date and gap text) and `tests/test_sources_and_tools.py`.
 
-**Golden cases:** `tests/golden_cases.json`, run by `tests/test_golden.py` against live MySQL with `ENABLE_LLM_ROUTING=false`. There are 33 cases today. Expectations use `must_contain`; entries starting with `re:` are regular expressions.
+**Golden cases:** `tests/golden_cases.json`, run by `tests/test_golden.py` against live MySQL with `ENABLE_LLM_ROUTING=false`. There are 47 cases today. Expectations use `must_contain`; entries starting with `re:` are regular expressions.
 
 **Evals required by the rubric:** at least 20 checkable cases, including trap questions from the data audit and at least two refusals (HARNESS_CHECKLIST section 8). The label cases need to cover:
 - a halal question with a verified MUIS mark, and one where the label says nothing;
