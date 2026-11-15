@@ -632,6 +632,12 @@ class EnquiryTools:
                     f"Refund Status: Pending Review\n"
                     f"Eligibility: {outcome.replace('_', ' ').title()}\n\n"
                     f"Your refund request requires review. Our customer support team will assess the details.\n\n"
+                    f"📞 **Next Steps:**\n"
+                    f"Our customer service team will contact you within 24-48 hours at the phone number and email on file with your order. "
+                    f"Please ensure this contact information is up to date.\n\n"
+                    f"If you need to reach us sooner:\n"
+                    f"- Email: support@shiokmart.sg\n"
+                    f"- Phone: +65 6XXX XXXX (Mon-Fri, 9AM-6PM)\n\n"
                     f"{STAFF_NOTE}Eligibility assessment:\n{STAFF_BLOCK_INDENT}{reason_text}\n"
                     f"{STAFF_NOTE}Missing fields: delivery_date, report_date, item_condition, photo_evidence, batch_expiry"
                 )
@@ -651,6 +657,7 @@ class EnquiryTools:
         reason = ""
         outcome = "undetermined"
         courier_status_display = ', '.join(sorted(statuses)) if statuses else "Not found"
+        conflict = ""  # Initialize conflict to avoid UnboundLocalError
         
         if not courier:
             reason = "Courier delivery evidence is missing; order date is not proof of delivery date."
@@ -685,8 +692,25 @@ class EnquiryTools:
             f"Order Status: {status}\n"
             f"Courier Status: {courier_status_display}\n"
             f"Refund Status: None\n"
-            f"Eligibility: {outcome.title()}\n\n"
-            f"No refund has been initiated. Contact customer support for further assistance.\n\n"
+            f"Eligibility: {outcome}\n\n"
+            f"Your refund eligibility cannot be determined without additional information.\n\n"
+        )
+        
+        # Add policy conflict note if applicable
+        if conflict:
+            answer += f"Policy Note: {conflict}\n\nPolicy reference available from our support team.\n\n"
+        
+        # Add CS follow-up instructions
+        answer += (
+            f"📞 **Next Steps:**\n"
+            f"Please contact our customer support team with the following details:\n"
+            f"- Delivery date and proof\n"
+            f"- Item condition (photos recommended)\n"
+            f"- Product expiry date\n"
+            f"- Any relevant order changes or notes\n\n"
+            f"Our team will respond within 24-48 hours:\n"
+            f"- Email: support@shiokmart.sg\n"
+            f"- Phone: +65 6XXX XXXX (Mon-Fri, 9AM-6PM)\n\n"
             f"{STAFF_NOTE}Reason: {reason}\n"
         )
         
