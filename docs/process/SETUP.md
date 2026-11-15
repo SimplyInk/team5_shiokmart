@@ -104,9 +104,9 @@ The `mysql: [Warning] Using a password...` line is expected. If `ping` fails, wa
 
 ## 5. Load the databases
 
-Run these once per MySQL instance, in this order. Steps 5a to 5c use the Docker root password from `docker-compose.yml` (`capstone`). Root is used only for setup; the app never uses it.
+Do section 6 first: the source data must be in `data/` before any of these steps. Then run these once per MySQL instance, in this order. Steps 5a to 5c use the Docker root password from `docker-compose.yml` (`capstone`). Root is used only for setup; the app never uses it.
 
-**5a. Load the sample data dump.** The dump is client data, so it stays local in `data/sql/` and is never committed. Copy `shiokmart_commerce.sql` there by hand from the team zip, then:
+**5a. Load the sample data dump.** The dump is client data, so it stays local in `data/sql/` and is never committed. It is installed there by section 6, then:
 
 ```bash
 docker compose cp data/sql/shiokmart_commerce.sql mysql:/tmp/dump.sql
@@ -143,11 +143,12 @@ The count should be 10931.
 ```powershell
 $writerPw = (Select-String -Path .env -Pattern '^FACTS_MYSQL_WRITER_PASSWORD=').Line.Split('=', 2)[1]
 $readerPw = (Select-String -Path .env -Pattern '^FACTS_MYSQL_READER_PASSWORD=').Line.Split('=', 2)[1]
-docker compose exec -T mysql mysql -uroot -pcapstone -e "CREATE DATABASE IF NOT EXISTS verified_facts; CREATE USER IF NOT EXISTS 'verified_facts_writer'@'%' IDENTIFIED BY '$writerPw'; ALTER USER 'verified_facts_writer'@'%' IDENTIFIED BY '$writerPw'; GRANT ALL PRIVILEGES ON verified_facts.* TO 'verified_facts_writer'@'%'; CREATE USER IF NOT EXISTS 'verified_facts_reader'@'%' IDENTIFIED BY '$readerPw'; ALTER USER 'verified_facts_reader'@'%' IDENTIFIED BY '$readerPw'; GRANT SELECT ON verified_facts.fact TO 'verified_facts_reader'@'%'; GRANT SELECT ON verified_facts.gap TO 'verified_facts_reader'@'%';"
+docker compose exec -T mysql mysql -uroot -pcapstone -e "CREATE DATABASE IF NOT EXISTS verified_facts; CREATE USER IF NOT EXISTS 'verified_facts_writer'@'%' IDENTIFIED BY '$writerPw'; ALTER USER 'verified_facts_writer'@'%' IDENTIFIED BY '$writerPw'; GRANT ALL PRIVILEGES ON verified_facts.* TO 'verified_facts_writer'@'%'; CREATE USER IF NOT EXISTS 'verified_facts_reader'@'%' IDENTIFIED BY '$readerPw'; ALTER USER 'verified_facts_reader'@'%' IDENTIFIED BY '$readerPw';"
 ```
 
 - The `ALTER USER` lines set the password even if the account already exists. Without them, an old password stays and you get "Access denied".
 - The reader can read only `fact` and `gap`. It cannot read the publish tables or anything else. The writer is used only by the stage 4 publish scripts. Never give the chatbot the writer account.
+- The reader's table grants are not in this step. MySQL cannot grant on a table that does not exist yet, so they are added in section 5d, after the first publish.
 
 Check that both accounts exist:
 
@@ -161,13 +162,36 @@ Check the reader can log in to the database:
 conda run -n shiokmart python -c "import os, pymysql; from dotenv import load_dotenv; load_dotenv('.env'); c=pymysql.connect(host='127.0.0.1', port=3307, user=os.getenv('FACTS_MYSQL_READER_USER'), password=os.getenv('FACTS_MYSQL_READER_PASSWORD'), database='verified_facts'); print(c.cursor().execute('SELECT 1'))"
 ```
 
-It prints `1`. Any "Access denied" means the password in `.env` and in MySQL differ; re-run this step. The facts tables are created by the first build (see [LABEL_RUNBOOK.md](LABEL_RUNBOOK.md)).
+It prints `1`. Any "Access denied" means the password in `.env` and in MySQL differ; re-run this step. Login works before the facts tables exist, but the reader cannot read them until section 5d.
+
+**5d. Grant the reader the facts tables (after the first publish).** Stage 4 creates `fact` and `gap` when it publishes (see [LABEL_RUNBOOK.md](LABEL_RUNBOOK.md), section 3, step 4). Run this step only after that publish has succeeded. PowerShell, from the repo root:
+
+```powershell
+docker compose exec -T mysql mysql -uroot -pcapstone -e "GRANT SELECT ON verified_facts.fact TO 'verified_facts_reader'@'%'; GRANT SELECT ON verified_facts.gap TO 'verified_facts_reader'@'%';"
+docker compose exec -T mysql mysql -uroot -pcapstone -N -e "SHOW GRANTS FOR 'verified_facts_reader'@'%';"
+```
+
+The second command should list `SELECT` on `verified_facts.fact` and `verified_facts.gap`. Then check the reader can count the published facts:
+
+```powershell
+conda run -n shiokmart python -c "import os, pymysql; from dotenv import load_dotenv; load_dotenv('.env'); c=pymysql.connect(host='127.0.0.1', port=3307, user=os.getenv('FACTS_MYSQL_READER_USER'), password=os.getenv('FACTS_MYSQL_READER_PASSWORD'), database='verified_facts'); cur=c.cursor(); cur.execute('SELECT COUNT(*) FROM fact'); print('facts:', cur.fetchone()[0])"
+```
+
+The count must match the stage 4 publish output (504 for the team's reviewed store; other builds depend on their decisions).
 
 ---
 
 ## 6. Check the source data
 
-The package from the team zip goes into `data/` exactly as it comes: `data/images/product_labels/`, `data/tabular/`, `data/docs/` and `data/sql/`. Nothing is copied or renamed. Check that the files are where the app expects them:
+The team package is distributed through a separate channel, not through git. It arrives as `Capstone Files/` (git-ignored) containing `team5_shiokmart_package.zip`, `manifest.csv`, and `install_package.py`. Put the `Capstone Files/` folder in the repo root, then, from the repo root:
+
+```bash
+conda run -n shiokmart python "Capstone Files/install_package.py"
+```
+
+The installer checks each file's sha256 against `manifest.csv` before writing anything, then extracts the zip into `data/` exactly as delivered: `data/images/product_labels/`, `data/tabular/`, `data/docs/` and `data/sql/`. Nothing is copied or renamed. It refuses to run if `data/` holds anything other than `README.md`; move those files aside yourself, then run it again. Do not extract the zip by hand.
+
+Then check that the files are where the app expects them:
 
 ```bash
 python -c "from pathlib import Path; r=Path('data'); print('labels:', len(list((r/'images/product_labels').glob('label_*.jpg'))), '(expect 64)'); print('courier CSV:', (r/'tabular/courier_manifest_jun2026.csv').is_file()); print('reviews:', (r/'docs/reviews/product_reviews.jsonl').is_file()); print('SQL dump:', (r/'sql/shiokmart_commerce.sql').is_file())"
@@ -267,6 +291,7 @@ Setup is complete when every line below is true. Then go to [LABEL_RUNBOOK.md](L
 - [ ] Section 5a counts match: orders 10931
 - [ ] Section 5b: `shiokmart_reader` exists (its check in 5b passes)
 - [ ] Section 5c: both facts accounts exist and the reader login prints `1`
+- [ ] Section 5d, after the first publish: the reader can count `fact` and the count matches the publish output
 - [ ] Section 6 checks all read `True` (labels 64)
 - [ ] Section 7 checks pass
 - [ ] Section 8 free tests pass
@@ -325,6 +350,9 @@ Check installed versions with `python -m pip show langgraph langchain openai str
 | The chatbot says it cannot reach the customer database, but Docker is running | Something else may be on port 3306 (often a local MySQL). Run the port check in section 4. If 3306 is busy, stop the local MySQL service, then restart the app. |
 | `Access denied` for `shiokmart_reader` | Run step 5b again, after 5a. The account exists only once the grants script has run. |
 | `Access denied` for `verified_facts_writer` or `verified_facts_reader` | Run step 5c again with the same passwords as `.env`. |
+| `Access denied` for `verified_facts_reader` to database `verified_facts` (error 1044) | The reader has no table grants yet. Run step 5d, after the first publish. |
+| `Table 'verified_facts.fact' doesn't exist` when running 5c | Expected before the first publish. Step 5c no longer grants on these tables; run 5d after the publish. |
+| `Conflict. The container name "/capstone-mysql" is already in use` | Another compose project on this machine uses that container name. Rename that container (`docker rename capstone-mysql <new-name>`), keeping its volume, or stop it, then run `docker compose up -d` again. Check first that you are not about to disturb someone else's database. |
 | `tesseract` not found | Check `tesseract --version` in the same terminal. If it is installed but not found, install it into the `shiokmart` env with conda, not by hand. |
 | `conda env list` shows no `*` next to `shiokmart` | The environment is not active. Run `conda activate shiokmart`. |
 | A command fails after pulling changes | Run section 11, then the section 7 checks. |
