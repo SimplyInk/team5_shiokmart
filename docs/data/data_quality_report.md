@@ -4,12 +4,12 @@ What was wrong with the client's data, and what we did about it. Figures recheck
 
 | Source | What was wrong | What we did |
 |---|---|---|
-| **Labels** (64 photos) | Best-before dates use four formats, some ambiguous (`12/01/27` is 12 Jan or 1 Dec). | Kept as printed, not converted. When both parts are 12 or less, the answer shows both readings and does not pick one. |
-| | 7 labels say "NON HALAL" only in the allergen line (e.g. SM-1010). | Stored as NON HALAL. Halal and allergen answers come from the label only. |
+| **Labels** (64 photos) | Best-before dates use three formats; 8 can be read two ways (`12/01/27` is 12 Jan or 1 Dec). | Kept as printed. If both parts are 12 or less, the answer shows both readings and does not pick one. |
+| | 7 labels say "NON HALAL" in the allergen line; for 6 (e.g. SM-1010) it is the only halal wording. | Those 6 are stored as NON HALAL (SM-1005 has its own NOT CERTIFIED HALAL line). |
 | | SM-1014 is named "frozen" but its label says "Keep refrigerated 0-4°C". | Show both and cite the label. Do not pick one. |
 | | AI reading errors (batch `D8092` for `D8902`, a wrong SKU). | Corrected from the photos. Only rows a person checked are used. |
 | **Catalog** | 6 `SMX-` SKUs repeat an `SM-` product at another price, with no label (SMX-612 SGD 11.74, SM-1025 SGD 13.04). | An SMX answer uses its own row and notes the label is the twin's, matched by name only ([source-rules.md](source-rules.md)). |
-| | 429 order lines for 3 bundle SKUs (`BND-*`) missing from the catalog. | The app cannot say what a bundle contains, so it refers the customer to a person. |
+| | 429 order lines for 3 bundle SKUs (`BND-*`) missing from the catalog. | The app cannot say what a bundle contains and refers the customer to a person. |
 | **Orders and refunds** | 26 refunds (not rejected) exceed the order total, by SGD 124.84 in all (36 with rejected ones, 22 if shipping may be refunded). | Customers see status and amount only. Staff mode shows the finding ([report](refund_exceeds_order_report.md)). |
 | | 516 of 1,310 refunds on refunded orders are not approved (126 `PARTIAL_REFUND` orders have a `REJECTED` refund). | Flag the conflict, do not pick one ([domain model](../architecture/domain_model.md) R8). Bot flag in progress. |
 | **Courier file** | June 2026 only (724 of 10,931 orders). The order reference has an `SM-` prefix (`SM-100208`). | Strip the prefix to join. Older orders have no delivery data, so eligibility is "undetermined" ([er_diagram.md](er_diagram.md)). |
@@ -20,6 +20,6 @@ What was wrong with the client's data, and what we did about it. Figures recheck
 | **Personal data** (PDPA) | Orders hold `customer_name` and `customer_phone`. Refunds hold a free-text reason. | The app's database account cannot read them. Phones, emails and self-introduced names are redacted. Private-data questions are refused. |
 
 **Assumptions and questions for the client**
-- One batch per SKU in our data (64 photos, 64 SKUs). Can a SKU have several batches, and does a new batch get a new SKU?
+- One batch per SKU in our data. Can a SKU have several batches, and does a new batch get a new SKU?
 - The SMX to SM mapping is by name only: one product in two packs, or one product under two codes?
 - What do the bundles contain, and may a refund include shipping?
