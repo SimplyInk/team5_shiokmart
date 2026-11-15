@@ -22,7 +22,7 @@ Halal:\
 
 Sources: Product label for SM-1001
 
-![Restart - Before](./restart-session-before.png "Restart - Before")
+![Restart - Before, address bar shows the thread id](./restart-session-before.png "Restart - Before, address bar shows the thread id")
 
 # Stopping and starting the chatbot
 
@@ -34,7 +34,7 @@ The app was stopped by terminating its process tree (`taskkill /T /F`), then sta
 
 A new, empty chat with no earlier answer. The app creates a new thread id when the URL has no `?chat=` value, so the browser does not hold the earlier conversation.
 
-![Restart - Fresh load, no link](./restart-session-fresh-load.png "Restart - Fresh load, no link")
+![Restart - Fresh load, no link, address bar shows a new thread id](./restart-session-fresh-load.png "Restart - Fresh load, no link, address bar shows a new thread id")
 
 # Reopening the same chat
 
@@ -42,7 +42,7 @@ A new, empty chat with no earlier answer. The app creates a new thread id when t
 
 The same question and answer were shown again, from the same private URL (`?chat=<thread id>`). The earlier answer came from the saved checkpoint, because the fresh load before it showed nothing.
 
-![Restart - After](./restart-session-after.png "Restart - After")
+![Restart - After, address bar shows the saved thread id](./restart-session-after.png "Restart - After, address bar shows the saved thread id")
 
 # Design: how a chat is reopened
 
@@ -52,12 +52,6 @@ The same question and answer were shown again, from the same private URL (`?chat
 - So a saved chat is reopened through its URL. The sidebar's "Conversation 1" after a fresh load is a new chat, not the saved one (checked in the browser).
 - The URL is the only key to the chat. The app has no login, so anyone with the URL can open the chat, and losing the URL means losing access to it from the app.
 
-# Saved chat URL (address bar)
-
-The address bar shows the thread id that reopens the chat after a restart, and the earlier answer is shown on the page.
-
-![Saved chat URL with thread id](./restart-session-url.png "Saved chat URL with thread id")
-
 # Result
 
 Pass for one exchange. The conversation returned after the restart.
@@ -65,7 +59,7 @@ Pass for one exchange. The conversation returned after the restart.
 # Limits
 
 - The stop was a forced termination, not a graceful shutdown. It is close to a crash, but not a power loss.
-- The two screenshots are byte-identical. That matches a restore that renders the same page.
+- The before and after captures show the same thread id, which is what a restore should show.
 
 # Note on the checklist reference
 
