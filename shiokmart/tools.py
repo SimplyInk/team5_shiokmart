@@ -959,18 +959,21 @@ class EnquiryTools:
                 "escalate_management",
                 ["ALLERGY_ESCALATION"],
                 {**checks, "time_window_check": "pass"},
-                "Your allergy concern requires immediate management escalation. "
-                "A member of our team will contact you within 24 hours to ensure your safety."
+                "Your allergy concern requires immediate management escalation for SAME DAY review. "
+                "A member of our team will contact you SAME DAY to ensure your safety and file a manual review. "
+                "Please contact ShiokMart management immediately at +65 XXXX XXXX if this is urgent."
             )
         
         # Rule 2: Wrong item → eligible
         if complaint_type == "wrong_item":
             return (
-                "eligible_check_passed",
+                "route_to_backend_cs",
                 ["WRONG_ITEM"],
                 {**checks, "time_window_check": "pass", "condition_check": "pass"},
-                "You received a different product than ordered. Full refund and redelivery applies. "
-                "Our customer service team will process this immediately."
+                "Eligibility determination: undetermined - requires verification. "
+                "You received a different product than ordered (wrong item). "
+                "Policy reference: full refund and redelivery applies for wrong items. "
+                "Our customer service team will verify and process this immediately."
             )
         
         # Rule 3: Expiry breach at delivery
@@ -999,11 +1002,13 @@ class EnquiryTools:
                     
                     if days_remaining < min_days:
                         return (
-                            "eligible_check_passed",
+                            "route_to_backend_cs",
                             ["EXPIRY_POLICY"],
                             {**checks, "time_window_check": "pass", "condition_check": "pass"},
-                            f"This product had insufficient expiry remaining at delivery ({days_remaining} days, policy minimum {min_days} days). "
-                            f"Full refund eligibility applies. Our customer service team will process this."
+                            f"Eligibility determination: undetermined - requires verification. "
+                            f"This product had insufficient expiry remaining at delivery ({days_remaining} days). "
+                            f"Policy reference: {'ambient' if min_days == 30 else 'chilled/frozen'} items require minimum {min_days} days expiry at delivery. "
+                            f"Full refund eligibility applies. Our customer service team will verify and process this."
                         )
             
             return (
@@ -1028,34 +1033,53 @@ class EnquiryTools:
                 )
             
             time_since_delivery = datetime.now() - datetime.fromtimestamp(delivery_ts)
+            has_evidence = order.get("has_photo_evidence", False)
             
+            # Check time window first
             if time_since_delivery.total_seconds() > 86400:  # > 24 hours
+                # If outside time window but has photo → manual review (exceptional circumstances)
+                if has_evidence:
+                    return (
+                        "manual_review_required",
+                        ["PERISHABLE_24H_RULE", "INSUFFICIENT_EVIDENCE"],
+                        {**checks, "time_window_check": "fail", "evidence_check": "pass"},
+                        "Eligibility determination: undetermined - requires verification. "
+                        "Your quality complaint is outside the 24-hour window but photo evidence is provided. "
+                        "Policy reference: perishable quality issues require 24-hour reporting. "
+                        "Our specialist team will review for exceptional circumstances."
+                    )
+                # Outside time window AND no photo → reject
                 return (
                     "reject_with_reason",
                     ["PERISHABLE_24H_RULE"],
                     {**checks, "time_window_check": "fail"},
-                    "Perishable quality issues must be reported within 24 hours of delivery. "
-                    "Your complaint is outside this window. Please contact our customer service team if you believe "
-                    "there are exceptional circumstances."
+                    "Eligibility determination: undetermined - requires verification. "
+                    "Your quality complaint is outside the 24-hour window and photo evidence is missing. "
+                    "Policy reference: perishable quality issues must be reported within 24h of delivery with photo evidence. "
+                    "Please contact our customer service team if you believe there are exceptional circumstances."
                 )
             
-            # Has photo evidence?
-            has_evidence = order.get("has_photo_evidence", False)
+            # Within 24h: check for photo evidence
             if not has_evidence:
                 return (
                     "manual_review_required",
                     ["PERISHABLE_24H_RULE", "INSUFFICIENT_EVIDENCE"],
                     {**checks, "time_window_check": "pass", "evidence_check": "fail"},
-                    "Your quality complaint is within the 24-hour window, but requires photo evidence for verification. "
+                    "Eligibility determination: undetermined - requires verification. "
+                    "Your quality complaint is within the 24-hour window but requires photo evidence for verification. "
+                    "Policy reference: photo evidence needed to confirm perishable product damage. "
                     "Please provide photos and our specialist team will review your claim."
                 )
             
+            # Within 24h AND has photo evidence → eligible
             return (
-                "eligible_check_passed",
+                "route_to_backend_cs",
                 ["PERISHABLE_24H_RULE"],
                 {**checks, "time_window_check": "pass", "evidence_check": "pass"},
+                "Eligibility determination: undetermined - requires verification. "
                 "Your quality complaint is within the 24-hour window and photo evidence is provided. "
-                "Your refund appears eligible. Our customer service team will process this."
+                "Policy reference: perishable items with damage reported timely with evidence are eligible for refund. "
+                "Our customer service team will verify and process your refund."
             )
         
         # Rule 5: Ambient return → 7-day unopened window
@@ -1084,11 +1108,13 @@ class EnquiryTools:
                 )
             
             return (
-                "eligible_check_passed",
+                "route_to_backend_cs",
                 ["AMBIENT_7D_UNOPENED"],
                 {**checks, "time_window_check": "pass", "condition_check": "pass"},
-                "Your return is within the 7-day unopened window. Your refund appears eligible. "
-                "Our customer service team will process this."
+                "Eligibility determination: undetermined - requires verification. "
+                "Your return meets our 7-day return window requirement (unopened condition). "
+                "Policy reference: ambient items may be returned unopened within 7 days of delivery. "
+                "Our customer service team will verify and process your request."
             )
         
         # Fallback: unknown complaint type
