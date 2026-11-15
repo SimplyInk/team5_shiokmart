@@ -103,7 +103,7 @@ Check the published counts:
 docker compose exec -T mysql mysql -uroot -pcapstone -e "SELECT COUNT(*) FROM verified_facts.fact; SELECT COUNT(*) FROM verified_facts.gap;"
 ```
 
-The team's original store gave 504 facts, 8 gaps and 9 identity candidates. Your counts depend on the decisions you recorded in step 3, so a different count is not automatically a fault. Check the decisions first. The reader account should now return the facts count (SETUP.md section 5c, with `SELECT COUNT(*) FROM fact` in place of `SELECT 1`).
+The team's original store gave 504 facts, 8 gaps and 9 identity candidates. Your counts depend on the decisions you recorded in step 3, so a different count is not automatically a fault. Check the decisions first. The reader account should now return the facts count (SETUP.md section 5d, with `SELECT COUNT(*) FROM fact` in place of `SELECT 1`).
 
 ---
 
@@ -243,7 +243,7 @@ conda run -n shiokmart python -m unittest scripts.test_store_io scripts.test_sta
 | Photos listed as missing, or a hash differs | Photo folder or file names differ from the team zip, or the file was re-saved | Get the original from the zip |
 | `is in two photo folders` | The same file name is in two folders in `LABEL_PHOTO_DIRS` | Rename one |
 | Stage 1 counts differ from 64 | `LABEL_PHOTO_DIRS`, `LABEL_FILE_PATTERN`, or photo hashes | Check the settings and hashes (section 10) |
-| Chatbot answers say the facts are not available | Stage 4 not published, or reader account wrong | Re-run stage 4 (section 3, step 4), then SETUP.md section 5c |
+| Chatbot answers say the facts are not available | Stage 4 not published, or reader account wrong | Re-run stage 4 (section 3, step 4), then SETUP.md sections 5c and 5d |
 
 
 ---
