@@ -59,6 +59,7 @@ LABEL_TOPICS = (("halal", r"halal|muis|certified"), ("expiry", r"expiry|expire")
                               r"\bnut[- ]free\b|\bgluten[- ]free\b|\bfree\s+from\b|\bguarant\w*|"
                               r"\bpeanuts?\b|\bsesame\b|\bshellfish\b|\bgluten\b"),
                 ("net_weight", r"net\s+weight|\bweight\b|\bgrams?\b"),
+                ("price", r"\b(?:price|cost|how\s+much)\b"),
                 ("label", r"label"))
 
 EMAIL_FIELD_KEYS = {"email", "customer_email"}

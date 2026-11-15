@@ -194,8 +194,8 @@ def render_lookup(title: str, name: str, lookup: LabelLookup,
                 f"{title}\n{name}: I couldn't determine this from the label photo ({reasons}). "
                 "Please ask our staff.",
                 sources)
-    # Ingredients are shown as printed (brackets and commas matter for allergens such as coconut milk).
-    lines = [f"- batch {f.batch}: {_shown_value(category, f.raw if category == 'ingredients' and f.raw else f.value)}"
+    # Show the text as printed on the label; halal still uses the code for HALAL_TEXT.
+    lines = [f"- batch {f.batch}: {_shown_value(category, f.value if category == 'halal' else (f.raw or f.value))}"
              for f in lookup.facts]
     answer = f"{title}\n{name}:\n" + "\n".join(lines)
     if lookup.gaps:

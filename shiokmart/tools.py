@@ -9,7 +9,7 @@ from typing import Any
 
 from shiokmart.config import settings
 from shiokmart.data import CommerceRepository, LocalSources, SourceError
-from shiokmart.guardrails import ALLERGY_CLAIM_CAUTION, allergy_claim_request, output_guard
+from shiokmart.guardrails import output_guard
 from shiokmart.verified_facts import VerifiedFactsReader, filter_lookup, render_lookup
 
 ORDER_STATUSES = {"DELIVERED", "CANCELLED", "REFUND", "REFUNDED", "PARTIAL_REFUND",
@@ -160,14 +160,8 @@ class EnquiryTools:
 
     def product_enquiry_tool(self, query: str, confirmed: bool = False,
                              read_label: str | bool = "", customer_text: str = "") -> ToolResult:
-        """Product enquiry. A request to promise an allergen-free product still gets the label facts,
-        with a caution in front of them and the photo cited (never a promise).
-        `customer_text` is the customer's full message, because `query` is only the product name."""
-        result = self._product_enquiry(query, confirmed, read_label)
-        allergen_answer = any(h in result.answer for h in ("Contains:", "May contain:", "Allergens:"))
-        if allergy_claim_request(customer_text or query) and allergen_answer:
-            result.answer = f"{ALLERGY_CLAIM_CAUTION}\n\n{result.answer}"
-        return result
+        """Product enquiry. Catalog lookup, or verified label facts when a label topic is asked."""
+        return self._product_enquiry(query, confirmed, read_label)
 
     def _product_enquiry(self, query: str, confirmed: bool = False,
                          read_label: str | bool = "") -> ToolResult:
@@ -275,7 +269,7 @@ class EnquiryTools:
             # report all of them and cite both, instead of picking one.
             label_kinds = {storage_kind(v) for v in values}
             if len(label_kinds | {storage_kind(c) for _, c in catalog}) > 1:
-                shown = "; ".join(values)
+                shown = "; ".join(fact.raw or fact.value for fact in lookup.facts)
                 lines = "\n".join(f"- Catalog {csku}: {kind}" for csku, kind in catalog)
                 answer = (f"{title}\nSources disagree on storage:\n- Label: {shown}\n{lines}\n"
                           "We cannot confirm which is right. Please check the pack or contact customer support.")
@@ -301,7 +295,7 @@ class EnquiryTools:
             sources.extend(s for s in cited if s not in sources)
             if lookup.facts:
                 found = True
-                sections.append(f"{name}:\n" + "\n".join(f"- batch {f.batch}: {f.value}" for f in lookup.facts))
+                sections.append(f"{name}:\n" + "\n".join(f"- batch {f.batch}: {f.raw or f.value}" for f in lookup.facts))
         if not found:
             answer = f"{title}\nAllergens: no verified allergen information for this product yet. Please ask our staff."
             return self.with_image(ToolResult("undetermined", answer, sources, sku=sku), row)
@@ -328,7 +322,7 @@ class EnquiryTools:
         if len(kinds) <= 1:
             return answer, sources
         lines = ([f"- Product name: {name_kind}"] if name_kind else [])
-        lines += [f"- Label: {v}" for v in label_values]
+        lines += [f"- Label: {f.raw or f.value}" for f in lookup.facts]
         lines += [f"- Catalog {csku}: {storage_kind(c)}" for csku, c in catalog]
         answer += ("\nSources disagree on storage:\n" + "\n".join(lines) +
                    "\nWe cannot confirm which is right. Please check the pack or contact customer support.")

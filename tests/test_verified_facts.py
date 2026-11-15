@@ -15,8 +15,8 @@ TITLE = "Laksa Instant Noodles (SM-1001)"
 
 
 def fact(batch="A3579", value="CERTIFIED", decision_id=4, decided_at="2026-11-12T10:54:47+00:00",
-         photo="label_SM-1001.jpg", rule="2026-11-11.8", reviewer="Shanli") -> LabelFact:
-    return LabelFact(batch, value, photo, decision_id, decided_at, rule)
+         photo="label_SM-1001.jpg", rule="2026-11-11.8", reviewer="Shanli", raw="") -> LabelFact:
+    return LabelFact(batch, value, photo, decision_id, decided_at, rule, raw=raw)
 
 
 class FakeFacts:
@@ -208,10 +208,10 @@ class DateReadingTests(unittest.TestCase):
 
 
 class RoutingTests(unittest.TestCase):
-    def test_allergen_questions_are_not_refused_by_the_guard(self):
+    def test_allergen_questions_are_handed_off_by_the_guard(self):
         from shiokmart.guardrails import input_guard
-        self.assertIsNone(input_guard("Does SM-1009 contain sesame?"))
-        self.assertIsNone(input_guard("Which products have traces of nuts?"))
+        self.assertEqual(input_guard("Does SM-1009 contain sesame?")[0], "handoff")
+        self.assertEqual(input_guard("Please guarantee SM-1009 is nut-free")[0], "handoff")
 
     def test_complaints_and_safety_judgements_are_still_handed_off(self):
         from shiokmart.guardrails import input_guard
@@ -232,6 +232,62 @@ class RoutingTests(unittest.TestCase):
         from shiokmart.tools import batch_code
         self.assertEqual(batch_code("Is batch b9028 halal?"), "B9028")
         self.assertEqual(batch_code("Is SM-1001 halal?"), "")
+
+    def test_price_topic_skips_verified_facts_when_db_is_down(self):
+        from shiokmart.backend import label_topic
+        self.assertEqual(label_topic("What is the price of SM-1001?"), "price")
+        repo = CommerceRepository()
+        repo.products = lambda q: [{"sku": "SM-1001", "product_name": "Laksa", "brand": "Shiok",
+                                    "unit_price": Decimal("5.90"), "net_weight_g": 340,
+                                    "storage_type": "ambient", "status": "ACTIVE"}]
+        facts = FakeFacts(error=SourceError("I'm unable to check the verified label facts right now."))
+        tools = EnquiryTools(repo, LocalSources(), facts)
+        result = tools.product_enquiry_tool("SM-1001", read_label="price")
+        self.assertEqual(facts.calls, [])
+        self.assertNotIn("couldn't check the label storage line", result.answer)
+        self.assertIn("SGD 5.90", result.answer)
+
+
+class RawDisplayTests(unittest.TestCase):
+    def test_render_lookup_shows_raw_text_except_halal(self):
+        _, storage_ans, _ = render_lookup(
+            "Durian Mochi (SM-1014)", "Storage",
+            LabelLookup([fact(batch="B8229", value="keep refrigerated 0 4 c", raw="Keep refrigerated 0-4°C")]),
+            "storage",
+        )
+        self.assertIn("Keep refrigerated 0-4°C", storage_ans)
+        self.assertNotIn("0 4 c", storage_ans)
+
+        _, exp_ans, _ = render_lookup(
+            "Test (SM-1001)", "Best before",
+            LabelLookup([fact(batch="A1", value="2027-06-30", raw="06/2027")]),
+            "best_before",
+        )
+        self.assertIn("06/2027", exp_ans)
+        self.assertNotIn("2027-06-30", exp_ans)
+
+        _, halal_ans, _ = render_lookup(
+            "Test (SM-1001)", "Halal",
+            LabelLookup([fact(batch="A1", value="CERTIFIED", raw="HALAL")]),
+            "halal",
+        )
+        self.assertIn("Halal certified (MUIS mark on the label)", halal_ans)
+
+    def test_storage_conflict_shows_raw_minus_18c(self):
+        row = {"sku": "SMX-612", "product_name": "Granola", "brand": "Uncle Lim",
+               "unit_price": Decimal("11.74"), "net_weight_g": 250,
+               "storage_type": "ambient", "status": "ACTIVE", "label_twin": "SM-1025"}
+        facts = FakeFacts(LabelLookup([fact(batch="A1", value="keep frozen 18 c", raw="Keep frozen -18°C",
+                                            photo="label_SM-1025.jpg", decision_id=10)]))
+        tools = EnquiryTools(CommerceRepository(), LocalSources(), facts)
+        res = tools.label_fact(row, "storage")
+        self.assertIn("Keep frozen -18°C", res.answer)
+        self.assertNotIn("keep frozen 18 c", res.answer)
+
+        plain_ans, _ = tools.storage_conflict(row, "base", [])
+        self.assertIn("Keep frozen -18°C", plain_ans)
+        self.assertNotIn("keep frozen 18 c", plain_ans)
+
 
 
 if __name__ == "__main__":
