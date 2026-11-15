@@ -8,6 +8,7 @@ This folder contains all documentation related to the refund eligibility feature
 - **[REFUND_ELIGIBILITY_ENHANCEMENT_SUMMARY.md](./REFUND_ELIGIBILITY_ENHANCEMENT_SUMMARY.md)** — High-level summary of enhancements implemented
 - **[REFUND_ELIGIBILITY_ENHANCEMENT_REPORT.md](./REFUND_ELIGIBILITY_ENHANCEMENT_REPORT.md)** — Detailed technical report of changes and implementation
 - **[REFUND_ELIGIBILITY_TEST_REPORT.md](./REFUND_ELIGIBILITY_TEST_REPORT.md)** — Comprehensive test results and validation evidence
+- **[REFUND_OUTPUT_REFACTORING.md](./REFUND_OUTPUT_REFACTORING.md)** — Output refactoring analysis and implementation details
 
 ## Quick Links
 
