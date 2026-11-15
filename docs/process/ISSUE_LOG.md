@@ -32,7 +32,7 @@ Total Active Issues: 8
 
 | Issue ID | Severity | Category | Title / Summary | Impact Area | Action Owner | Target Date | Status |
 |:---|:---:|:---|:---|:---|:---|:---:|:---:|
-| **ISS-001** | **P1** | Config Drift | Wrong `LABEL_CHECKED_JSON` path in `.env` | Runtime tool failure | Tech Lead | 2026-11-12 | 🟡 Open |
+| **ISS-001** | **P1** | Config Drift | Wrong `LABEL_CHECKED_JSON` path in `.env` | Runtime tool failure | Tech Lead | 2026-11-12 | ✅ Closed: superseded, label facts now come from verified_facts |
 | **ISS-002** | **P2** | Data Safety | 36 unverified label rows in `review_queue.json` | Halal / Allergen Safety | Data Engineer | 2026-11-14 | 🟡 In Triage |
 | **ISS-003** | **P2** | Missing Asset | Missing `.review/manual_flags.json` on disk | Review sentiment audit | Data Engineer | 2026-11-13 | 🟡 Open |
 | **ISS-004** | **P2** | Domain Rule | `SMX-` SKU unmapped twins & storage contradiction | Catalogue Q&A Grounding | Product Owner | 2026-11-15 | 🟡 Open |

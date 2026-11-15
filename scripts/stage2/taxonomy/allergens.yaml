@@ -1,0 +1,81 @@
+# Controlled allergen list for label word checks (stage 2). Edit here, not in code.
+#
+# Each top-level entry is a category. A category has:
+#   source:    where its members come from (cite it; add a retrieval date when checked against the text)
+#   terms:     words that appear on labels for this allergen
+#   children:  categories inside it. 'seafood' covers fish, crustaceans and molluscs.
+#
+# To add a word later (for example another seafood), add it under the right category's terms.
+# A term is known to the word checks only if it is listed here or in the ingredient seed.
+#
+# The EU categories below are from Regulation (EU) No 1169/2011, Annex II, written from memory: CHECK THEM
+# against the regulation text before relying on them. 'other_common' comes from the Wikipedia 'List of
+# allergens' (retrieved 11 Nov 2026); it is a general reference, not a labelling rule.
+
+version: 1
+
+categories:
+  seafood:
+    source: "EU 1169/2011 Annex II (crustaceans, fish, molluscs). Check against the text."
+    terms: [seafood, sea food]
+    children: [fish, crustaceans, molluscs]
+
+  fish:
+    source: "EU 1169/2011 Annex II. Check against the text."
+    terms: [fish, anchovy, anchovies, salmon, tuna, cod, mackerel, snapper, sardine, sardines, bonito, dory, hake]
+
+  crustaceans:
+    source: "EU 1169/2011 Annex II. Check against the text."
+    terms: [crustacean, crustaceans, prawn, prawns, shrimp, shrimps, crab, crabs, lobster, langoustine]
+
+  molluscs:
+    source: "EU 1169/2011 Annex II. Check against the text."
+    terms: [mollusc, molluscs, clam, clams, mussel, mussels, oyster, oysters, scallop, scallops, squid, octopus, cuttlefish, snail, abalone]
+
+  cereals_containing_gluten:
+    source: "EU 1169/2011 Annex II. Check against the text."
+    terms: [gluten, wheat, rye, barley, oat, oats, spelt, kamut]
+
+  eggs:
+    source: "EU 1169/2011 Annex II. Check against the text."
+    terms: [egg, eggs, albumin]
+
+  peanuts:
+    source: "EU 1169/2011 Annex II. Check against the text."
+    terms: [peanut, peanuts, groundnut, groundnuts]
+
+  soybeans:
+    source: "EU 1169/2011 Annex II. Check against the text."
+    terms: [soy, soya, soybean, soybeans]
+
+  milk:
+    source: "EU 1169/2011 Annex II (milk and dairy, including lactose). Check against the text."
+    terms: [milk, dairy, lactose, whey, casein, butter, cream, cheese, yogurt, yoghurt, ghee]
+
+  tree_nuts:
+    source: "EU 1169/2011 Annex II. Check against the text."
+    terms: [tree nut, tree nuts, nut, nuts, almond, almonds, cashew, cashews, walnut, walnuts, pecan, pecans, hazelnut, hazelnuts, pistachio, pistachios, macadamia, brazil nut, pine nut, pine nuts]
+
+  celery:
+    source: "EU 1169/2011 Annex II. Check against the text."
+    terms: [celery, celeriac]
+
+  mustard:
+    source: "EU 1169/2011 Annex II. Check against the text."
+    terms: [mustard]
+
+  sesame:
+    source: "EU 1169/2011 Annex II. Check against the text."
+    terms: [sesame, sesame seed, sesame seeds, tahini]
+
+  sulphites:
+    source: "EU 1169/2011 Annex II. Check against the text."
+    terms: [sulphite, sulphites, sulfite, sulfites, sulphur dioxide]
+
+  lupin:
+    source: "EU 1169/2011 Annex II. Check against the text."
+    terms: [lupin, lupine]
+
+  other_common:
+    source: "Wikipedia, List of allergens (retrieved 2026-11-11). General reference, not a labelling rule."
+    terms: [tree nut, rice, maize, corn, garlic, poultry, red meat, chicken, beef, pork, mango, strawberry, banana, avocado, kiwi, tomato, hot pepper, balsam of peru]

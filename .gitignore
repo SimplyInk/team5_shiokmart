@@ -203,3 +203,8 @@ Icon?
 
 # generated files
 outputs/
+# Label scan store (durable: scan history and review flags). Never commit.
+db/
+
+# Team package: the zip and finished files to install (never committed)
+Capstone Files/

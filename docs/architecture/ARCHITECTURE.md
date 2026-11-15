@@ -306,7 +306,7 @@ refunds:
 
 | Source | Format | Location | Update Frequency |
 |--------|--------|----------|------------------|
-| Product Database | MySQL | `localhost:3306` | Manual schema refresh |
+| Product Database | MySQL | `localhost:3307` | Manual schema refresh |
 | Product Labels | Images (JPG) | `data/images/product_labels/` | Manual (when SKU added) |
 | Returns Policy | Text | `data/docs/policies/returns_policy_v3_draft.txt` | Manual (policy change) |
 | Courier Manifest | CSV | `data/tabular/courier_manifest_jun2026.csv` | Manual (monthly) |
@@ -540,12 +540,12 @@ def input_guard(question: str) -> bool:
 
 | Document | Purpose |
 |----------|---------|
-| [AGENTS.md](../AGENTS.md) | Team coding standards & AI development framework |
-| [FOLDER_STRUCTURE_REVIEW.md](./FOLDER_STRUCTURE_REVIEW.md) | Project organization & hygiene audit |
-| [CLIENT_BRIEF.md](../CLIENT_BRIEF.md) | Customer requirements (read-only, cite sources) |
-| [HARNESS_CHECKLIST.md](../HARNESS_CHECKLIST.md) | Demo day evaluation criteria |
-| [data_quality_report.md](./data_quality_report.md) | Data issues found & fixes applied |
-| [er_diagram.md](./er_diagram.md) | Database schema (Mermaid) |
+| [AGENTS.md](../../AGENTS.md) | Team coding standards & AI development framework |
+| [FOLDER_STRUCTURE_REVIEW.md](../review/FOLDER_STRUCTURE_REVIEW.md) | Project organization & hygiene audit |
+| [CLIENT_BRIEF.md](../project-brief/CLIENT_BRIEF.md) | Customer requirements (read-only, cite sources) |
+| [HARNESS_CHECKLIST.md](../project-brief/HARNESS_CHECKLIST.md) | Demo day evaluation criteria |
+| [data_quality_report.md](../data/data_quality_report.md) | Data issues found & fixes applied |
+| [er_diagram.md](../data/er_diagram.md) | Database schema (Mermaid) |
 | [domain_model.md](./domain_model.md) | Business entities & relationships |
 | [solution_architecture_design.md](./solution_architecture_design.md) | High-level architecture (Mermaid) |
 

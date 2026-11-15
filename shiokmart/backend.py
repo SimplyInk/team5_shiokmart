@@ -55,6 +55,11 @@ LABEL_TOPICS = (("halal", r"halal|muis|certified"), ("expiry", r"expiry|expire")
                 ("ingredients", r"ingredient"), ("storage", r"\bstor(?:e|age)\b"),
                 ("stock", r"\bstock\b|warehouse|inventory|\bqoh\b|on\s+hand"),
                 ("reviews", r"\breviews?\b|ratings?|complaints?|customers?\s+say"),
+                ("allergens", r"\bcontains?\b|\ballergens?\b|\ballergy\b|may\s+contain|traces?\b|"
+                              r"\bnut[- ]free\b|\bgluten[- ]free\b|\bfree\s+from\b|\bguarant\w*|"
+                              r"\bpeanuts?\b|\bsesame\b|\bshellfish\b|\bgluten\b"),
+                ("net_weight", r"net\s+weight|\bweight\b|\bgrams?\b"),
+                ("price", r"\b(?:price|cost|how\s+much)\b"),
                 ("label", r"label"))
 
 EMAIL_FIELD_KEYS = {"email", "customer_email"}
@@ -366,7 +371,7 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
             if intent == "product":
                 result = services.product_enquiry_tool(
                     state["product_query"], state.get("customer_confirmation", False),
-                    state.get("read_label", ""),
+                    state.get("read_label", ""), customer_text=str(state["messages"][-1].content),
                 )
             elif intent == "order":
                 result = services.order_enquiry_tool(state.get("order_id"), state.get("consignment"))

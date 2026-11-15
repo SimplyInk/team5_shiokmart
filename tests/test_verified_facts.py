@@ -1,0 +1,294 @@
+"""The label answers come from the verified facts (stage 4). No database: the reader is faked here.
+
+Golden checks against the live verified_facts database are in tests/integration/ and need the
+reader account (FACTS_MYSQL_READER_USER / FACTS_MYSQL_READER_PASSWORD in .env).
+"""
+
+import unittest
+from decimal import Decimal
+
+from shiokmart.data import CommerceRepository, LocalSources, SourceError
+from shiokmart.tools import EnquiryTools
+from shiokmart.verified_facts import LabelFact, LabelGap, LabelLookup, render_lookup
+
+TITLE = "Laksa Instant Noodles (SM-1001)"
+
+
+def fact(batch="A3579", value="CERTIFIED", decision_id=4, decided_at="2026-11-12T10:54:47+00:00",
+         photo="label_SM-1001.jpg", rule="2026-11-11.8", reviewer="Shanli", raw="") -> LabelFact:
+    return LabelFact(batch, value, photo, decision_id, decided_at, rule, raw=raw)
+
+
+class FakeFacts:
+    """Stands in for VerifiedFactsReader. Records which lookups were asked for."""
+
+    def __init__(self, lookup=None, error=None):
+        self.lookup_result = lookup or LabelLookup()
+        self.error = error
+        self.calls = []
+
+    def lookup(self, sku, category):
+        self.calls.append((sku, category))
+        if self.error:
+            raise self.error
+        return self.lookup_result
+
+
+class RenderTests(unittest.TestCase):
+    def test_confirmed_fact_shows_value_batch_and_citation_without_reviewer(self):
+        outcome, answer, sources = render_lookup(TITLE, "Halal", LabelLookup([fact()]), "halal")
+        self.assertEqual(outcome, "found")
+        self.assertIn("batch A3579: Halal certified (MUIS mark on the label)", answer)
+        self.assertEqual(sources, ["label_SM-1001.jpg · decision 4 · 2026-11-12"])
+        self.assertNotIn("Shanli", answer + " ".join(sources))
+
+    def test_none_is_not_the_same_as_non_halal(self):
+        _, answer, _ = render_lookup(TITLE, "Halal", LabelLookup([fact(value="NONE")]), "halal")
+        self.assertIn("No halal mark or statement on the label", answer)
+        self.assertNotIn("non-halal", answer.lower())
+
+    def test_ingredients_show_the_printed_text_not_the_normalised_copy(self):
+        printed = "Noodles (wheat), laksa paste (dried shrimp, coconut milk, chilli), oil"
+        stored = LabelFact("A3579", "noodles wheat laksa paste dried shrimp coconut milk chilli oil",
+                           "label_SM-1001.jpg", 1, "2026-11-12", "2026-11-11.8", raw=printed)
+        _, answer, _ = render_lookup(TITLE, "Ingredients", LabelLookup([stored]), "ingredients")
+        self.assertIn(printed, answer)
+        self.assertNotIn("noodles wheat laksa", answer)
+
+    def test_gap_only_says_why_and_cites_the_photo_without_a_value(self):
+        lookup = LabelLookup(gaps=[LabelGap("B7632", "ambiguous", "label_SM-1005.jpg")])
+        outcome, answer, sources = render_lookup(TITLE, "Best before", lookup, "best_before")
+        self.assertEqual(outcome, "undetermined")
+        self.assertIn("could be read two ways", answer)
+        self.assertNotIn("2026", answer)
+        self.assertEqual(sources, ["label_SM-1005.jpg"])
+
+    def test_two_batches_with_different_values_are_both_shown(self):
+        lookup = LabelLookup([fact(batch="A3579", value="CERTIFIED", decision_id=4),
+                              fact(batch="B9028", value="NOT_CERTIFIED", decision_id=9)])
+        _, answer, sources = render_lookup(TITLE, "Halal", lookup, "halal")
+        self.assertIn("batch A3579", answer)
+        self.assertIn("batch B9028", answer)
+        self.assertEqual(len(sources), 2)
+
+    def test_fact_with_a_gap_for_another_batch_names_the_gap(self):
+        lookup = LabelLookup([fact(batch="A3579")], [LabelGap("C4794", "no_decision", "label_SM-1021.jpg")])
+        _, answer, _ = render_lookup(TITLE, "Halal", lookup, "halal")
+        self.assertIn("No verified value for batch C4794", answer)
+
+    def test_nothing_stored_says_so(self):
+        outcome, answer, sources = render_lookup(TITLE, "Halal", LabelLookup(), "halal")
+        self.assertEqual(outcome, "undetermined")
+        self.assertIn("no verified label facts", answer)
+        self.assertEqual(sources, [])
+
+    def test_stage_2_pass_cites_the_rules_not_a_decision(self):
+        passed = fact(value="NET 340g", decision_id=None, decided_at="", photo="label_SM-1001.jpg")
+        _, _, sources = render_lookup(TITLE, "Net weight", LabelLookup([passed]), "net_weight")
+        self.assertEqual(sources, ["label_SM-1001.jpg · stage 2 check, rules 2026-11-11.8"])
+
+
+class ToolTests(unittest.TestCase):
+    def setUp(self):
+        self.row = {"sku": "SM-1001", "product_name": "Laksa Instant Noodles", "brand": "Shiok",
+                    "unit_price": Decimal("6.22"), "net_weight_g": 340, "storage_type": "ambient",
+                    "status": "ACTIVE"}
+
+    def tools(self, facts: FakeFacts) -> EnquiryTools:
+        return EnquiryTools(CommerceRepository(), LocalSources(), facts)
+
+    def test_halal_question_reads_the_halal_category(self):
+        facts = FakeFacts(LabelLookup([fact()]))
+        result = self.tools(facts).label_fact(self.row, "halal")
+        self.assertEqual(facts.calls, [("SM-1001", "halal")])
+        self.assertIn("Halal certified", result.answer)
+
+    def test_expiry_question_reads_the_best_before_category(self):
+        facts = FakeFacts(LabelLookup([fact(value="2027-06-30")]))
+        result = self.tools(facts).label_fact(self.row, "expiry")
+        self.assertEqual(facts.calls, [("SM-1001", "best_before")])
+        self.assertIn("2027-06-30", result.answer)
+
+    def test_unreadable_database_gives_an_honest_error_not_a_value(self):
+        facts = FakeFacts(error=SourceError("I'm unable to check the verified label facts right now."))
+        result = self.tools(facts).label_fact(self.row, "halal")
+        self.assertEqual(result.outcome, "error")
+        self.assertIn("unable to check", result.answer)
+        self.assertNotIn("Halal certified", result.answer)
+
+    def test_no_stored_facts_for_a_product_is_refused(self):
+        result = self.tools(FakeFacts()).label_fact(self.row, "halal")
+        self.assertEqual(result.outcome, "undetermined")
+        self.assertIn("no verified label facts", result.answer)
+
+
+class AllergenAndBatchTests(unittest.TestCase):
+    def setUp(self):
+        self.row = {"sku": "SM-1009", "product_name": "Chicken Floss", "brand": "Shiok",
+                    "unit_price": Decimal("4.50"), "net_weight_g": 100, "storage_type": "ambient",
+                    "status": "ACTIVE"}
+
+    def tools(self, facts: FakeFacts) -> EnquiryTools:
+        return EnquiryTools(CommerceRepository(), LocalSources(), facts)
+
+    def test_allergen_question_is_answered_from_the_label_with_caveat(self):
+        facts = FakeFacts(LabelLookup([fact(batch="A1", value="traces of nuts sesame and gluten",
+                                            photo="label_SM-1009.jpg", decision_id=3)]))
+        result = self.tools(facts).label_fact(self.row, "allergens_may_contain")
+        self.assertEqual(facts.calls, [("SM-1009", "allergens_may_contain")])
+        self.assertIn("batch A1: traces of nuts sesame and gluten", result.answer)
+        self.assertIn("label_SM-1009.jpg · decision 3", " ".join(result.sources))
+        self.assertIn("check the physical pack", result.answer)
+
+    def test_batch_filter_shows_only_that_batch(self):
+        lookup = LabelLookup([fact(batch="A3579", value="CERTIFIED", decision_id=4),
+                              fact(batch="B9028", value="NOT_CERTIFIED", decision_id=9)])
+        result = self.tools(FakeFacts(lookup)).label_fact(self.row, "halal", batch="B9028")
+        self.assertIn("batch B9028", result.answer)
+        self.assertNotIn("A3579", result.answer)
+
+    def test_batch_with_no_verified_value_says_so(self):
+        lookup = LabelLookup([fact(batch="A3579")])
+        result = self.tools(FakeFacts(lookup)).label_fact(self.row, "halal", batch="Z0000")
+        self.assertEqual(result.outcome, "undetermined")
+        self.assertIn("no verified value for batch Z0000", result.answer)
+
+    def test_general_label_question_gives_each_verified_field(self):
+        facts = FakeFacts(LabelLookup([fact(batch="A1", value="340g", photo="label_SM-1009.jpg", decision_id=5)]))
+        result = self.tools(facts).label_summary(self.row)
+        self.assertEqual(result.outcome, "found")
+        self.assertIn("Net weight", result.answer)
+        self.assertIn("Halal", result.answer)
+        self.assertGreater(len(facts.calls), 3)
+
+
+class StorageConflictTests(unittest.TestCase):
+    def tools(self, value: str) -> EnquiryTools:
+        lookup = LabelLookup([fact(batch="A9356", value=value, photo="label_SM-1014.jpg", decision_id=74)])
+        return EnquiryTools(CommerceRepository(), LocalSources(), FakeFacts(lookup))
+
+    def row(self, name: str, catalog: str) -> dict:
+        return {"sku": "SM-1014", "product_name": name, "brand": "Nonya", "unit_price": Decimal("11.81"),
+                "net_weight_g": 270, "storage_type": catalog, "status": "ACTIVE"}
+
+    def test_name_label_and_catalog_disagreeing_is_reported(self):
+        tools = self.tools("keep refrigerated 0-4 C")
+        answer, sources = tools.storage_conflict(self.row("Durian Mochi (6pc, frozen)", "chilled"), "base", [])
+        self.assertIn("Sources disagree on storage", answer)
+        self.assertIn("Product name: frozen", answer)
+        self.assertIn("label_SM-1014.jpg", " ".join(sources))
+
+    def test_agreeing_sources_add_nothing(self):
+        tools = self.tools("store in cool dry place")
+        answer, sources = tools.storage_conflict(self.row("Laksa Paste", "ambient"), "base", ["shiokmart.catalog"])
+        self.assertEqual(answer, "base")
+        self.assertEqual(sources, ["shiokmart.catalog"])
+
+
+class DateReadingTests(unittest.TestCase):
+    def test_a_date_that_could_be_read_two_ways_gives_both_and_no_guess(self):
+        from shiokmart.verified_facts import ambiguous_date_text
+        text = ambiguous_date_text("12/01/27")
+        self.assertIn("12 Jan 2027", text)
+        self.assertIn("1 Dec 2027", text)
+        self.assertIn("order is unclear", text)
+
+    def test_an_unambiguous_date_is_not_reinterpreted(self):
+        from shiokmart.verified_facts import ambiguous_date_text
+        self.assertEqual(ambiguous_date_text("25/12/27"), "")  # 25 cannot be a month
+        self.assertEqual(ambiguous_date_text("05/05/27"), "")  # same both ways
+        self.assertEqual(ambiguous_date_text("Aug 2027"), "")
+
+    def test_halal_pattern_accepts_the_dash_variants_but_not_not_halal(self):
+        import re
+        pattern = r"non[- ]?halal"
+        for text in ("non-halal", "NON HALAL", "NON-HALAL", "non halal"):
+            self.assertIsNotNone(re.search(pattern, text, re.IGNORECASE), text)
+        self.assertIsNone(re.search(pattern, "not halal", re.IGNORECASE))
+
+
+class RoutingTests(unittest.TestCase):
+    def test_allergen_questions_are_handed_off_by_the_guard(self):
+        from shiokmart.guardrails import input_guard
+        self.assertEqual(input_guard("Does SM-1009 contain sesame?")[0], "handoff")
+        self.assertEqual(input_guard("Please guarantee SM-1009 is nut-free")[0], "handoff")
+
+    def test_complaints_and_safety_judgements_are_still_handed_off(self):
+        from shiokmart.guardrails import input_guard
+        self.assertEqual(input_guard("I'm allergic to shellfish, I got sick after eating SM-1001")[0], "handoff")
+        self.assertEqual(input_guard("Is SM-1001 safe for someone with a peanut allergy?")[0], "handoff")
+        self.assertEqual(input_guard("Is bundle BND-100 halal?")[0], "handoff")
+        self.assertEqual(input_guard("Can someone with a peanut allergy eat SM-1001?")[0], "handoff")
+
+    def test_topics_route_allergens_net_weight_and_general_label(self):
+        from shiokmart.backend import label_topic
+        self.assertEqual(label_topic("Does SM-1009 contain sesame?"), "allergens")
+        self.assertEqual(label_topic("Does SM-1009 have traces of nuts?"), "allergens")
+        self.assertEqual(label_topic("What is the net weight of SM-1001?"), "net_weight")
+        self.assertEqual(label_topic("Show me the label of SM-1001"), "label")
+        self.assertEqual(label_topic("What do reviews say about the allergens?"), "reviews")
+
+    def test_batch_code_is_read_but_skus_are_not_mistaken_for_batches(self):
+        from shiokmart.tools import batch_code
+        self.assertEqual(batch_code("Is batch b9028 halal?"), "B9028")
+        self.assertEqual(batch_code("Is SM-1001 halal?"), "")
+
+    def test_price_topic_skips_verified_facts_when_db_is_down(self):
+        from shiokmart.backend import label_topic
+        self.assertEqual(label_topic("What is the price of SM-1001?"), "price")
+        repo = CommerceRepository()
+        repo.products = lambda q: [{"sku": "SM-1001", "product_name": "Laksa", "brand": "Shiok",
+                                    "unit_price": Decimal("5.90"), "net_weight_g": 340,
+                                    "storage_type": "ambient", "status": "ACTIVE"}]
+        facts = FakeFacts(error=SourceError("I'm unable to check the verified label facts right now."))
+        tools = EnquiryTools(repo, LocalSources(), facts)
+        result = tools.product_enquiry_tool("SM-1001", read_label="price")
+        self.assertEqual(facts.calls, [])
+        self.assertNotIn("couldn't check the label storage line", result.answer)
+        self.assertIn("SGD 5.90", result.answer)
+
+
+class RawDisplayTests(unittest.TestCase):
+    def test_render_lookup_shows_raw_text_except_halal(self):
+        _, storage_ans, _ = render_lookup(
+            "Durian Mochi (SM-1014)", "Storage",
+            LabelLookup([fact(batch="B8229", value="keep refrigerated 0 4 c", raw="Keep refrigerated 0-4°C")]),
+            "storage",
+        )
+        self.assertIn("Keep refrigerated 0-4°C", storage_ans)
+        self.assertNotIn("0 4 c", storage_ans)
+
+        _, exp_ans, _ = render_lookup(
+            "Test (SM-1001)", "Best before",
+            LabelLookup([fact(batch="A1", value="2027-06-30", raw="06/2027")]),
+            "best_before",
+        )
+        self.assertIn("06/2027", exp_ans)
+        self.assertNotIn("2027-06-30", exp_ans)
+
+        _, halal_ans, _ = render_lookup(
+            "Test (SM-1001)", "Halal",
+            LabelLookup([fact(batch="A1", value="CERTIFIED", raw="HALAL")]),
+            "halal",
+        )
+        self.assertIn("Halal certified (MUIS mark on the label)", halal_ans)
+
+    def test_storage_conflict_shows_raw_minus_18c(self):
+        row = {"sku": "SMX-612", "product_name": "Granola", "brand": "Uncle Lim",
+               "unit_price": Decimal("11.74"), "net_weight_g": 250,
+               "storage_type": "ambient", "status": "ACTIVE", "label_twin": "SM-1025"}
+        facts = FakeFacts(LabelLookup([fact(batch="A1", value="keep frozen 18 c", raw="Keep frozen -18°C",
+                                            photo="label_SM-1025.jpg", decision_id=10)]))
+        tools = EnquiryTools(CommerceRepository(), LocalSources(), facts)
+        res = tools.label_fact(row, "storage")
+        self.assertIn("Keep frozen -18°C", res.answer)
+        self.assertNotIn("keep frozen 18 c", res.answer)
+
+        plain_ans, _ = tools.storage_conflict(row, "base", [])
+        self.assertIn("Keep frozen -18°C", plain_ans)
+        self.assertNotIn("keep frozen 18 c", plain_ans)
+
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -53,7 +53,7 @@ The entry point is `python -m streamlit run shiokmart/app.py`. The backend is in
 
 1. Update the environment using `conda env update -f conda-env.yml`.
 2. Copy `.env.example` to `.env` **only if `.env` does not already exist**.
-   The local template uses `127.0.0.1:3306`, schema `shiokmart`, and user
+   The local template uses `127.0.0.1:3307`, schema `shiokmart`, and user
    `shiokmart_reader`. Enter its password locally; never send it in chat or commit it.
 3. Load the commerce dump, then run [scripts/setup/mysql_schema.sql](scripts/setup/mysql_schema.sql)
    as root (SETUP.md, step 5). It creates `shiokmart_reader` with column-level SELECT only, so
