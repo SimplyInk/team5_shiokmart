@@ -52,6 +52,12 @@ The same question and answer were shown again, from the same private URL (`?chat
 - So a saved chat is reopened through its URL. The sidebar's "Conversation 1" after a fresh load is a new chat, not the saved one (checked in the browser).
 - The URL is the only key to the chat. The app has no login, so anyone with the URL can open the chat, and losing the URL means losing access to it from the app.
 
+# Saved chat URL (address bar)
+
+The address bar shows the thread id that reopens the chat after a restart, and the earlier answer is shown on the page.
+
+![Saved chat URL with thread id](./restart-session-url.png "Saved chat URL with thread id")
+
 # Result
 
 Pass for one exchange. The conversation returned after the restart.
