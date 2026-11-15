@@ -59,7 +59,7 @@ Edit `.env` and set:
 | `OPENAI_API_KEY` | The team key, as plain text (see Troubleshooting) |
 | `API_BUDGET_USD` | Your share of the team budget. Default `4.00`. Maximum `8.00`. Changing it needs team agreement. |
 | `SPEND_MEMBER` | Optional. Your name for spend records, for example your GitHub handle. Defaults to your git name. |
-| `MYSQL_PORT` | `3307`. Docker publishes MySQL on this host port. |
+| `MYSQL_PORT` | `3307` for the main copy. Docker publishes MySQL on this host port. Each copy of the repo sets its own port here and in `docker-compose.yml`'s default. |
 | `MYSQL_USER` / `MYSQL_PASSWORD` | `shiokmart_reader` / `shiokmart_reader_password`. These are the read-only app account from section 5b. Do not use root here. |
 | `FACTS_MYSQL_WRITER_PASSWORD` | A password you choose. Used by the stage 4 publish scripts only. Set it again in section 5c. |
 | `FACTS_MYSQL_READER_PASSWORD` | A password you choose. Used by the chatbot for the verified facts. Set it again in section 5c. |
@@ -79,7 +79,7 @@ Never paste the key or any password into chat, commits or screenshots.
 Start Docker first (Docker Desktop on Windows and macOS), then from the repo root:
 
 ```bash
-docker compose up -d            # MySQL 8, host port 3307, root password "capstone"
+docker compose up -d            # MySQL 8, host port from MYSQL_PORT (3307 by default), root password "capstone"
 docker compose ps               # wait until the mysql service shows "healthy" or "running"
 ```
 
@@ -110,7 +110,7 @@ Do section 6 first: the source data must be in `data/` before any of these steps
 
 ```bash
 docker compose cp data/sql/shiokmart_commerce.sql mysql:/tmp/dump.sql
-docker compose exec mysql sh -c "mysql -uroot -pcapstone < /tmp/dump.sql"
+docker compose exec -T mysql sh -c "mysql -uroot -pcapstone < /tmp/dump.sql"
 ```
 
 The line `mysql: [Warning] Using a password...` is expected.
@@ -127,7 +127,7 @@ Expected: catalog 70, orders 10931, order_items 20834, refunds 1310.
 
 ```bash
 docker compose cp scripts/setup/mysql_schema.sql mysql:/tmp/schema.sql
-docker compose exec mysql sh -c "mysql -uroot -pcapstone < /tmp/schema.sql"
+docker compose exec -T mysql sh -c "mysql -uroot -pcapstone < /tmp/schema.sql"
 ```
 
 Check it loaded:
@@ -159,7 +159,7 @@ docker compose exec -T mysql mysql -uroot -pcapstone -N -e "SELECT user, host FR
 Check the reader can log in to the database:
 
 ```powershell
-conda run -n shiokmart python -c "import os, pymysql; from dotenv import load_dotenv; load_dotenv('.env'); c=pymysql.connect(host='127.0.0.1', port=3307, user=os.getenv('FACTS_MYSQL_READER_USER'), password=os.getenv('FACTS_MYSQL_READER_PASSWORD'), database='verified_facts'); print(c.cursor().execute('SELECT 1'))"
+conda run -n shiokmart python -c "import os, pymysql; from dotenv import load_dotenv; load_dotenv('.env'); c=pymysql.connect(host='127.0.0.1', port=int(os.getenv('MYSQL_PORT', '3307')), user=os.getenv('FACTS_MYSQL_READER_USER'), password=os.getenv('FACTS_MYSQL_READER_PASSWORD'), database='verified_facts'); print(c.cursor().execute('SELECT 1'))"
 ```
 
 It prints `1`. Any "Access denied" means the password in `.env` and in MySQL differ; re-run this step. Login works before the facts tables exist, but the reader cannot read them until section 5d.
@@ -174,7 +174,7 @@ docker compose exec -T mysql mysql -uroot -pcapstone -N -e "SHOW GRANTS FOR 'ver
 The second command should list `SELECT` on `verified_facts.fact` and `verified_facts.gap`. Then check the reader can count the published facts:
 
 ```powershell
-conda run -n shiokmart python -c "import os, pymysql; from dotenv import load_dotenv; load_dotenv('.env'); c=pymysql.connect(host='127.0.0.1', port=3307, user=os.getenv('FACTS_MYSQL_READER_USER'), password=os.getenv('FACTS_MYSQL_READER_PASSWORD'), database='verified_facts'); cur=c.cursor(); cur.execute('SELECT COUNT(*) FROM fact'); print('facts:', cur.fetchone()[0])"
+conda run -n shiokmart python -c "import os, pymysql; from dotenv import load_dotenv; load_dotenv('.env'); c=pymysql.connect(host='127.0.0.1', port=int(os.getenv('MYSQL_PORT', '3307')), user=os.getenv('FACTS_MYSQL_READER_USER'), password=os.getenv('FACTS_MYSQL_READER_PASSWORD'), database='verified_facts'); cur=c.cursor(); cur.execute('SELECT COUNT(*) FROM fact'); print('facts:', cur.fetchone()[0])"
 ```
 
 The count must match the stage 4 publish output (504 for the team's reviewed store; other builds depend on their decisions).
@@ -255,7 +255,7 @@ Expected result: 4 tests pass. The containers are removed afterwards.
 
 Paid calls use the team key. Each person's share is `API_BUDGET_USD` in `.env` (default US$4.00, team maximum US$8.00). The team total is US$40 for building; US$10 is held for the demo.
 
-- **Until the label-store branch is merged** (`feat/label-store`), the budget file and spend-tracking script are not on `main`. Keep to your share by agreement, and log each paid run in `docs/monitoring/spend_log.md`.
+- **Until the label branch is merged** (`feat/label-facts-chatbot`), the budget file and spend-tracking script are not on `main`. Keep to your share by agreement, and log each paid run in `docs/spend_log.md`.
 - **After it is merged:** `budget.yaml` holds the team limits, `scripts/spend_log.py` refuses calls over your share or the pool, and each run is written to `docs/spend/<name>.jsonl`. Regenerate the totals with `python scripts/spend_log.py`.
 - Do not raise your share in `.env` without team agreement.
 
@@ -281,12 +281,10 @@ Expected: each answer names its source (the table or file it came from). If an a
 
 > **Note:** order and refund lookups currently work from the order ID alone. That is a known gap: the ownership check (order ID, phone and name) is planned and not built yet, so do not show these answers to anyone outside the team.
 
-**Setup checklist.** Setup is complete when every line below is true. Then go to [LABEL_RUNBOOK.md](LABEL_RUNBOOK.md) to build the label store.
-
-Setup is complete when every line below is true. Then go to [LABEL_RUNBOOK.md](LABEL_RUNBOOK.md) to build the label store and start the app.
+**Setup checklist.** Setup is complete when every line below is true. Then go to [LABEL_RUNBOOK.md](LABEL_RUNBOOK.md) to build the label store and start the app.
 
 - [ ] `conda env list` shows `shiokmart` with a `*`
-- [ ] `.env` has `OPENAI_API_KEY`, `API_BUDGET_USD`, `MYSQL_PORT=3307` and the `FACTS_MYSQL_*` passwords
+- [ ] `.env` has `OPENAI_API_KEY`, `API_BUDGET_USD`, `MYSQL_PORT` (3307 for the main copy) and the `FACTS_MYSQL_*` passwords
 - [ ] `docker compose ps` shows the mysql service `(healthy)`, and `mysqladmin ping` says `mysqld is alive`
 - [ ] Section 5a counts match: orders 10931
 - [ ] Section 5b: `shiokmart_reader` exists (its check in 5b passes)
@@ -346,13 +344,12 @@ Check installed versions with `python -m pip show langgraph langchain openai str
 |---|---|
 | `ModuleNotFoundError: No module named 'shiokmart'` | Run from the repo root with `shiokmart` active. Start the app with `python -m streamlit`. |
 | `UnicodeEncodeError: 'ascii' codec` from the API check | The key in `.env` has a non-ASCII character, often from copying a PDF (for example a "fl" ligature). Retype the key by hand in `.env`. |
-| `Can't connect to MySQL` or `MySQL server has gone away` | Check `docker compose ps` shows mysql running, and `MYSQL_PORT=3307` in `.env`. |
+| `Can't connect to MySQL` or `MySQL server has gone away` | Check `docker compose ps` shows mysql running, and `MYSQL_PORT` in `.env` matches the host port shown by `docker compose ps`. |
 | The chatbot says it cannot reach the customer database, but Docker is running | Something else may be on port 3306 (often a local MySQL). Run the port check in section 4. If 3306 is busy, stop the local MySQL service, then restart the app. |
 | `Access denied` for `shiokmart_reader` | Run step 5b again, after 5a. The account exists only once the grants script has run. |
 | `Access denied` for `verified_facts_writer` or `verified_facts_reader` | Run step 5c again with the same passwords as `.env`. |
 | `Access denied` for `verified_facts_reader` to database `verified_facts` (error 1044) | The reader has no table grants yet. Run step 5d, after the first publish. |
-| `Table 'verified_facts.fact' doesn't exist` when running 5c | Expected before the first publish. Step 5c no longer grants on these tables; run 5d after the publish. |
-| `Conflict. The container name "/capstone-mysql" is already in use` | Another compose project on this machine uses that container name. Rename that container (`docker rename capstone-mysql <new-name>`), keeping its volume, or stop it, then run `docker compose up -d` again. Check first that you are not about to disturb someone else's database. |
+| `Table 'verified_facts.fact' doesn't exist` when running 5d | The stage 4 publish has not created the tables yet. Run the publish in [LABEL_RUNBOOK.md](LABEL_RUNBOOK.md) first, then 5d. |
 | `tesseract` not found | Check `tesseract --version` in the same terminal. If it is installed but not found, install it into the `shiokmart` env with conda, not by hand. |
 | `conda env list` shows no `*` next to `shiokmart` | The environment is not active. Run `conda activate shiokmart`. |
 | A command fails after pulling changes | Run section 11, then the section 7 checks. |
