@@ -207,6 +207,17 @@ class SourceAndToolEvals(unittest.TestCase):
         with self.assertRaisesRegex(SourceError, "policy"):
             self.tools.refund_enquiry_tool(100208)
 
+    def test_refund_policy_guidance_reads_current_file_not_fixed_rules(self):
+        """Policy-only enquiries quote changes at question time, not cached rules."""
+        path = self.sources.config.policy_file
+        path.write_text("1. Ambient items: 21-day return window.\n", encoding="utf-8")
+        result = self.tools.refund_policy_tool()
+        self.assertIn("21-day return window", result.render())
+        self.assertNotIn("7-day", result.render())
+        self.assertNotIn("full refund eligible", result.render())
+        self.assertEqual(result.outcome, "undetermined")
+        self.assertFalse(self.repo.calls)
+
     # === REFUND ELIGIBILITY SCENARIO TESTS ===
     # These tests cover the refund policy rules from returns_policy_v3_draft.txt:
     # 1. Perishable (chilled/frozen): 24h window with photo evidence

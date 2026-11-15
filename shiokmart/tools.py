@@ -30,11 +30,9 @@ class ToolResult:
     order_id: int | None = None
 
     def render(self) -> str:
-        # Append the sources, then run the output guardrail (PII/policy) before the user sees it.
-        # Also hide staff-only notes before showing to customer
-        displayed_answer = hide_staff_notes(self.answer)
+        """Render guarded text for staff; the customer view removes staff notes."""
         citation = "\n\nSources: " + "; ".join(self.sources) if self.sources else ""
-        return output_guard(displayed_answer + citation)
+        return output_guard(self.answer + citation)
 
 
 def money(value: object) -> Decimal:
@@ -505,6 +503,45 @@ class EnquiryTools:
             pass
         return "ambient"
 
+    def refund_policy_tool(self) -> ToolResult:
+        """Explain the supplied policy without inventing an order or deciding eligibility."""
+        policy = self.sources.policy()
+        answer = (
+            "Eligibility: undetermined. Manual review is needed.\n"
+            "Please provide the order ID to check refund records, delivery date, "
+            "item condition, photo evidence and expiry at delivery.\n"
+            "Contact customer support; no handoff has been submitted.\n"
+            "Policy source: returns policy.\n"
+            + self._refund_policy_reference(policy)
+        )
+        return ToolResult(
+            "undetermined", answer,
+            [f"{policy['source']} (sha256 {policy['version']})"],
+            missing_fields=["order_id", "delivery_date", "report_date", "item_condition",
+                            "photo_evidence", "batch_expiry"],
+        )
+
+    def _refund_policy_reference(self, policy: dict[str, str]) -> str:
+        """Quote runtime policy clauses and flag conflicting return windows."""
+        windows = sorted(set(re.findall(r"\b(\d+)[ -]day\b", policy["text"], re.I)), key=int)
+        conflict = (
+            f"The supplied policy conflicts on {' versus '.join(windows)} days; "
+            "the more generous window must be honoured, not silently narrowed.\n"
+            if len(windows) > 1 else ""
+        )
+        clauses = [line for line in policy["text"].splitlines()
+                   if line[:2] in {"1.", "2.", "3.", "4.", "5.", "6."}]
+        eligibility_note = (
+            "A case may be full refund eligible under the quoted policy, but final "
+            "eligibility remains undetermined until the evidence is verified.\n"
+            if any("full refund" in clause.lower() for clause in clauses) else ""
+        )
+        return (
+            conflict + eligibility_note
+            + f"{STAFF_NOTE}Policy reference (draft, subject to review):\n"
+            + "\n".join(STAFF_BLOCK_INDENT + clause for clause in clauses)
+        )
+
     def refund_enquiry_tool(self, order_id: int, status_only: bool = False, query: str = "") -> ToolResult:
         """Show refund records and why eligibility is or is not decided. It never
         approves a refund: the policy is a draft, so the answer stays "undetermined".
@@ -512,17 +549,8 @@ class EnquiryTools:
         only, whatever the question's wording. Otherwise the eligibility answer follows;
         with status_only (a "refund status" question) the policy lines are left out.
         
-        Enhanced with refund-eligibility-first-check skill:
-        - Checks existing refunds first
-        - Classifies complaint reason from query
-        - Applies deterministic eligibility rules
-        - Handles courier delivery status issues
-        - Escalates allergy complaints to management
-        
-        Client-facing output: Clean, structured format with essential information only.
-        - No policy file names exposed
-        - Minimal verbose details (only essential facts shown)
-        - Staff notes for internal details (removed before customer sees answer)
+        Complaint wording cannot bypass delivery checks or establish missing evidence.
+        Policy clauses and reconciliation notes remain available to the staff view.
         """
         order = self.repository.order(order_id)
         refunds = self.repository.refunds(order_id) if order else []
@@ -543,17 +571,6 @@ class EnquiryTools:
         sources.append("shiokmart.refunds")
         policy = self.sources.policy()
         sources.append(f"{policy['source']} (sha256 {policy['version']})")
-        
-        # NEW: Check existing refunds first (Layer 1)
-        existing_check = self._check_existing_refunds(refunds)
-        if existing_check["outcome"] != "proceed":
-            return ToolResult(
-                existing_check["outcome"],
-                existing_check["answer"],
-                existing_check["sources"],
-                business_status=existing_check["outcome"],
-                order_id=order_id
-            )
         
         # Validate order status early (before courier checks)
         status = order["status"]
@@ -596,69 +613,11 @@ class EnquiryTools:
                 handoff_reason="Courier delivery issue detected"
             )
         
-        # NEW: Apply eligibility rules (Layer 3) - only if query has explicit complaint
-        complaint_type = self._classify_complaint(query)
-        if complaint_type is not None:
-            # Explicit complaint detected: apply eligibility rules
-            outcome, reason_codes, checks = self._apply_eligibility_rules(order, complaint_type, policy, query)
-            
-            # Format special responses based on outcome
-            if outcome == "escalate_management":
-                answer = (
-                    f"Order {order_id}: Allergy Complaint\n\n"
-                    f"⚠️  URGENT: This requires immediate management review.\n\n"
-                    f"We take allergy concerns very seriously. Your case will be escalated to ShiokMart management "
-                    f"for SAME DAY priority review.\n\n"
-                    #f"Please contact our management team directly for immediate assistance:\n"
-                    #f"- Email: management@shiokmart.sg\n"
-                    #f"- Phone: +65 6XXX XXXX (available during business hours)\n\n"
-                    #f"Your safety is our priority.\n\n"
-                    f"{STAFF_NOTE}Allergy escalation triggered. Management team to handle."
-                )
-                return ToolResult(
-                    outcome,
-                    answer,
-                    sources + ["shiokmart.orders"],
-                    business_status=outcome,
-                    order_id=order_id,
-                    handoff_reason="Allergy escalation"
-                )
-            elif outcome in {"route_to_backend_cs", "manual_review_required"}:
-                reason_text = self._format_reason_codes(reason_codes, checks)
-                #eligibility_display = "Route to our customer support team to review" if outcome == "route_to_backend_cs" else "Manual review required"
-                answer = (
-                    f"Order {order_id}\n"
-                    f"Order Status: {status}\n"
-                    f"Courier Status: Delivered\n"
-                    f"Refund Status: Pending Review\n"
-                    # f"Eligibility: {eligibility_display}\n\n"
-                    f"Your refund request requires review. Our customer support team will assess the details.\n\n"
-                    #f"📞 **Next Steps:**\n"
-                    #f"Our customer service team will contact you within 24-48 hours at the phone number and email on file with your order. "
-                    #f"Please ensure this contact information is up to date.\n\n"
-                    #f"If you need to reach us sooner:\n"
-                    #f"- Email: support@shiokmart.sg\n"
-                    #f"- Phone: +65 6XXX XXXX (Mon-Fri, 9AM-6PM)\n\n"
-                    f"{STAFF_NOTE}Eligibility assessment:\n{STAFF_BLOCK_INDENT}{reason_text}\n"
-                    f"{STAFF_NOTE}Missing fields: delivery_date, report_date, item_condition, photo_evidence, batch_expiry"
-                )
-                return ToolResult(
-                    outcome,
-                    answer,
-                    sources,
-                    business_status=outcome,
-                    order_id=order_id,
-                    missing_fields=["delivery_date", "report_date", "item_condition",
-                                   "photo_evidence", "batch_expiry"],
-                    handoff_reason=reason_text
-                )
-        
-        # Fallback to existing flow (when query is empty or doesn't match specific complaint types)
+        # Delivery evidence is checked regardless of complaint wording.
         statuses = {row["delivery_status"] for row in courier}
         reason = ""
         outcome = "undetermined"
         courier_status_display = ', '.join(sorted(statuses)) if statuses else "Not found"
-        conflict = ""  # Initialize conflict to avoid UnboundLocalError
         
         if not courier:
             reason = "Courier delivery evidence is missing; order date is not proof of delivery date."
@@ -673,18 +632,10 @@ class EnquiryTools:
                 outcome = "ineligible"
                 reason = "The required delivered-order / delivered-or-lost-claim courier condition is not met."
         else:
-            windows = sorted(set(re.findall(r"\b(\d+)[ -]day\b", policy["text"], re.I)),
-                             key=int)
-            conflict = (
-                f"The supplied policy conflicts on {' versus '.join(windows)} days; "
-                "the more generous window must be honoured, not silently narrowed."
-                if len(windows) > 1 else
-                "The supplied policy and incomplete requirement 3.6 need manual assessment."
-            )
             reason = (
                 "The delivery-status condition is met, but final eligibility is undetermined. "
                 f"Additional verification is needed including delivery date, item condition, "
-                f"photo evidence and product expiry. {conflict}"
+                f"photo evidence and product expiry."
             )
         
         # Format clean output for customer
@@ -692,37 +643,24 @@ class EnquiryTools:
             f"Order {order_id}\n"
             f"Order Status: {status}\n"
             f"Courier Status: {courier_status_display}\n"
-            f"Refund Status: None\n"
+            f"Refund Status: None. {text}\n"
             f"Eligibility: {outcome}\n\n"
-            f"Your refund eligibility cannot be determined without additional information.\n\n"
+            f"{reason}\n\n"
+            f"Your refund eligibility cannot be determined without additional information.\n"
+            f"No refund has been initiated by this read-only app.\n"
+            f"Contact customer support. Policy source: returns policy.\n\n"
         )
         
-        # Add policy conflict note if applicable
-        if conflict:
-            answer += f"Policy Note: {conflict}\n\nPolicy reference available from our support team.\n\n"
-        
-        # Add CS follow-up instructions
         answer += (
-            f"📞 **Next Steps:**\n"
             f"Please contact our customer support team with the following details:\n"
             f"- Delivery date and proof\n"
-            f"- Item condition (photos recommended)\n"
+            f"- Item condition and photo evidence\n"
             f"- Product expiry date\n"
             f"- Any relevant order changes or notes\n\n"
-            f"Our team will respond within 24-48 hours:\n"
-            f"- Email: support@shiokmart.sg\n"
-            f"- Phone: +65 6XXX XXXX (Mon-Fri, 9AM-6PM)\n\n"
-            f"{STAFF_NOTE}Reason: {reason}\n"
         )
         
         if not status_only:
-            # Add policy clauses only as staff notes
-            clauses = [line for line in policy["text"].splitlines()
-                       if line[:2] in {"1.", "2.", "3.", "4.", "5.", "6."}]
-            answer += (
-                f"{STAFF_NOTE}Policy reference (draft, subject to review):\n"
-                + "\n".join(STAFF_BLOCK_INDENT + clause for clause in clauses)
-            )
+            answer += self._refund_policy_reference(policy)
         
         return ToolResult(outcome, answer, sources, business_status=outcome,
                           missing_fields=["delivery_date", "report_date", "item_condition",
