@@ -54,6 +54,13 @@
 - [FILE_ORGANIZATION.md](#file-organization) — File structure analysis & proposal
 - [FOLDER_STRUCTURE_REVIEW.md](../FOLDER_STRUCTURE_REVIEW.md) — Code hygiene audit
 
+### 🛠️ For Feature & Enhancement Reviews
+- [review/refund_eligibility/](review/refund_eligibility/README.md) — Refund eligibility feature enhancement documentation
+  - [REFUND_ENHANCEMENT_INDEX.md](review/refund_eligibility/REFUND_ENHANCEMENT_INDEX.md) — Master navigation for refund enhancements
+  - [REFUND_ELIGIBILITY_ENHANCEMENT_SUMMARY.md](review/refund_eligibility/REFUND_ELIGIBILITY_ENHANCEMENT_SUMMARY.md) — High-level enhancement summary
+  - [REFUND_ELIGIBILITY_ENHANCEMENT_REPORT.md](review/refund_eligibility/REFUND_ELIGIBILITY_ENHANCEMENT_REPORT.md) — Detailed technical report
+  - [REFUND_ELIGIBILITY_TEST_REPORT.md](review/refund_eligibility/REFUND_ELIGIBILITY_TEST_REPORT.md) — Comprehensive test results
+
 ---
 
 ## 📁 Detailed Catalog

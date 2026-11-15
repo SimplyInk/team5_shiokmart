@@ -167,7 +167,7 @@ Full Test Suite:                 56/58 PASSED*
    - Usage examples
    - Integration points
 
-### 2. **REFUND_ELIGIBILITY_ENHANCEMENT_REPORT.md** (19KB)
+### 2. **docs/review/refund_eligibility/REFUND_ELIGIBILITY_ENHANCEMENT_REPORT.md** (19KB)
    - Comprehensive technical analysis
    - Policy rules coverage
    - Golden test case mapping
@@ -175,7 +175,7 @@ Full Test Suite:                 56/58 PASSED*
    - Test results summary
    - Code quality metrics
 
-### 3. **REFUND_ELIGIBILITY_ENHANCEMENT_SUMMARY.md** (11KB)
+### 3. **docs/review/refund_eligibility/REFUND_ELIGIBILITY_ENHANCEMENT_SUMMARY.md** (11KB)
    - Developer-focused summary
    - Method signatures
    - Behavior descriptions

@@ -16,13 +16,13 @@ Enhanced `shiokmart/tools.py` with the complete refund-eligibility-first-check s
   - 1 enhanced method (refund_enquiry_tool with query parameter)
 
 ### 📋 Documentation (Created)
-1. [REFUND_ELIGIBILITY_ENHANCEMENT_REPORT.md](./REFUND_ELIGIBILITY_ENHANCEMENT_REPORT.md) — Complete technical analysis (19KB)
+1. [docs/review/refund_eligibility/REFUND_ELIGIBILITY_ENHANCEMENT_REPORT.md](./docs/review/refund_eligibility/REFUND_ELIGIBILITY_ENHANCEMENT_REPORT.md) — Complete technical analysis (19KB)
    - Policy rules coverage
    - Golden test case mapping
    - Critical guarantees enforcement
    - Test results summary
 
-2. [REFUND_ELIGIBILITY_ENHANCEMENT_SUMMARY.md](./REFUND_ELIGIBILITY_ENHANCEMENT_SUMMARY.md) — Developer-focused summary (11KB)
+2. [docs/review/refund_eligibility/REFUND_ELIGIBILITY_ENHANCEMENT_SUMMARY.md](./docs/review/refund_eligibility/REFUND_ELIGIBILITY_ENHANCEMENT_SUMMARY.md) — Developer-focused summary (11KB)
    - Overview of new methods
    - Usage examples
    - Code quality metrics
@@ -226,7 +226,7 @@ pytest tests/test_sources_and_tools.py -v
 ## Next Steps
 
 1. **Review** the code in [shiokmart/tools.py](/Users/lingling/NTU/project/team5_shiokmart/shiokmart/tools.py) lines 333-643
-2. **Read** [REFUND_ELIGIBILITY_ENHANCEMENT_REPORT.md](./REFUND_ELIGIBILITY_ENHANCEMENT_REPORT.md) for technical details
+2. **Read** [docs/review/refund_eligibility/REFUND_ELIGIBILITY_ENHANCEMENT_REPORT.md](./docs/review/refund_eligibility/REFUND_ELIGIBILITY_ENHANCEMENT_REPORT.md) for technical details
 3. **Check** [VERIFICATION_vs_SKILL_SPEC.md](./VERIFICATION_vs_SKILL_SPEC.md) for compliance
 4. **Run** tests: `pytest tests/test_sources_and_tools.py -k refund -v`
 5. **Merge** when satisfied (no breaking changes)
