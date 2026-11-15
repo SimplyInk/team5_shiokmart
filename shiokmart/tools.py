@@ -564,7 +564,7 @@ class EnquiryTools:
                 f"Order Status: {status}\n"
                 f"Courier Status: Not available\n"
                 f"Refund Status: None\n"
-                f"Eligibility: Undetermined\n\n"
+                f"Eligibility: Undetermined. Manual review is needed.\n\n"
                 f"{STAFF_NOTE}The order status is unknown. Manual review required.\n"
                 f"{STAFF_NOTE}{text}"
             )
@@ -584,7 +584,7 @@ class EnquiryTools:
                 f"Order Status: {status}\n"
                 f"Courier Status: {courier_check.get('courier_status', 'Not found')}\n"
                 f"Refund Status: None\n"
-                f"Eligibility: Undetermined\n\n"
+                f"Eligibility: Undetermined. Manual review is needed.\n\n"
                 f"{STAFF_NOTE}Courier delivery issue: {courier_check.get('detail', 'Details unavailable')}"
             )
             return ToolResult(
@@ -609,10 +609,10 @@ class EnquiryTools:
                     f"⚠️  URGENT: This requires immediate management review.\n\n"
                     f"We take allergy concerns very seriously. Your case will be escalated to ShiokMart management "
                     f"for SAME DAY priority review.\n\n"
-                    f"Please contact our management team directly for immediate assistance:\n"
-                    f"- Email: management@shiokmart.sg\n"
-                    f"- Phone: +65 6XXX XXXX (available during business hours)\n\n"
-                    f"Your safety is our priority.\n\n"
+                    #f"Please contact our management team directly for immediate assistance:\n"
+                    #f"- Email: management@shiokmart.sg\n"
+                    #f"- Phone: +65 6XXX XXXX (available during business hours)\n\n"
+                    #f"Your safety is our priority.\n\n"
                     f"{STAFF_NOTE}Allergy escalation triggered. Management team to handle."
                 )
                 return ToolResult(
@@ -625,19 +625,20 @@ class EnquiryTools:
                 )
             elif outcome in {"route_to_backend_cs", "manual_review_required"}:
                 reason_text = self._format_reason_codes(reason_codes, checks)
+                #eligibility_display = "Route to our customer support team to review" if outcome == "route_to_backend_cs" else "Manual review required"
                 answer = (
                     f"Order {order_id}\n"
                     f"Order Status: {status}\n"
                     f"Courier Status: Delivered\n"
                     f"Refund Status: Pending Review\n"
-                    f"Eligibility: {outcome.replace('_', ' ').title()}\n\n"
+                    # f"Eligibility: {eligibility_display}\n\n"
                     f"Your refund request requires review. Our customer support team will assess the details.\n\n"
-                    f"📞 **Next Steps:**\n"
-                    f"Our customer service team will contact you within 24-48 hours at the phone number and email on file with your order. "
-                    f"Please ensure this contact information is up to date.\n\n"
-                    f"If you need to reach us sooner:\n"
-                    f"- Email: support@shiokmart.sg\n"
-                    f"- Phone: +65 6XXX XXXX (Mon-Fri, 9AM-6PM)\n\n"
+                    #f"📞 **Next Steps:**\n"
+                    #f"Our customer service team will contact you within 24-48 hours at the phone number and email on file with your order. "
+                    #f"Please ensure this contact information is up to date.\n\n"
+                    #f"If you need to reach us sooner:\n"
+                    #f"- Email: support@shiokmart.sg\n"
+                    #f"- Phone: +65 6XXX XXXX (Mon-Fri, 9AM-6PM)\n\n"
                     f"{STAFF_NOTE}Eligibility assessment:\n{STAFF_BLOCK_INDENT}{reason_text}\n"
                     f"{STAFF_NOTE}Missing fields: delivery_date, report_date, item_condition, photo_evidence, batch_expiry"
                 )
