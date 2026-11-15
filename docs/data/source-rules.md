@@ -17,13 +17,13 @@ How to read this file:
 
 ## 1. label-checked.json
 
-**On `feat/label-facts-chatbot` this file is not read.** The app reads label facts from MySQL `verified_facts` (see [label-to-chatbot-spec.md](data/etl/label-to-chatbot-spec.md)). The rules below describe the `main` branch.
+**Retired since PR #37.** The app no longer reads this file. Label facts come from MySQL `verified_facts` (see [label-to-chatbot-spec.md](data/etl/label-to-chatbot-spec.md)). The rules below are the record of how this JSON source was checked, kept for reference.
 
 File: `data/images/product_labels/.vlm-gpt-4o-mini/label_checked.json` (64 rows, one per `SM-` label photo).
 
 ### Governing source
 
-- **Ingredients, allergens, halal status, best-before, batch, storage:** the physical label photo `data/images/product_labels/label_<SKU>.jpg` is the source of truth. `label_checked.json` is the team's transcription of that photo, and on `main` it is the only label source the app reads (`shiokmart/data.py`, `label()`). The app accepts a row only if `verified` is `true`.
+- **Ingredients, allergens, halal status, best-before, batch, storage:** the physical label photo `data/images/product_labels/label_<SKU>.jpg` is the source of truth. `label_checked.json` is the team's transcription of that photo, and it was the only label source the app read before PR #37 (`shiokmart/data.py`, `label()`). The app accepts a row only if `verified` is `true`.
 - **Why it takes precedence:** the client says the facts about ingredients, allergens, halal and expiry are on the physical labels, and the website listings are incomplete (`docs/project-brief/CLIENT_BRIEF.md`; `data/docs/emails/2026-06-25_founder_brief.txt`). `docs/architecture/ARCHITECTURE.md` (Conflict Resolution) sets "Halal status: Labels (scanned image) > Database". The data reports say halal and allergen answers come from the label only, never from reviews (`docs/data/data_quality_report.md`; `docs/data/review_data_audit.md`).
 - **Not governed by this file:** product name and price. The catalogue governs these (see section 2).
 - **Raw readings** (`.vlm-gpt-4o-mini/label_extract.json`, `.ocr-tesseract/`) are inputs to checking only. The app never answers from them.
@@ -47,7 +47,7 @@ File: `data/images/product_labels/.vlm-gpt-4o-mini/label_checked.json` (64 rows,
    - `docs/data/er_diagram.md` and `docs/architecture/domain_model.md` say only SM-1003, SM-1005 and SM-1010 were spot-checked against the image, and that SM-1001 "and the rest" are not yet checked.
    - `review_queue.json` (2026-11-08) flags 36 of 64 labels for human review, 28 of them on halal. It includes SM-1001, SM-1017 and SM-1021, where the extraction says CERTIFIED and OCR finds no halal text.
    - The old OCR check (`verify_labels.py`, removed) stated that a label with no flags is "consistent… not verified".
-   - On `main`, until each row is checked against its photo, halal and allergen answers from this file are not safe.
+   - Before PR #37, until each row was checked against its photo, halal and allergen answers from this file were not safe. Today's halal and allergen answers come from verified facts.
    - Confirm: Whale (producer) and the Data Engineer.
 2. **Needs review: wrong file path in config.** `.env` and `.env.example` set `LABEL_CHECKED_JSON=outputs/label_checked.json`, but that file does not exist. `outputs/` holds only `label_extract.json`. As configured, every label lookup fails with "Verified label data is not available". `PRODUCT_LABEL_DIR=data/docs/images` and `ARCHITECTURE.md` (`data/docs/images/`) also disagree with the actual folder, `data/images/product_labels/`. Confirm: Tech Lead.
 3. **Needs review: wrong non-halal count.** `er_diagram.md` calls SM-1003, SM-1005 and SM-1010 "the three non-halal ones". `label_checked.json` has 11 SKUs that are NON HALAL or NOT CERTIFIED HALAL: SM-1003, 1005, 1010, 1012, 1018, 1023, 1028, 1032, 1033, 1041 and 1060. `data_quality_report.md` lists a different set of six. Confirm: Data Engineer.

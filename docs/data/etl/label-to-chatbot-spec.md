@@ -118,7 +118,7 @@ These rules are required. They are what the judges will test.
 | Allergy safety judgement ("is it safe for me?") | Handed to staff by code, not answered. Says no handoff was submitted and gives the customer-support contact | None |
 | Allergy refund or complaint ("an allergy refund please") | Handed to staff by code. Management contact given. No refund is promised | None |
 
-**Caution on every allergen answer.** Every allergen answer from the label ends with `ALLERGEN_CAVEAT` (`shiokmart/tools.py:105`, appended at `:278` and `:302`). The earlier `ALLERGY_CLAIM_CAUTION` in `shiokmart/guardrails.py` and the `allergy_claim_request()` check were removed on this branch, so guarantee wording has no separate answer path. Where the photo exists, the answer also offers the label image to the customer (planned, see section 10).
+**Caution on every allergen answer.** Every allergen answer from the label ends with `ALLERGEN_CAVEAT` (`shiokmart/tools.py:105`, appended at `:278` and `:302`). The earlier `ALLERGY_CLAIM_CAUTION` in `shiokmart/guardrails.py` and the `allergy_claim_request()` check were removed in PR #37, so guarantee wording has no separate answer path. Where the photo exists, the answer also offers the label image to the customer (planned, see section 10).
 
 **Citation standard.** A label citation has two forms:
 - *Stored and checked in code:* the photo file name, relative to the photo folder, plus the decision ID and date, for example `label_SM-1009.jpg · decision 52 · 2026-11-12`. The full path is `data/images/product_labels/label_SM-1009.jpg` (`PRODUCT_LABEL_DIR` in `.env`). The reviewer's name is never shown.

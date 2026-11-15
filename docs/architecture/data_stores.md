@@ -1,6 +1,6 @@
 # Data stores: one database per stage
 
-Status: DRAFT for team review. Target layout. **As built on `feat/label-facts-chatbot`:** stage 4 writes `db/stage4_build.db`, and `scripts/stage4/publish.py` publishes it to MySQL `verified_facts` (`fact` and `gap`). The chatbot reads only those two tables, through the reader account. The store names below are the target layout. The current code still keeps stages 1 to 3 in one SQLite file (`db/product_labels.db`); moving them apart is part of the pipeline spec (`docs/data/etl/pipeline-spec.md`).
+Status: DRAFT for team review. Target layout. **As built on `main` (after PR #37):** stage 4 writes `db/stage4_build.db`, and `scripts/stage4/publish.py` publishes it to MySQL `verified_facts` (`fact` and `gap`). The chatbot reads only those two tables, through the reader account. The store names below are the target layout. The current code still keeps stages 1 to 3 in one SQLite file (`db/product_labels.db`); moving them apart is part of the pipeline spec (`docs/data/etl/pipeline-spec.md`).
 
 Why separate stores: each stage has one writer, and a later stage can be rebuilt from earlier ones without touching them. A bad rule run in stage 2 cannot overwrite a human decision in stage 3.
 
