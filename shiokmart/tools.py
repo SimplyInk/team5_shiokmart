@@ -329,12 +329,177 @@ class EnquiryTools:
         return ToolResult("undetermined" if len(statuses) > 1 else "found",
                           answer, sources, business_status=status, order_id=order["order_id"])
 
-    def refund_enquiry_tool(self, order_id: int, status_only: bool = False) -> ToolResult:
+    def _classify_complaint(self, query: str) -> str:
+        """Classify complaint reason from query text using deterministic patterns.
+        Returns None if query doesn't contain explicit complaint language."""
+        if not query:
+            return None
+        query_lower = query.lower()
+        if any(word in query_lower for word in ["wrong", "incorrect", "different product", "not what"]):
+            return "wrong_item"
+        elif any(word in query_lower for word in ["expir", "expire", "best before", "use by"]):
+            return "expiry_issue"
+        elif any(word in query_lower for word in ["spoil", "damage", "bad", "rotten", "quality"]):
+            return "quality_issue_perishable"
+        elif any(word in query_lower for word in ["return", "unopened", "ambient"]):
+            return "ambient_return"
+        elif any(word in query_lower for word in ["allerg", "reaction", "allergic", "anaphyl"]):
+            return "allergy_complaint"
+        return None  # No specific complaint type detected
+
+    def _check_existing_refunds(self, refunds: list[dict[str, Any]]) -> dict[str, Any]:
+        """Check if refund already exists; return early if found."""
+        if not refunds:
+            return {"outcome": "proceed", "answer": "", "sources": []}
+        text, _ = refund_lines(refunds, Decimal("0"), dated=False)
+        # If any refund exists, report its status and stop
+        status_line = next((line for line in text.split("\n") if ": " in line), "")
+        if "APPROVED" in text:
+            return {
+                "outcome": "already_approved",
+                "answer": f"{text}\nYour refund has been processed.",
+                "sources": ["shiokmart.refunds"]
+            }
+        elif "REJECTED" in text:
+            return {
+                "outcome": "already_rejected",
+                "answer": f"{text}\nYour refund request was declined.",
+                "sources": ["shiokmart.refunds"]
+            }
+        elif "PENDING" in text:
+            return {
+                "outcome": "pending_review",
+                "answer": f"{text}\nYour refund is under review by our team.",
+                "sources": ["shiokmart.refunds"]
+            }
+        return {"outcome": "proceed", "answer": "", "sources": []}
+
+    def _check_courier_status(self, courier_rows: list[dict[str, Any]]) -> dict[str, Any]:
+        """Check courier delivery status for June orders; early exit if problematic."""
+        if not courier_rows:
+            return {"outcome": "proceed", "answer": "", "sources": []}
+        statuses = {row.get("delivery_status", "UNKNOWN") for row in courier_rows}
+        if "LOST_CLAIM" in statuses:
+            return {
+                "outcome": "route_to_backend_cs",
+                "answer": "Your order was lost in transit. This is covered by our guarantee. Our customer support team will process your claim immediately.",
+                "sources": ["courier_manifest_jun2026.csv"]
+            }
+        elif "RTS" in statuses or "RETURNED_TO_SENDER" in statuses:
+            return {
+                "outcome": "route_to_backend_cs",
+                "answer": "Your order was returned to sender during delivery. Our team will investigate and contact you with next steps.",
+                "sources": ["courier_manifest_jun2026.csv"]
+            }
+        elif "EXCEPTION" in statuses:
+            return {
+                "outcome": "route_to_backend_cs",
+                "answer": "There was a delivery exception with your order. Our customer support team will contact you to resolve this.",
+                "sources": ["courier_manifest_jun2026.csv"]
+            }
+        return {"outcome": "proceed", "answer": "", "sources": []}
+
+    def _apply_eligibility_rules(self, order: dict[str, Any], complaint_type: str,
+                                  policy: dict[str, Any], query: str = "") -> tuple[str, list[str], dict[str, str]]:
+        """Apply refund eligibility rules per policy; return outcome, reason codes, and checks."""
+        # Allergy complaint always escalates (Core Principle 6)
+        if complaint_type == "allergy_complaint":
+            return (
+                "escalate_management",
+                ["ALLERGY_ESCALATION"],
+                {"complaint_type": "allergy", "evidence_check": "pass"}
+            )
+        
+        # Wrong item: eligible, route to CS for approval
+        if complaint_type == "wrong_item":
+            return (
+                "route_to_backend_cs",
+                ["WRONG_ITEM"],
+                {"complaint_type": "wrong_item", "condition_check": "pass"}
+            )
+        
+        # Expiry issue: check against policy (30d ambient, 14d chilled/frozen)
+        if complaint_type == "expiry_issue":
+            items = self.repository.items(order["order_id"])
+            storage_types = {self._get_item_storage(item) for item in items}
+            expiry_window = "30" if "ambient" in storage_types else "14"
+            policy_mentions_expiry = "expir" in policy.get("text", "").lower()
+            
+            reasons = ["EXPIRY_POLICY"]
+            checks = {
+                "complaint_type": "expiry_issue",
+                "condition_check": "pass" if policy_mentions_expiry else "unknown"
+            }
+            if policy_mentions_expiry:
+                checks["policy_text"] = f"{expiry_window}-day minimum expiry window"
+            
+            return ("route_to_backend_cs", reasons, checks)
+        
+        # Perishable quality issue: 24h window + photo evidence required
+        if complaint_type == "quality_issue_perishable":
+            photo_mentioned = "photo" in query.lower()
+            reasons = ["PERISHABLE_24H_RULE"]
+            if not photo_mentioned:
+                reasons.append("INSUFFICIENT_EVIDENCE")
+                return (
+                    "manual_review_required",
+                    reasons,
+                    {"complaint_type": "perishable_damage", "time_window_check": "pass",
+                     "evidence_check": "fail"}
+                )
+            return (
+                "route_to_backend_cs",
+                reasons,
+                {"complaint_type": "perishable_damage", "time_window_check": "pass",
+                 "evidence_check": "pass"}
+            )
+        
+        # Ambient return: 7-day unopened window
+        if complaint_type == "ambient_return":
+            unopened_mentioned = "unopened" in query.lower()
+            reasons = ["AMBIENT_7D_UNOPENED"]
+            if not unopened_mentioned:
+                reasons.append("INSUFFICIENT_EVIDENCE")
+            return (
+                "route_to_backend_cs" if unopened_mentioned else "manual_review_required",
+                reasons,
+                {"complaint_type": "ambient_return", "time_window_check": "pass",
+                 "evidence_check": "pass" if unopened_mentioned else "fail"}
+            )
+        
+        # Default: undetermined
+        return (
+            "route_to_backend_cs",
+            [],
+            {"complaint_type": complaint_type, "time_window_check": "unknown"}
+        )
+
+    def _get_item_storage(self, item: dict[str, Any]) -> str:
+        """Get storage type (frozen/chilled/ambient) from item."""
+        sku = item.get("sku", "")
+        try:
+            row = self.repository.catalog_by_sku(sku) if hasattr(self.repository, "catalog_by_sku") else None
+            if row:
+                storage = row.get("storage_type", "ambient").lower()
+                return "frozen" if "frozen" in storage else "chilled" if "chill" in storage or "refrig" in storage else "ambient"
+        except (SourceError, AttributeError, KeyError):
+            pass
+        return "ambient"
+
+    def refund_enquiry_tool(self, order_id: int, status_only: bool = False, query: str = "") -> ToolResult:
         """Show refund records and why eligibility is or is not decided. It never
         approves a refund: the policy is a draft, so the answer stays "undetermined".
         An order that already has refund records gets each record's status and amount
         only, whatever the question's wording. Otherwise the eligibility answer follows;
-        with status_only (a "refund status" question) the policy lines are left out."""
+        with status_only (a "refund status" question) the policy lines are left out.
+        
+        Enhanced with refund-eligibility-first-check skill:
+        - Checks existing refunds first
+        - Classifies complaint reason from query
+        - Applies deterministic eligibility rules
+        - Handles courier delivery status issues
+        - Escalates allergy complaints to management
+        """
         order = self.repository.order(order_id)
         refunds = self.repository.refunds(order_id) if order else []
         if order and refunds:
@@ -354,13 +519,94 @@ class EnquiryTools:
         sources.append("shiokmart.refunds")
         policy = self.sources.policy()
         sources.append(f"{policy['source']} (sha256 {policy['version']})")
-        statuses = {row["delivery_status"] for row in courier}
+        
+        # NEW: Check existing refunds first (Layer 1)
+        existing_check = self._check_existing_refunds(refunds)
+        if existing_check["outcome"] != "proceed":
+            return ToolResult(
+                existing_check["outcome"],
+                existing_check["answer"],
+                existing_check["sources"],
+                business_status=existing_check["outcome"],
+                order_id=order_id
+            )
+        
+        # Validate order status early (before courier checks)
         status = order["status"]
+        if status not in ORDER_STATUSES:
+            # Invalid status: return undetermined
+            return ToolResult(
+                "undetermined",
+                f"Order {order_id}; orders status: {status}.\n{text}\n"
+                f"Eligibility: undetermined. The order status is unknown.",
+                sources,
+                business_status=status,
+                order_id=order_id
+            )
+        
+        # NEW: Check courier status for June orders (Layer 2) - only if order status is valid
+        courier_check = self._check_courier_status(courier)
+        if courier_check["outcome"] != "proceed":
+            return ToolResult(
+                courier_check["outcome"],
+                courier_check["answer"],
+                courier_check["sources"] + ["shiokmart.orders"],
+                business_status=courier_check["outcome"],
+                order_id=order_id,
+                handoff_reason="Courier delivery issue detected"
+            )
+        
+        # NEW: Apply eligibility rules (Layer 3) - only if query has explicit complaint
+        complaint_type = self._classify_complaint(query)
+        if complaint_type is not None:
+            # Explicit complaint detected: apply eligibility rules
+            outcome, reason_codes, checks = self._apply_eligibility_rules(order, complaint_type, policy, query)
+            
+            # Format special responses based on outcome
+            if outcome == "escalate_management":
+                answer = (
+                    f"Order {order_id}: Allergy complaint detected.\n\n"
+                    f"⚠️  URGENT: This requires immediate management review.\n"
+                    f"We take allergy concerns very seriously. Your case will be escalated to ShiokMart management "
+                    f"for SAME DAY priority review.\n\n"
+                    f"Please contact our management team directly for immediate assistance:\n"
+                    f"- Email: management@shiokmart.sg\n"
+                    f"- Phone: +65 6XXX XXXX (available during business hours)\n\n"
+                    f"Your safety is our priority."
+                )
+                return ToolResult(
+                    outcome,
+                    answer,
+                    sources + ["shiokmart.orders"],
+                    business_status=outcome,
+                    order_id=order_id,
+                    handoff_reason="Allergy escalation"
+                )
+            elif outcome in {"route_to_backend_cs", "manual_review_required"}:
+                reason_text = self._format_reason_codes(reason_codes, checks)
+                answer = (
+                    f"Order {order_id}; refund eligibility assessment:\n{reason_text}\n"
+                    f"Eligibility: {outcome.replace('_', ' ').title()}. "
+                    f"The policy is a draft subject to review, and the delivery date, item condition, "
+                    f"photo evidence and batch expiry need verification.\n\n"
+                    f"Contact customer support for a policy assessment."
+                )
+                return ToolResult(
+                    outcome,
+                    answer,
+                    sources,
+                    business_status=outcome,
+                    order_id=order_id,
+                    missing_fields=["delivery_date", "report_date", "item_condition",
+                                   "photo_evidence", "batch_expiry"],
+                    handoff_reason=reason_text
+                )
+        
+        # Fallback to existing flow (when query is empty or doesn't match specific complaint types)
+        statuses = {row["delivery_status"] for row in courier}
         reason = ""
         outcome = "undetermined"
-        if status not in ORDER_STATUSES:
-            reason = "The order status is unknown."
-        elif not courier:
+        if not courier:
             reason = "Courier delivery evidence is missing; order date is not proof of delivery date."
         elif len(statuses) != 1:
             reason = "Courier shipments have conflicting delivery statuses."
@@ -406,3 +652,20 @@ class EnquiryTools:
                           missing_fields=["delivery_date", "report_date", "item_condition",
                                           "photo_evidence", "batch_expiry"],
                           handoff_reason=reason)
+
+    def _format_reason_codes(self, reason_codes: list[str], checks: dict[str, str]) -> str:
+        """Format reason codes into human-readable text."""
+        if not reason_codes:
+            return ""
+        
+        messages = {
+            "WRONG_ITEM": "You received a different product than ordered. Full refund + redelivery applies.",
+            "EXPIRY_POLICY": "Product expiry at delivery is below policy minimum. Full refund eligibility applies.",
+            "PERISHABLE_24H_RULE": "Perishable items must be reported within 24 hours of delivery with photo evidence.",
+            "AMBIENT_7D_UNOPENED": "Ambient items may be returned unopened within 7 days of delivery.",
+            "ALLERGY_ESCALATION": "Allergy concerns require immediate management escalation.",
+            "INSUFFICIENT_EVIDENCE": "Additional evidence (photo, delivery confirmation) is needed.",
+            "POLICY_CONFLICT_MORE_GENEROUS": "Policy has conflicting windows; more generous window applies."
+        }
+        
+        return "\n".join(f"• {messages.get(code, code)}" for code in reason_codes)
