@@ -33,7 +33,7 @@ Your app will be graded live, by a skeptical customer, on messy data. The model 
 ## 5. State: the conversation survives
 
 - [ ] Multi-turn context works — "and what about last month?" resolves correctly.
-- [ ] A restart (or crash) does not lose the session (checkpointer, NB 03 pattern).
+- [x] A restart (or crash) does not lose the session. Checkpoint: `SqliteSaver` (`shiokmart/backend.py`). Evidence: `docs/review/harness-evidence/restart-session.md`.
 - **Evidence:** demo a follow-up question and an app restart mid-conversation.
 
 ## 6. Human-in-the-loop: risky actions have a gate
