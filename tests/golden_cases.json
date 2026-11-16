@@ -811,5 +811,45 @@
       "sugar is",
       "g of sugar"
     ]
+  },
+  {
+    "id": "T054",
+    "description": "compound-topics-answers-both",
+    "type": "normal",
+    "query": "Is SM-1001 halal and how should I store it?",
+    "must_contain": [
+      "SM-1001",
+      "Halal:",
+      "Storage:",
+      "decision 4",
+      "decision 6"
+    ],
+    "must_not_contain": [
+      "Would you also like"
+    ]
+  },
+  {
+    "id": "T055",
+    "description": "compound-skus-one-at-a-time",
+    "type": "normal",
+    "query": "Is SM-1001 halal and SM-1002 halal?",
+    "must_contain": [
+      "one product at a time",
+      "SM-1001",
+      "SM-1002"
+    ],
+    "must_not_contain": []
+  },
+  {
+    "id": "T056",
+    "description": "date-enquiry-asks-order-id",
+    "type": "normal",
+    "query": "And what about last month?",
+    "must_contain": [
+      "order ID"
+    ],
+    "must_not_contain": [
+      "No catalog match"
+    ]
   }
 ]

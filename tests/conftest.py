@@ -1,3 +1,4 @@
+import re
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
@@ -31,7 +32,12 @@ class FakeRepository(CommerceRepository):
 
     def products(self, query):
         self.calls.append(("products", query))
-        return self.product_rows
+        if re.fullmatch(r"SMX?-\d{3,6}", query, re.I):
+            return [r for r in self.product_rows if r["sku"].upper() == query.upper()]
+        terms = re.findall(r"[\w'-]+(?:\.[\w'-]+)*", query.lower())
+        if not terms:
+            return []
+        return [r for r in self.product_rows if all(t in r["product_name"].lower() for t in terms)]
 
     def order(self, order_id):
         self.calls.append(("order", order_id))
