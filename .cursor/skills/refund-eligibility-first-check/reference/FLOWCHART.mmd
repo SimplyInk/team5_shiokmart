@@ -1,0 +1,67 @@
+graph TD
+    Start["👤 Customer: 'Refund for order SM-1001?'"]
+    Start --> Route["🔄 route_intent() [backend.py]<br/>Detects intent='refund'<br/>Extracts order_id"]
+    Route --> Execute["▶️ execute_refund_tool()"]
+    
+    Execute --> L1["<b>🔴 LAYER 1: Refunds Table MySQL</b><br/>SELECT * FROM refunds<br/>WHERE order_id = ?"]
+    
+    L1 --> L1Check{Refund<br/>Found?}
+    
+    L1Check -->|APPROVED| L1Approved["✅ already_approved<br/>Answer: 'Refund $X<br/>approved, 5-7 days'<br/>Handoff: NONE"]
+    L1Check -->|REJECTED| L1Rejected["❌ already_rejected<br/>Answer: 'Declined<br/>because {reason}'<br/>Handoff: NONE"]
+    L1Check -->|PENDING| L1Pending["⏳ pending_review<br/>Answer: 'Under review<br/>48 hours'<br/>Handoff: NONE"]
+    L1Check -->|NOT FOUND| L2["<b>🟠 LAYER 2: Courier Manifest CSV</b><br/>READ courier_manifest_jun2026.csv<br/>MATCH order_ref = 'SM-1001'<br/>(June orders only)"]
+    
+    L2 --> L2Check{Delivery<br/>Status?}
+    
+    L2Check -->|LOST_CLAIM| L2Lost["🚚 route_to_backend_cs<br/>Answer: 'Covered by guarantee<br/>CS processes immediately'<br/>Handoff: route_to_cs"]
+    L2Check -->|RTS| L2RTS["🚚 route_to_backend_cs<br/>Answer: 'Returned to us<br/>CS investigating'<br/>Handoff: route_to_cs"]
+    L2Check -->|EXCEPTION| L2Exc["🚚 route_to_backend_cs<br/>Answer: 'Delivery issue<br/>CS will help'<br/>Handoff: route_to_cs"]
+    L2Check -->|DELIVERED| L3["<b>🟡 LAYER 3: Policy Rules</b><br/>Apply deterministic rules:<br/>• Time windows (7d, 24h, 14d)<br/>• Complaint classification<br/>• Evidence checks"]
+    L2Check -->|NOT FOUND| L3
+    
+    L3 --> Classify{Complaint<br/>Type?}
+    
+    Classify -->|wrong_item| P1["✅ ELIGIBLE"]
+    Classify -->|allergy| P2["🚨 ESCALATE<br/>always escalate_management<br/>Answer: 'Escalated to team<br/>24h response'"]
+    Classify -->|expiry_issue| P3{Check dates<br/>vs policy}
+    Classify -->|quality_perishable| P4{Check 24h<br/>+ evidence}
+    Classify -->|ambient_return| P5{Check 7-day<br/>unopened}
+    
+    P1 --> Policy["✅ eligible_check_passed<br/>Answer: 'Eligible<br/>CS will process'<br/>Handoff: route_to_cs"]
+    P2 --> Escalate["🚨 escalate_management"]
+    
+    P3 -->|Within window| Policy
+    P3 -->|Outside window| Reject["❌ reject_with_reason<br/>Answer: 'Outside policy<br/>window'"]
+    
+    P4 -->|<24h + photo| Policy
+    P4 -->|Missing data| Manual["❓ manual_review_required<br/>Answer: 'Needs specialist<br/>review'<br/>Handoff: manual_review"]
+    P4 -->|>24h| Reject
+    
+    P5 -->|<7d unopened| Policy
+    P5 -->|>7d| Reject
+    
+    L1Approved --> End["✅ END - Response sent"]
+    L1Rejected --> End
+    L1Pending --> End
+    L2Lost --> End
+    L2RTS --> End
+    L2Exc --> End
+    Policy --> End
+    Reject --> End
+    Manual --> End
+    Escalate --> End
+    
+    style L1 fill:#ffcccc
+    style L2 fill:#ffe6cc
+    style L3 fill:#ffffcc
+    style Escalate fill:#ff6666
+    style Policy fill:#99ff99
+    style Manual fill:#ffff99
+    style Reject fill:#ff6666
+    style L1Approved fill:#ccffcc
+    style L1Rejected fill:#ffcccc
+    style L1Pending fill:#ffffcc
+    style L2Lost fill:#99ff99
+    style L2RTS fill:#99ff99
+    style L2Exc fill:#99ff99

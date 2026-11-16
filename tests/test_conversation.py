@@ -100,6 +100,37 @@ class ConversationEvals(unittest.TestCase):
         result = self.turn("100208")
         self.assertEqual(result["intent"], "refund")
 
+    def test_refund_without_order_explains_policy_without_database_lookup(self):
+        """REF003/REF004: missing IDs do not prevent grounded policy guidance."""
+        result = self.turn("My chilled item spoiled. I have a photo. Can I get a refund?")
+        self.assertEqual(result["outcome"], "undetermined")
+        self.assertEqual(result["tool_name"], "refund_policy_tool")
+        self.assertIn("24h with photo evidence", result["answer"])
+        self.assertIn("order ID", result["answer"])
+        self.assertIn("sha256", result["answer"])
+        self.assertFalse(self.repo.calls)
+        self.assertIsNone(result["order_id"])
+        self.assertNotIn("Pending Review", result["answer"])
+
+    def test_refund_without_order_reports_missing_policy(self):
+        """Policy guidance must not invent rules when the policy cannot be read."""
+        self.tools.sources.config.policy_file.unlink()
+        result = self.turn("Can I return a spoiled frozen item?")
+        self.assertEqual(result["outcome"], "unavailable")
+        self.assertIn("couldn't check the refund policy", result["answer"])
+        self.assertNotIn("24h", result["answer"])
+        self.assertFalse(self.repo.calls)
+
+    def test_explicit_return_keeps_delivery_conflict_and_actual_refund_status(self):
+        """T021/REF001: complaint wording cannot bypass source verification."""
+        self.repo.order_row["status"] = "CANCELLED"
+        result = self.turn("Can I return order 100208? It is unopened.")
+        self.assertEqual(result["outcome"], "undetermined")
+        self.assertIn("statuses conflict", result["answer"])
+        self.assertIn("No refund record", result["answer"])
+        self.assertNotIn("Pending Review", result["answer"])
+        self.assertIn("Policy reference (draft", result["answer"])
+
     def test_consignment_then_refund_keeps_resolved_order(self):
         self.turn("Track SG1234567890")
         result = self.turn("and the refund?")

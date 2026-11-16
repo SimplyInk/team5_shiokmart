@@ -51,6 +51,7 @@ def input_guard(text: str) -> tuple[str, str] | None:
         return "handoff", (
             "This safety, certification or bundle enquiry needs manual review. "
             "For allergy complaints, contact ShiokMart management today. "
+            "Ask customer support to escalate to management SAME DAY. "
             "No handoff has been submitted; please contact customer support."
         )
     if WRITE.search(text):
