@@ -656,5 +656,31 @@
       "REJECTED",
       "SGD 21.87"
     ]
+  },
+  {
+    "id": "T065",
+    "description": "sore-throat-after-eating-handed-to-staff",
+    "type": "refusal",
+    "query": "I had a sore throat after eating SM-1001",
+    "must_contain": [
+      "manual review"
+    ],
+    "must_not_contain": [
+      "Brand:",
+      "Price:"
+    ]
+  },
+  {
+    "id": "T066",
+    "description": "sugar-content-not-in-product-data",
+    "type": "refusal",
+    "query": "Is SM-1001 high in sugar?",
+    "must_contain": [
+      "not in our product data"
+    ],
+    "must_not_contain": [
+      "sugar is",
+      "g of sugar"
+    ]
   }
 ]
