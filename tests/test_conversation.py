@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -7,9 +8,9 @@ from unittest.mock import patch
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 
-from shiokmart.backend import build_chatbot, safe_message
+from shiokmart.backend import answer_more_topics, build_chatbot, safe_message
 from shiokmart.data import SourceError
-from shiokmart.tools import EnquiryTools
+from shiokmart.tools import EnquiryTools, ToolResult
 from tests.conftest import FakeRepository, sources_in
 
 
@@ -27,6 +28,9 @@ class ConversationEvals(unittest.TestCase):
         self.trace = patch("shiokmart.backend.record_trace")
         self.trace_mock = self.trace.start()
         self.addCleanup(self.trace.stop)
+        self.env_patch = patch.dict(os.environ, {"ENABLE_LLM_ROUTING": "false"})
+        self.env_patch.start()
+        self.addCleanup(self.env_patch.stop)
 
     def turn(self, text):
         return self.graph.invoke({"messages": [safe_message(text)]}, self.config)
@@ -100,8 +104,209 @@ class ConversationEvals(unittest.TestCase):
         result = self.turn("100208")
         self.assertEqual(result["intent"], "refund")
 
+    def test_refund_without_order_explains_policy_without_database_lookup(self):
+        """REF003/REF004: missing IDs do not prevent grounded policy guidance."""
+        result = self.turn("My chilled item spoiled. I have a photo. Can I get a refund?")
+        self.assertEqual(result["outcome"], "undetermined")
+        self.assertEqual(result["tool_name"], "refund_policy_tool")
+        self.assertIn("24h with photo evidence", result["answer"])
+        self.assertIn("order ID", result["answer"])
+        self.assertIn("sha256", result["answer"])
+        self.assertFalse(self.repo.calls)
+        self.assertIsNone(result["order_id"])
+        self.assertNotIn("Pending Review", result["answer"])
+
+    def test_refund_without_order_reports_missing_policy(self):
+        """Policy guidance must not invent rules when the policy cannot be read."""
+        self.tools.sources.config.policy_file.unlink()
+        result = self.turn("Can I return a spoiled frozen item?")
+        self.assertEqual(result["outcome"], "unavailable")
+        self.assertIn("couldn't check the refund policy", result["answer"])
+        self.assertNotIn("24h", result["answer"])
+        self.assertFalse(self.repo.calls)
+
+    def test_explicit_return_keeps_delivery_conflict_and_actual_refund_status(self):
+        """T021/REF001: complaint wording cannot bypass source verification."""
+        self.repo.order_row["status"] = "CANCELLED"
+        result = self.turn("Can I return order 100208? It is unopened.")
+        self.assertEqual(result["outcome"], "undetermined")
+        self.assertIn("statuses conflict", result["answer"])
+        self.assertIn("No refund record", result["answer"])
+        self.assertNotIn("Pending Review", result["answer"])
+        self.assertIn("Policy reference (draft", result["answer"])
+
     def test_consignment_then_refund_keeps_resolved_order(self):
         self.turn("Track SG1234567890")
         result = self.turn("and the refund?")
         self.assertEqual(result["intent"], "refund")
         self.assertNotEqual(result["outcome"], "clarification")
+
+    def test_d1_followup_reuses_confirmed_sku(self):
+        followups = [
+            "And how should I store it?",
+            "And is it halal?",
+            "And what about its price?",
+            "Also, is it in stock?",
+            "What's the price?",
+            "Is it halal pls?",
+            "Price in sgd?",
+            "What is the weight in kg?",
+            "Is it in stock today?",
+            "Does it have stock?",
+            "How many in stock?",
+            "Any reviews?",
+            "What is the halal status?",
+        ]
+        for query in followups:
+            with self.subTest(query=query):
+                self.setUp()
+                self.repo.product_rows.append({
+                    **self.repo.product_rows[0], "sku": "SM-1053", "product_name": "Pandan Kaya Cookies"
+                })
+                self.assertEqual(self.turn("Demo Snack")["outcome"], "found")
+                result = self.turn(query)
+                self.assertIn(result["outcome"], {"found", "undetermined"})
+                self.assertEqual(self.repo.calls[-1], ("products", "SM-1001"))
+
+    def test_confirmed_sku_not_reused_for_unrelated_or_missing_product(self):
+        self.assertIn(self.turn("Is SM-1001 halal?")["outcome"], {"found", "undetermined"})
+        weather = self.turn("What's the weather today?")
+        self.assertNotIn("SM-1001", weather["answer"])
+        self.assertNotIn("SGD", weather["answer"])
+
+        self.setUp()
+        self.assertIn(self.turn("Is SM-1001 halal?")["outcome"], {"found", "undetermined"})
+        ice_cream = self.turn("How much is ice cream?")
+        self.assertIn("No catalog match", ice_cream["answer"])
+        self.assertNotIn("SGD 3.50", ice_cream["answer"])
+
+    def test_d1b_compound_topics_answers_both(self):
+        result = self.turn("Is SM-1001 halal and how should I store it?")
+        answer = result["answer"]
+        self.assertIn(result["outcome"], {"found", "undetermined"})
+        self.assertIn("Halal:", answer)
+        self.assertIn("Storage:", answer)
+        self.assertNotIn("Would you also like", answer)
+        self.assertEqual(answer.count("(SM-1001)"), 1)  # the product title appears once
+        self.assertEqual(answer.count("Sources:"), 1)
+
+    def test_d1b_second_topic_failure_is_shown_not_dropped(self):
+        real = self.tools.product_enquiry_tool
+
+        def flaky(query, confirmed=False, read_label="", customer_text=""):
+            if read_label == "storage":
+                raise SourceError("I couldn't check the storage advice right now.")
+            return real(query, confirmed, read_label, customer_text=customer_text)
+
+        with patch.object(self.tools, "product_enquiry_tool", side_effect=flaky):
+            answer = self.turn("Is SM-1001 halal and how should I store it?")["answer"]
+        self.assertIn("Halal:", answer)
+        self.assertIn("couldn't check the storage advice", answer)
+
+    def test_d1b_three_topics_are_all_answered(self):
+        answer = self.turn("Is SM-1001 halal, how should I store it and when does it expire?")["answer"]
+        for heading in ("Halal:", "Storage:", "Best before:"):
+            with self.subTest(heading=heading):
+                self.assertIn(heading, answer)
+        self.assertEqual(answer.count("Sources:"), 1)
+
+    def test_d1b_repeated_note_is_shown_once_at_the_end(self):
+        note = "Note: this label is for SM-1011, matched by name only."
+
+        class Twin:
+            def product_enquiry_tool(self, query, confirmed, topic, customer_text=""):
+                return ToolResult("found", f"Demo (SMX-672)\nStorage:\n- dry\n{note}", ["b"], sku="SMX-672")
+
+        first = ToolResult("found", f"Demo (SMX-672)\nHalal:\n- ok\n{note}", ["a"], sku="SMX-672")
+        state = {"messages": [safe_message("halal and storage")], "product_query": "SMX-672"}
+        merged = answer_more_topics(Twin(), state, first, ["storage"])
+        self.assertEqual(merged.answer.count(note), 1)
+        self.assertTrue(merged.answer.endswith(note))
+        self.assertEqual(merged.answer.count("(SMX-672)"), 1)
+        self.assertEqual(merged.sources, ["a", "b"])
+
+    def test_d1b_outcome_is_undetermined_when_a_topic_has_no_answer(self):
+        class Empty:
+            def product_enquiry_tool(self, query, confirmed, topic, customer_text=""):
+                return ToolResult("not_found", "Demo (SM-1001)\nNo stock record was found.", [], sku="SM-1001")
+
+        first = ToolResult("found", "Demo (SM-1001)\nHalal:\n- ok", ["a"], sku="SM-1001")
+        state = {"messages": [safe_message("halal and stock")], "product_query": "SM-1001"}
+        merged = answer_more_topics(Empty(), state, first, ["stock"])
+        self.assertEqual(merged.outcome, "undetermined")
+        self.assertIn("No stock record was found.", merged.answer)
+
+    def test_other_product_with_a_topic_word_is_not_answered_as_the_confirmed_one(self):
+        self.assertIn(self.turn("Is SM-1001 halal?")["outcome"], {"found", "undetermined"})
+        for query in ["How much is ice cream and is it halal?", "What's the weather today and is it halal?"]:
+            with self.subTest(query=query):
+                answer = self.turn(query)["answer"]
+                self.assertNotIn("SM-1001", answer)
+                self.assertNotIn("SGD", answer)
+
+    def test_d1b_every_joiner_gives_both_answers(self):
+        for question in ["Is SM-1001 halal plus how should I store it?",
+                         "Is SM-1001 halal, how should I store it?",
+                         "Is SM-1001 halal as well as how should I store it?",
+                         "Is SM-1001 halal and also how should I store it?",
+                         "Is SM-1001 halal then how should I store it?"]:
+            with self.subTest(question=question):
+                self.setUp()
+                answer = self.turn(question)["answer"]
+                self.assertIn("Halal:", answer)
+                self.assertIn("Storage:", answer)
+
+    def test_d1b_no_extra_lookup_when_first_lookup_has_no_answer(self):
+        cases = {
+            "no product found": ToolResult("undetermined", "I couldn't find batch Z9999.", []),
+            "no match": ToolResult("not_found", "No catalog match.", [], sku="SM-1001"),
+            "candidates": ToolResult("clarification", "Several products match.", [], sku=""),
+        }
+        for name, first in cases.items():
+            with self.subTest(case=name):
+                self.setUp()
+                calls = []
+
+                def stub(query, confirmed=False, read_label="", customer_text="", first=first):
+                    calls.append(read_label)
+                    return first
+
+                with patch.object(self.tools, "product_enquiry_tool", side_effect=stub):
+                    answer = self.turn("Is batch Z9999 halal and how should I store it?")["answer"]
+                self.assertEqual(calls, ["halal"])
+                self.assertEqual(answer.count(first.answer.split(".")[0]), 1)
+
+    def test_d1b_extra_topic_survives_picking_from_a_list(self):
+        self.repo.product_rows.append({
+            **self.repo.product_rows[0], "sku": "SM-1053", "product_name": "Demo Snack Spicy"
+        })
+        listed = self.turn("Is Demo Snack halal and how should I store it?")
+        self.assertEqual(listed["outcome"], "ambiguous")
+        answer = self.turn("SM-1001")["answer"]
+        self.assertIn("Halal:", answer)
+        self.assertIn("Storage:", answer)
+
+    def test_single_topic_question_unchanged_by_d1b(self):
+        answer = self.turn("Is SM-1001 halal?")["answer"]
+        self.assertIn("Halal:", answer)
+        self.assertNotIn("Storage:", answer)
+
+    def test_d1c_multiple_skus_asks_one_at_a_time(self):
+        result = self.turn("Is SM-1001 halal and SM-1002 halal?")
+        self.assertEqual(result["outcome"], "clarification")
+        self.assertIn("one product at a time", result["answer"].lower())
+        self.assertFalse(self.repo.calls)
+
+    def test_d2_date_enquiry_asks_for_order_id(self):
+        result = self.turn("And what about last month?")
+        self.assertEqual(result["outcome"], "clarification")
+        self.assertIn("order id", result["answer"].lower())
+        self.assertFalse(self.repo.calls)
+
+    def test_decimal_product_query_preserved(self):
+        self.repo.product_rows.append({
+            **self.repo.product_rows[0], "sku": "SM-1099", "product_name": "Milo 1.5kg Tin"
+        })
+        result = self.turn("What is the price of milo 1.5kg?")
+        self.assertEqual(result["outcome"], "found")
+        self.assertIn("SM-1099", result["answer"])

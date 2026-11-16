@@ -94,7 +94,7 @@ class CommerceRepository:
                     rows[0]["label_twin"] = twins[0]
             return rows
         else:
-            terms = re.findall(r"[\w'-]+", query)
+            terms = re.findall(r"[\w'-]+(?:\.[\w'-]+)*", query)
             if not terms:
                 return []
             conditions = " AND ".join("product_name LIKE %s" for _ in terms[:12])

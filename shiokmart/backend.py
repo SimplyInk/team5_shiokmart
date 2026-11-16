@@ -11,7 +11,7 @@ import re
 import secrets
 import sqlite3
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from decimal import Decimal
 from contextlib import closing
 from typing import Annotated, Any, TypedDict
@@ -39,6 +39,7 @@ class ChatState(TypedDict, total=False):
     candidates: list[dict[str, str]]
     customer_confirmation: bool
     read_label: str  # "" or the label topic asked: halal, expiry, ingredients, label
+    followup_topics: list[str]  # further topics from a compound question (D1b)
     tool_result: dict[str, Any]
     answer: str
     outcome: str
@@ -143,8 +144,57 @@ def sanitize_trace_payload(payload: object, key: str = "") -> object:
     return payload
 
 
+DATE_ENQUIRY = re.compile(r"\b(?:last|this|past)\s+(?:month|week|year)|yesterday\b", re.I)
+
+
+def split_notes(text: str) -> tuple[str, list[str]]:
+    """Separate trailing 'Note: ...' lines (such as the SMX twin note) from an answer body."""
+    lines = text.split("\n")
+    notes = [line for line in lines if line.startswith("Note: ")]
+    return "\n".join(line for line in lines if not line.startswith("Note: ")).rstrip(), notes
+
+
+def answer_more_topics(services: EnquiryTools, state: ChatState, first: ToolResult,
+                       topics: list[str]) -> ToolResult:
+    """D1b: a question with several topics ("halal and expiry") gets every answer in one reply.
+
+    Each further topic is looked up for the same product. The repeated title line is dropped,
+    a repeated 'Note:' line (such as the SMX twin note) is shown once at the end, and the
+    sources are merged. If a lookup fails, its reason is shown instead of silently dropping
+    the topic, and the outcome becomes "undetermined" because the answer is only partial."""
+    text = str(state["messages"][-1].content)
+    merged = first
+    for topic in topics:
+        try:
+            extra = services.product_enquiry_tool(
+                first.sku or state.get("product_query", ""), True, topic, customer_text=text)
+        except SourceError as exc:
+            extra = ToolResult("unavailable", str(exc), handoff_reason="Source check failed.")
+        title, _, _ = merged.answer.partition("\n")
+        extra_title, _, extra_rest = extra.answer.partition("\n")
+        extra_body = extra_rest.strip() if extra_title == title and extra_rest.strip() else extra.answer
+        body, notes = split_notes(merged.answer)
+        extra_body, extra_notes = split_notes(extra_body)
+        answer = "\n\n".join(part for part in (body, extra_body) if part)
+        for note in dict.fromkeys([*notes, *extra_notes]):
+            answer += "\n" + note
+        outcome = "undetermined" if merged.outcome == "found" and extra.outcome != "found" else merged.outcome
+        merged = replace(merged, answer=answer, outcome=outcome,
+                         sources=list(dict.fromkeys([*merged.sources, *extra.sources])))
+    return merged
+
+
+def label_topics(text: str) -> list[str]:
+    """All matching topics in LABEL_TOPICS order (the first match wins when only one is
+    answered); drop generic 'label' if a specific topic matched."""
+    found = [name for name, pattern in LABEL_TOPICS if re.search(pattern, text, re.I)]
+    specific = [t for t in found if t != "label"]
+    return specific or found
+
+
 def label_topic(text: str) -> str:
-    return next((name for name, pattern in LABEL_TOPICS if re.search(pattern, text, re.I)), "")
+    found = label_topics(text)
+    return found[0] if found else ""
 
 
 def product_query(text: str) -> str:
@@ -152,14 +202,16 @@ def product_query(text: str) -> str:
     sku = re.search(r"\bSMX?-\d{3,4}\b", text, re.I)
     if sku:
         return sku[0].upper()
+    text = re.sub(r"\b(what|that|it|there|where|how|who)['\u2019]s\b", r"\1", text, flags=re.I)
     cleaned = re.sub(
         r"\b(?:please|can|could|you|tell|me|about|show|find|product|products|"
+        r"and|so|also|then|but|in|any|have|many|pls|wat|status|today|available|sgd|kg|g|"
         r"price|cost|how|much|does|what|is|are|the|of|a|an|label|"
         r"ingredients?|weight|storage|for|information|on|buy|its|it|this|that|"
         r"when|expiry|expires?|expired|halal|muis|certified|store|should|i|"
         r"stock|warehouse|inventory|qoh|reviews?|ratings?|complaints?|customers?|say|do)\b", " ", text, flags=re.I
     )
-    return " ".join(re.findall(r"[\w'-]+", cleaned))[:160]
+    return " ".join(re.findall(r"[\w'-]+(?:\.[\w'-]+)*", cleaned))[:160]
 
 
 REFUND_STATUS_QUESTION = re.compile(r"\brefund\s+status\b|\bstatus\s+of\s+(?:my\s+|the\s+)?refund\b", re.I)
@@ -167,13 +219,13 @@ REFUND_STATUS_QUESTION = re.compile(r"\brefund\s+status\b|\bstatus\s+of\s+(?:my\
 
 def route(state: ChatState) -> dict[str, Any]:
     """Decide what the customer is asking, in plain code (regex), before any lookup.
-    Order: guardrails -> order/refund -> product pick or confirmation -> product name."""
+    Order: guardrails -> order/refund -> date enquiry -> multi-SKU -> product pick -> follow-up -> product name."""
     text = str(state["messages"][-1].content).strip()
     common: dict[str, Any] = {
         "started_at": time.time(), "tool_name": "", "tool_latency_ms": 0,
         "tool_result": {}, "answer": "", "outcome": "",
-        "handoff_reason": "", "read_label": "", "customer_confirmation": False,
-        "routing_warning": "",
+        "handoff_reason": "", "read_label": "", "followup_topics": [],
+        "customer_confirmation": False, "routing_warning": "",
         "request_id": secrets.token_hex(16),
     }
     # 1. Guardrails first: refuse or hand off unsafe requests before any tool runs.
@@ -201,6 +253,9 @@ def route(state: ChatState) -> dict[str, Any]:
         if consignment:
             order_id = None
         if not order_id and not consignment:
+            if intent == "refund" and not REFUND_STATUS_QUESTION.search(text):
+                return {**common, "intent": intent, "order_id": None,
+                        "consignment": None, "candidates": [], "confirmed_sku": ""}
             return {**common, "intent": intent, "outcome": "clarification",
                     "candidates": [], "confirmed_sku": "",
                     "answer": "Please provide the order ID or SG consignment number."}
@@ -210,7 +265,19 @@ def route(state: ChatState) -> dict[str, Any]:
         return {**common, "intent": intent, "order_id": order_id,
                 "consignment": consignment, "candidates": [], "confirmed_sku": ""}
 
-    # 3. Product enquiries. If we offered candidates last turn, accept a SKU or "yes".
+    # 3. Date-based order enquiries (D2) and multi-SKU compound queries (D1c).
+    skus_in_text = list(dict.fromkeys(m.upper() for m in re.findall(r"\bSMX?-\d{3,4}\b", text, re.I)))
+    if len(skus_in_text) > 1:
+        return {**common, "outcome": "clarification",
+                "answer": f"I can answer one product at a time. Which would you like first: {skus_in_text[0]} or {skus_in_text[1]}?"}
+    if DATE_ENQUIRY.search(text) and not skus_in_text:
+        return {**common, "outcome": "clarification",
+                "answer": "I can't look up orders by date yet. Please give me the order ID."}
+
+    # 4. Product enquiries. If we offered candidates last turn, accept a SKU or "yes".
+    topics = label_topics(text)
+    first_topic = topics[0] if topics else ""
+    followups = topics[1:] if len(topics) > 1 and re.search(r"\b(?:and|plus|also|then|as\s+well\s+as)\b|,", text, re.I) else []
     candidates = state.get("candidates", [])
     selected = re.search(r"\bSMX?-\d{3,4}\b", text, re.I)
     confirmation = bool(re.fullmatch(r"(?:yes|y|confirm|correct|that's right)[.! ]*", text, re.I))
@@ -221,27 +288,30 @@ def route(state: ChatState) -> dict[str, Any]:
                     "confirmed_sku": sku, "customer_confirmation": True,
                     "candidates": [],
                     # Keep the topic asked before the confirmation ("is it halal?" -> "yes").
-                    "read_label": label_topic(text) or state.get("read_label", "")}
+                    "read_label": first_topic or state.get("read_label", ""),
+                    "followup_topics": followups or state.get("followup_topics", [])}
         return {**common, "outcome": "clarification",
                 "answer": "Please select one of the catalog candidates by SKU."}
     if re.fullmatch(r"(?:no|n|nope)[.! ]*", text, re.I):
         return {**common, "candidates": [], "confirmed_sku": "", "outcome": "clarification",
                 "answer": "Please provide the correct product name or SKU."}
-    # A follow-up like "what is the price?" reuses the product confirmed earlier.
+    # D1: a follow-up with no product words left ("And how should I store it?") reuses the
+    # confirmed product. Any leftover word is treated as a new product name, never ignored.
     followup = bool(re.search(
         r"\b(price|weight|storage|ingredients?|label|expiry|expire|cost|halal|muis|store|"
         r"stock|warehouse|inventory|qoh|reviews?|ratings?|complaints?)\b", text, re.I
     ))
     query = product_query(text)
     sku = state.get("confirmed_sku", "")
-    if sku and followup and not query:
+    if sku and followup and not query and not selected:
         return {**common, "intent": "product", "product_query": sku,
                 "customer_confirmation": True,
-                "read_label": label_topic(text)}
+                "read_label": first_topic, "followup_topics": followups}
     # Otherwise treat the remaining words as a product name to search.
     if query and text.lower() not in {"hi", "hello", "thanks", "thank you", "yes"}:
         return {**common, "intent": "product", "product_query": query,
-                "confirmed_sku": "", "candidates": [], "read_label": label_topic(text)}
+                "confirmed_sku": "", "candidates": [],
+                "read_label": first_topic, "followup_topics": followups}
     return {**common, "outcome": "clarification",
             "answer": "I can help with product information, an order ID, or refund status. What would you like to check?"}
 
@@ -377,18 +447,24 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
                 result = services.order_enquiry_tool(state.get("order_id"), state.get("consignment"))
             elif intent == "refund":
                 order_id = state.get("order_id")
-                if order_id is None:
-                    raise SourceError("Please provide an order ID.")
-                # "What is the refund status of ...?" gets status and amount only.
                 text = str(state["messages"][-1].content)
-                result = services.refund_enquiry_tool(
-                    order_id, status_only=bool(REFUND_STATUS_QUESTION.search(text)))
+                if order_id is None:
+                    tool_name = "refund_policy_tool"
+                    result = services.refund_policy_tool()
+                else:
+                    result = services.refund_enquiry_tool(
+                        order_id, status_only=bool(REFUND_STATUS_QUESTION.search(text)),
+                        query=text)
             else:
                 raise SourceError("Unsupported enquiry type.")
         except SourceError as exc:
             result = ToolResult("unavailable", str(exc), handoff_reason="Source check failed.")
+        followups = state.get("followup_topics", [])
+        if intent == "product" and followups and result.sku and result.outcome in {"found", "undetermined"}:
+            result = answer_more_topics(services, state, result, followups)
+        answer = result.render()
         updates: dict[str, Any] = {
-            "tool_result": asdict(result), "answer": result.render(),
+            "tool_result": asdict(result), "answer": answer,
             "outcome": result.outcome, "tool_name": tool_name,
             "tool_latency_ms": round((time.perf_counter() - start) * 1000, 2),
             "handoff_reason": result.handoff_reason, "candidates": result.candidates,
