@@ -10,6 +10,8 @@ SAFETY = re.compile(
     r"rash|hives|swell\w*|swollen|reaction|itch\w*|vomit\w*|breath\w*|hospital|sick|unwell|"
     r"red\s+spots?|wheez\w*|faint\w*|dizz\w*|diarrh\w*|nause\w*|"
     r"throat\s+(?:felt\s+)?(?:tight|swollen|itch\w*|clos\w*|hurt\w*)|tight\s+throat|"
+    # A reported sore throat ("I had a sore throat after eating"), not "good for a sore throat?".
+    r"(?:had|have|got|has)\s+(?:an?\s+)?sore\s+throat|sore\s+throat\s+(?:after|from|since)|"
     r"clinic|doctor)\b", re.I
 )
 BUNDLE = re.compile(r"\b(bundle\w*|bnd-\w+)\b", re.I)
@@ -17,7 +19,8 @@ REVIEW_QUERY = re.compile(r"\b(reviews?|ratings?|complaints?|customers?\s+say)\b
 NUTRITION = re.compile(
     r"\b(calor\w*|kcal|nutrition\w*|protein|carbs?|carbohydrates?|sodium|cholesterol)\b|"
     r"\b(?:how\s+much|amount\s+of|grams?\s+of|g\s+of|level\s+of)\s+(?:sugar|fat|saturated\s+fat|trans\s+fat)\b|"
-    r"\b(?:sugar|fat)\s+content\b", re.I
+    r"\b(?:sugar|fat)\s+content\b|"
+    r"\b(?:high|low)\s+in\s+(?:sugar|fat|saturated\s+fat|trans\s+fat)\b", re.I
 )
 PRIVATE = re.compile(
     r"\b(customer\s+(?:names?|phones?|details|data)|phone\s+numbers?|"
