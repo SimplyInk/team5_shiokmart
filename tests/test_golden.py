@@ -11,6 +11,7 @@ import sqlite3
 import tempfile
 import unittest
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -32,6 +33,36 @@ def require_label_file(path: Path) -> None:
         )
 
 
+def golden_results_path(output_dir: Path | None = None, now: datetime | None = None) -> Path:
+    """Return a timestamped JSONL path for a golden test run."""
+    stamp = (now or datetime.now(timezone.utc)).strftime("%Y%m%d_%H%M%S")
+    return (output_dir or Path("outputs")) / f"golden_results_{stamp}.jsonl"
+
+
+def record_golden_result(
+    path: Path,
+    case: dict,
+    answer: str | None,
+    passed: bool,
+    error: str | None = None,
+    now: datetime | None = None,
+) -> None:
+    """Append one golden test outcome as a JSON line."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    entry = {
+        "id": case["id"],
+        "description": case["description"],
+        "type": case["type"],
+        "query": case["query"],
+        "answer": answer,
+        "passed": passed,
+        "error": error,
+        "timestamp": (now or datetime.now(timezone.utc)).isoformat(),
+    }
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
 class GoldenPreconditions(unittest.TestCase):
     def test_missing_label_file_fails_loudly_and_names_the_file(self):
         """Regression: a missing label file was skipped, and a skip looks like a pass."""
@@ -49,6 +80,7 @@ class GoldenCases(unittest.TestCase):
         except SourceError as exc:
             # Fail loudly, like the label-file check: a skip looks like a pass.
             raise RuntimeError(f"verified facts database not reachable: {exc}") from exc
+        cls.results_path = golden_results_path()
         cls.temp = tempfile.TemporaryDirectory()
         cls.conn = sqlite3.connect(Path(cls.temp.name) / "state.sqlite", check_same_thread=False)
         cls.graph = build_chatbot(SqliteSaver(cls.conn))
@@ -75,11 +107,21 @@ def contains(answer: str, expected: str) -> bool:
 
 def make_test(case):
     def test(self):
-        answer = self.ask(case["query"])
-        for text in case["must_contain"]:
-            self.assertTrue(contains(answer, text), f"missing {text!r} in: {answer}")
-        for text in case["must_not_contain"]:
-            self.assertFalse(contains(answer, text), f"found {text!r} in: {answer}")
+        answer = None
+        passed = False
+        error = None
+        try:
+            answer = self.ask(case["query"])
+            for text in case["must_contain"]:
+                self.assertTrue(contains(answer, text), f"missing {text!r} in: {answer}")
+            for text in case["must_not_contain"]:
+                self.assertFalse(contains(answer, text), f"found {text!r} in: {answer}")
+            passed = True
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            raise
+        finally:
+            record_golden_result(self.results_path, case, answer, passed, error)
     return test
 
 
