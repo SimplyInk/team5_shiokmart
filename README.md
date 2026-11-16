@@ -81,11 +81,13 @@ If using a virtualenv rather than the project conda environment, set
 `TESSERACT_CMD` to your local Tesseract executable. This machine's ignored `.env`
 points to an isolated engine under `outputs/ocr-runtime`, leaving global tools alone.
 
-Routing defaults to local deterministic mode; no OpenAI key or API spend is needed.
-The optional intent parser in [shiokmart_intent.py](shiokmart_intent.py) can improve
-natural-language product/routing interpretation: set `ENABLE_LLM_ROUTING=true`,
-enter the course key locally, set `OPENAI_BASE_URL` if the endpoint requires it,
-and enter that endpoint's actual input/output prices per million tokens.
+LLM routing is enabled by default (`ENABLE_LLM_ROUTING=true`) so the intent parser in
+[shiokmart/intent.py](shiokmart/intent.py) handles natural-language product queries and
+off-topic classification: enter the course key locally, set `OPENAI_BASE_URL` if the
+endpoint requires it, and enter that endpoint's actual input/output prices per million
+tokens. Without a valid key, free-text product answers visibly fall back to local routing
+with an `"LLM intent parsing failed"` warning; set `ENABLE_LLM_ROUTING=false` (or
+switch to Rules Mode in the UI) to run locally with no OpenAI key or API spend.
 `API_BUDGET_USD` caps cumulative recorded costs and outstanding conservative
 reservations, with transactional locking before each call. Endpoint timeouts retain
 the reservation because a failed response can still be billed. No silent retries

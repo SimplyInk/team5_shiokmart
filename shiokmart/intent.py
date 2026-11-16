@@ -24,7 +24,7 @@ class ParsedIntent(BaseModel):
 
 
 def enabled() -> bool:
-    return os.getenv("ENABLE_LLM_ROUTING", "false").lower() == "true"
+    return os.getenv("ENABLE_LLM_ROUTING", "true").lower() == "true"
 
 
 def prices() -> tuple[Decimal, Decimal, Decimal]:

@@ -9,6 +9,7 @@ import json
 import os
 import re
 
+os.environ.setdefault("ENABLE_LLM_ROUTING", "false")
 os.environ.setdefault("ENABLE_AGENT_LOOP", "false")
 import sqlite3
 import tempfile
