@@ -201,6 +201,9 @@ def route(state: ChatState) -> dict[str, Any]:
         if consignment:
             order_id = None
         if not order_id and not consignment:
+            if intent == "refund" and not REFUND_STATUS_QUESTION.search(text):
+                return {**common, "intent": intent, "order_id": None,
+                        "consignment": None, "candidates": [], "confirmed_sku": ""}
             return {**common, "intent": intent, "outcome": "clarification",
                     "candidates": [], "confirmed_sku": "",
                     "answer": "Please provide the order ID or SG consignment number."}
@@ -377,12 +380,14 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
                 result = services.order_enquiry_tool(state.get("order_id"), state.get("consignment"))
             elif intent == "refund":
                 order_id = state.get("order_id")
-                if order_id is None:
-                    raise SourceError("Please provide an order ID.")
-                # "What is the refund status of ...?" gets status and amount only.
                 text = str(state["messages"][-1].content)
-                result = services.refund_enquiry_tool(
-                    order_id, status_only=bool(REFUND_STATUS_QUESTION.search(text)))
+                if order_id is None:
+                    tool_name = "refund_policy_tool"
+                    result = services.refund_policy_tool()
+                else:
+                    result = services.refund_enquiry_tool(
+                        order_id, status_only=bool(REFUND_STATUS_QUESTION.search(text)),
+                        query=text)
             else:
                 raise SourceError("Unsupported enquiry type.")
         except SourceError as exc:

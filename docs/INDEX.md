@@ -46,6 +46,14 @@ Where things are. Each folder has a README with more detail. Archived material i
 
 ## Monitoring and spend (`monitoring/`, `spend/`)
 
+### 🛠️ For Feature & Enhancement Reviews
+- [review/refund_eligibility/](review/refund_eligibility/README.md) — Refund eligibility feature enhancement documentation
+  - [REFUND_ENHANCEMENT_INDEX.md](review/refund_eligibility/REFUND_ENHANCEMENT_INDEX.md) — Master navigation for refund enhancements
+  - [REFUND_ELIGIBILITY_ENHANCEMENT_SUMMARY.md](review/refund_eligibility/REFUND_ELIGIBILITY_ENHANCEMENT_SUMMARY.md) — High-level enhancement summary
+  - [REFUND_ELIGIBILITY_ENHANCEMENT_REPORT.md](review/refund_eligibility/REFUND_ELIGIBILITY_ENHANCEMENT_REPORT.md) — Detailed technical report
+  - [REFUND_ELIGIBILITY_TEST_REPORT.md](review/refund_eligibility/REFUND_ELIGIBILITY_TEST_REPORT.md) — Comprehensive test results
+
+---
 - [TOKEN_TRACKING.md](monitoring/TOKEN_TRACKING.md): how API calls are tracked.
 - [spend_log.md](monitoring/spend_log.md): spend summary.
 - `spend/`: one file per team member, one line per paid run.

@@ -1,0 +1,107 @@
+graph LR
+    subgraph Intent["Intent.py Integration"]
+        I1["parse_intent() detects<br/>'refund' intent"]
+        I2["Extracts order_id<br/>from message"]
+        I3["Passes to backend<br/>for routing"]
+        I1 --> I2 --> I3
+    end
+    
+    subgraph Layer1["Layer 1: Refunds Table"]
+        L1A["Query: SELECT *<br/>FROM refunds<br/>WHERE order_id = ?"]
+        L1B{Status?}
+        L1B -->|APPROVED| L1O1["✅ already_approved<br/>Refund $X, 5-7 days"]
+        L1B -->|REJECTED| L1O2["❌ already_rejected<br/>Declined - {reason}"]
+        L1B -->|PENDING| L1O3["⏳ pending_review<br/>Under review - 48h"]
+        L1B -->|NOT FOUND| L1O4["➡️ Continue to Layer 2"]
+        L1A --> L1B
+    end
+    
+    subgraph Layer2["Layer 2: Courier CSV"]
+        L2A["READ<br/>courier_manifest_jun2026.csv<br/>June orders only"]
+        L2B{Delivery<br/>Status?}
+        L2B -->|LOST_CLAIM| L2O1["🚚 route_to_backend_cs<br/>Covered by guarantee"]
+        L2B -->|RTS| L2O2["🚚 route_to_backend_cs<br/>Returned to sender"]
+        L2B -->|EXCEPTION| L2O3["🚚 route_to_backend_cs<br/>Delivery issue"]
+        L2B -->|DELIVERED| L2O4["➡️ Continue to Layer 3"]
+        L2B -->|NOT FOUND| L2O5["➡️ Continue to Layer 3"]
+        L2A --> L2B
+    end
+    
+    subgraph Layer3["Layer 3: Policy Rules"]
+        L3A["Classify complaint type"]
+        L3A -->|wrong_item| L3B["✅ ELIGIBLE<br/>Full refund + redelivery"]
+        L3A -->|allergy| L3C["🚨 ESCALATE<br/>Management team"]
+        L3A -->|expiry_issue| L3D["⏱️ Check date windows<br/>ambient >30d / chilled >14d"]
+        L3A -->|quality_perishable| L3E["🕐 Check 24h window<br/>+ photo evidence"]
+        L3A -->|ambient_return| L3F["📅 Check 7-day<br/>unopened window"]
+        
+        L3B --> L3O1["✅ eligible_check_passed<br/>CS will process"]
+        L3C --> L3O2["🚨 escalate_management<br/>24h response"]
+        L3D -->|Pass| L3O1
+        L3D -->|Fail| L3O3["❌ reject_with_reason<br/>Outside window"]
+        L3E -->|Pass| L3O1
+        L3E -->|Fail check| L3O4["❓ manual_review_required<br/>Needs specialist"]
+        L3F -->|Pass| L3O1
+        L3F -->|Fail| L3O3
+    end
+    
+    subgraph Outcomes["9 Decision Outcomes"]
+        O1["1️⃣ already_approved"]
+        O2["2️⃣ already_rejected"]
+        O3["3️⃣ pending_review"]
+        O4["4️⃣ eligible_check_passed"]
+        O5["5️⃣ route_to_backend_cs"]
+        O6["6️⃣ manual_review_required"]
+        O7["7️⃣ escalate_management"]
+        O8["8️⃣ reject_with_reason"]
+        O9["9️⃣ error"]
+    end
+    
+    subgraph Sources["Data Sources to Cite"]
+        S1["📊 order:database<br/>orders table"]
+        S2["📊 refunds:database<br/>refunds table"]
+        S3["📁 courier:data/tabular/<br/>courier_manifest_jun2026.csv"]
+        S4["📄 policy:data/docs/policies/<br/>returns_policy_v3_draft.txt"]
+    end
+    
+    subgraph Guardrails["Critical Guardrails"]
+        G1["🛡️ NO AUTO-APPROVAL<br/>All eligible → route to CS"]
+        G2["🛡️ ALLERGY ESCALATES<br/>Never standard flow"]
+        G3["🛡️ NO GUESSING<br/>Missing data → manual review"]
+        G4["🛡️ FULL CITATIONS<br/>Name sources in answer"]
+        G5["🛡️ HONEST DEGRADATION<br/>Errors never silent"]
+    end
+    
+    I3 --> L1A
+    L1O4 --> L2A
+    L2O4 --> L3A
+    L2O5 --> L3A
+    
+    L1O1 -.-> O1
+    L1O2 -.-> O2
+    L1O3 -.-> O3
+    L3O1 -.-> O4
+    L2O1 -.-> O5
+    L2O2 -.-> O5
+    L2O3 -.-> O5
+    L3O4 -.-> O6
+    L3O2 -.-> O7
+    L3O3 -.-> O8
+    
+    L1A -.-> S1
+    L1A -.-> S2
+    L2A -.-> S3
+    L3A -.-> S4
+    
+    Intent -.-> G1
+    Intent -.-> G2
+    Intent -.-> G3
+    Intent -.-> G4
+    Intent -.-> G5
+    
+    style Layer1 fill:#ffcccc
+    style Layer2 fill:#ffe6cc
+    style Layer3 fill:#ffffcc
+    style Outcomes fill:#e6f3ff
+    style Sources fill:#f0f0f0
+    style Guardrails fill:#ffe6e6

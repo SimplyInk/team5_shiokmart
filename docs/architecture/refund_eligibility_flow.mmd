@@ -1,0 +1,68 @@
+graph TD
+    Start["👤 Customer: Refund Enquiry"] --> Parse["🔄 Parse Intent<br/>Extract order_id<br/>Classify complaint_type"]
+    Parse --> L1["<b>🔴 LAYER 1: Refunds Table</b><br/>Check existing refund records"]
+    
+    L1 --> L1Check{Existing<br/>Refund?}
+    
+    L1Check -->|APPROVED| L1Approved["✅ Already Approved<br/>Answer: Refund $X approved<br/>5-7 days to account<br/>Handoff: NONE"]
+    L1Check -->|REJECTED| L1Rejected["❌ Already Rejected<br/>Answer: Declined because...<br/>Handoff: NONE"]
+    L1Check -->|PENDING| L1Pending["⏳ Pending Review<br/>Answer: Under review<br/>48 hours<br/>Handoff: NONE"]
+    L1Check -->|NOT FOUND| L2["<b>🟠 LAYER 2: Courier Status</b><br/>June orders only<br/>READ courier_manifest_jun2026.csv"]
+    
+    L2 --> L2Check{Delivery<br/>Status?}
+    
+    L2Check -->|LOST_CLAIM| L2Lost["🚚 Route to CS<br/>Answer: Covered by guarantee<br/>CS processes immediately<br/>📞 CS follow-up:<br/>Contact within 24h"]
+    L2Check -->|RETURN_TO_SENDER| L2RTS["🚚 Route to CS<br/>Answer: Returned to us<br/>Investigating<br/>📞 CS follow-up:<br/>Contact within 24h"]
+    L2Check -->|EXCEPTION| L2Exc["🚚 Route to CS<br/>Answer: Delivery issue<br/>CS will help<br/>📞 CS follow-up:<br/>Contact within 24h"]
+    L2Check -->|DELIVERED| L3["<b>🟡 LAYER 3: Policy Rules</b><br/>Apply eligibility logic"]
+    L2Check -->|NOT FOUND| L3
+    
+    L3 --> Classify{Complaint<br/>Type?}
+    
+    Classify -->|No complaint| Fallback["📋 No Specific Complaint<br/>Answer: Undetermined<br/>Contact support for details"]
+    Classify -->|wrong_item| P1["✅ Wrong Item<br/>ELIGIBLE<br/>Full refund + redelivery"]
+    Classify -->|allergy| P2["🚨 Allergy Complaint<br/>ESCALATE MANAGEMENT<br/>SAME DAY priority"]
+    Classify -->|expiry_issue| P3{Check Dates<br/>vs Policy}
+    Classify -->|quality_perishable| P4{Check 24h<br/>+ Evidence?}
+    Classify -->|ambient_return| P5{Check 7-day<br/>Unopened?}
+    
+    P1 --> EligPass["✅ Eligible<br/>Answer: Eligible<br/>📞 CS follow-up:<br/>Contact within 24h<br/>Phone: +65 6XXX XXXX<br/>Email: support@shiokmart.sg"]
+    
+    P2 --> ManagEsc["🚨 Escalate Management<br/>Answer: Escalated to team<br/>SAME DAY response<br/>📞 Urgent contact:<br/>management@shiokmart.sg<br/>Phone: +65 6XXX XXXX"]
+    
+    P3 -->|Within window| EligPass
+    P3 -->|Outside window| Reject["❌ Not Eligible<br/>Answer: Outside policy<br/>window<br/>No follow-up needed"]
+    
+    P4 -->|<24h + photo| EligPass
+    P4 -->|Missing evidence| Manual["❓ Manual Review Needed<br/>Answer: Requires specialist<br/>📞 CS follow-up:<br/>Contact within 24-48h<br/>Phone: +65 6XXX XXXX<br/>Email: support@shiokmart.sg<br/>Provide: photo, delivery date,<br/>condition, expiry date"]
+    P4 -->|>24h| Reject
+    
+    P5 -->|<7d unopened| EligPass
+    P5 -->|>7d or opened| Reject
+    
+    L1Approved --> Response["Send to Customer"]
+    L1Rejected --> Response
+    L1Pending --> Response
+    L2Lost --> Response
+    L2RTS --> Response
+    L2Exc --> Response
+    EligPass --> Response
+    ManagEsc --> Response
+    Reject --> Response
+    Fallback --> Response
+    Manual --> Response
+    Response --> End["✅ Response Delivered"]
+    
+    style L1 fill:#ffcccc,stroke:#cc0000,color:#000
+    style L2 fill:#ffe6cc,stroke:#ff9900,color:#000
+    style L3 fill:#ffffcc,stroke:#ffcc00,color:#000
+    style ManagEsc fill:#ff6666,stroke:#cc0000,color:#fff
+    style EligPass fill:#99ff99,stroke:#00cc00,color:#000
+    style Manual fill:#ffff99,stroke:#ffcc00,color:#000
+    style Reject fill:#ff9999,stroke:#cc0000,color:#fff
+    style L1Approved fill:#ccffcc,stroke:#00cc00,color:#000
+    style L1Rejected fill:#ffcccc,stroke:#cc0000,color:#000
+    style L1Pending fill:#ffffcc,stroke:#ffcc00,color:#000
+    style L2Lost fill:#99ff99,stroke:#00cc00,color:#000
+    style L2RTS fill:#99ff99,stroke:#00cc00,color:#000
+    style L2Exc fill:#99ff99,stroke:#00cc00,color:#000
