@@ -79,9 +79,10 @@ def customer_visible_answer(text: str, internal_mode: bool | None = None) -> str
     return f"{body}\n\nSources: {'; '.join(friendly_sources)}"
 
 
-def apply_theme(internal_mode: bool) -> None:
+def apply_theme(internal_mode: bool, llm_mode: bool = False) -> None:
     """Apply Dark Mode for Internal (Staff) and Light Mode for External (Client)."""
     mode_label = "🛠️ Internal (Staff)" if internal_mode else "🛍️ External (Client)"
+    routing_label = "🤖 LLM Mode" if llm_mode else "📏 Rules Mode"
     try:
         st._config.set_option("theme.base", "dark" if internal_mode else "light")
     except Exception:
@@ -345,14 +346,21 @@ def apply_theme(internal_mode: bool) -> None:
                 box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25) !important;
                 box-sizing: border-box !important;
             }}
-            /* Status text inside the blue pill */
+            /* Status text inside the blue pills */
             .stApp [data-testid="stCheckbox"] [data-testid="stWidgetLabel"] p {{
                 font-size: 0 !important;
                 margin: 0 !important;
                 line-height: 1.2 !important;
             }}
-            .stApp [data-testid="stCheckbox"] [data-testid="stWidgetLabel"] p::after {{
+            .stApp .st-key-internal_review_mode [data-testid="stWidgetLabel"] p::after {{
                 content: "{mode_label}";
+                font-size: 0.85rem !important;
+                font-weight: 600 !important;
+                color: {palette["badge_text"]} !important;
+                white-space: nowrap;
+            }}
+            .stApp .st-key-llm_routing_mode [data-testid="stWidgetLabel"] p::after {{
+                content: "{routing_label}";
                 font-size: 0.85rem !important;
                 font-weight: 600 !important;
                 color: {palette["badge_text"]} !important;
@@ -414,7 +422,7 @@ with toggle_col:
 
 os.environ["INTERNAL_REVIEW_MODE"] = "true" if INTERNAL_REVIEW_MODE else "false"
 os.environ["ENABLE_LLM_ROUTING"] = "true" if LLM_ROUTING_MODE else "false"
-apply_theme(INTERNAL_REVIEW_MODE)
+apply_theme(INTERNAL_REVIEW_MODE, LLM_ROUTING_MODE)
 
 st.caption("Read-only product, order and refund enquiries, grounded in approved sources.")
 st.warning(
