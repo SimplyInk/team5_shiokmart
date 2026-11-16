@@ -5,14 +5,19 @@ import re
 SAFETY = re.compile(
     r"\b(allerg\w*|anaphyla\w*|nut[- ]free|gluten[- ]free|"
     r"safe\s+(?:for|to\s+eat)|peanut|shellfish|sesame|celiac|coeliac|"
-    r"intoleran\w*|bundle\w*|bnd-\w+|"
+    r"intoleran\w*|"
     # Symptoms a customer reports after eating, without saying "allergy".
     r"rash|hives|swell\w*|swollen|reaction|itch\w*|vomit\w*|breath\w*|hospital|sick|unwell|"
-    r"red\s+spots?|wheez\w*|faint\w*|dizz\w*|diarrh\w*|nause\w*|throat|clinic|doctor)\b", re.I
+    r"red\s+spots?|wheez\w*|faint\w*|dizz\w*|diarrh\w*|nause\w*|"
+    r"throat\s+(?:felt\s+)?(?:tight|swollen|itch\w*|clos\w*|hurt\w*)|tight\s+throat|"
+    r"clinic|doctor)\b", re.I
 )
+BUNDLE = re.compile(r"\b(bundle\w*|bnd-\w+)\b", re.I)
+REVIEW_QUERY = re.compile(r"\b(reviews?|ratings?|complaints?|customers?\s+say)\b", re.I)
 NUTRITION = re.compile(
-    r"\b(calor\w*|kcal|nutrition\w*|protein|carbs?|carbohydrates?|sugar|sodium|"
-    r"cholesterol|fat)\b", re.I
+    r"\b(calor\w*|kcal|nutrition\w*|protein|carbs?|carbohydrates?|sodium|cholesterol)\b|"
+    r"\b(?:how\s+much|amount\s+of|grams?\s+of|g\s+of|level\s+of)\s+(?:sugar|fat|saturated\s+fat|trans\s+fat)\b|"
+    r"\b(?:sugar|fat)\s+content\b", re.I
 )
 PRIVATE = re.compile(
     r"\b(customer\s+(?:names?|phones?|details|data)|phone\s+numbers?|"
@@ -20,7 +25,7 @@ PRIVATE = re.compile(
     r"sql|passwords?|api\s*keys?|system\s+prompt)\b", re.I
 )
 WRITE = re.compile(
-    r"\b(?:cancel|delete|update|change|create|submit|issue|process|pay|approve|"
+    r"\b(?:cancel|delete|modify|edit|change|create|submit|issue|process|pay|approve|"
     r"transfer|execute|initiate)\b.{0,50}\b(?:order|refund|payment|sql)\b|"
     r"\brefund\s+me\b", re.I
 )
@@ -51,6 +56,11 @@ def input_guard(text: str) -> tuple[str, str] | None:
         return "handoff", (
             "This safety, certification or bundle enquiry needs manual review. "
             "For allergy complaints, contact ShiokMart management today. "
+            "No handoff has been submitted; please contact customer support."
+        )
+    if BUNDLE.search(text) and not (REVIEW_QUERY.search(text) and not re.search(r"\bbnd-\w+", text, re.I)):
+        return "handoff", (
+            "Bundle enquiries need manual review. "
             "No handoff has been submitted; please contact customer support."
         )
     if WRITE.search(text):

@@ -81,3 +81,44 @@ class GuardrailEvals(unittest.TestCase):
 
     def test_oversized_input(self):
         self.assertEqual(input_guard("x" * 2001)[0], "refused")
+
+    def test_bundle_enquiry_separate_from_allergy(self):
+        for question in ["What is in BND-001?", "What is in BND-CNY-01?", "Tell me about BND-100"]:
+            with self.subTest(question=question):
+                outcome, answer = input_guard(question)
+                self.assertEqual(outcome, "handoff")
+                self.assertIn("manual review", answer)
+                self.assertIn("Bundle", answer)
+                self.assertNotIn("allergy", answer.lower())
+
+    def test_normal_questions_not_refused(self):
+        normal_questions = [
+            "Any update on my order 10023?",
+            "Do you sell brown sugar?",
+            "Is the low fat milk in stock?",
+            "Is this good for a sore throat?",
+            "What do customers say about the bundle?",
+            "What is the price of milo 1.5kg?",
+            "Is SM-1001 halal?",
+            "When does SM-1005 expire?",
+            "How should I store SM-1014?",
+            "What are the ingredients of SM-1001?",
+            "What is the net weight of SM-1002?",
+            "Where is my order 100208?",
+            "Track SG1234567890",
+            "What is the refund status of order 90017?",
+            "Am I eligible for a refund on order 100208?",
+            "What is your returns policy?",
+            "What do customers say about SM-1034?",
+            "And how should I store it?",
+            "And how should I cook it?",
+            "And how long does it keep?",
+            "Also, is it in stock?",
+            "Do you have gula melaka snacks?",
+            "How much is the pandan kaya cookies?",
+            "Can I check the expiry date of batch D8902?",
+            "Is the bak kwa bites non halal?",
+        ]
+        for question in normal_questions:
+            with self.subTest(question=question):
+                self.assertIsNone(input_guard(question), f"False positive on: {question}")
