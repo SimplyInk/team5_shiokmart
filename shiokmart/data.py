@@ -202,27 +202,6 @@ class LocalSources:
         return {"text": text, "version": hashlib.sha256(text.encode()).hexdigest()[:12],
                 "source": str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else path.name}
 
-    def label(self, sku: str) -> dict[str, object]:
-        """Return the team-verified label facts for a SKU (never raw OCR)."""
-        try:
-            rows = json.loads(self.config.label_checked_file.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            raise SourceError("Verified label data is not available; manual review is needed.") from exc
-        row = next((r for r in rows if isinstance(r, dict) and r.get("sku") == sku), None)
-        if row is None or row.get("verified") is not True:
-            raise SourceError("No verified label is available for this SKU.")
-        fields = [
-            ("Ingredients", "ingredients"), ("Contains", "allergens_contains"),
-            ("May contain", "allergens_may_contain"), ("Halal", "halal_status"),
-            ("Best before", "best_before"), ("Batch", "batch"),
-            ("Storage", "storage"), ("Net weight", "net_weight"),
-        ]
-        text = "; ".join(f"{name}: {row[key]}" for name, key in fields if row.get(key))
-        return {"text": text, "facts": row,
-                "source": row.get("source_file") or f"label_{sku}.jpg",
-                "warning": "Read from the team-verified label record, not a safety or "
-                           "batch-expiry guarantee."}
-
     def _read_xlsx_rows(self, path: Path) -> list[dict[str, str]]:
         """Read worksheet 1 rows from an .xlsx file starting at header row 3."""
         ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
@@ -354,8 +333,12 @@ class LocalSources:
         )
         return {"found": True, "sku": normalized, "record": match, "source": source, "text": text}
 
-    def all_reviews(self) -> tuple[list[dict[str, Any]], str]:
-        """Read, deduplicate (4-key: review, channel, date, sku), and sanitize customer reviews."""
+    def all_reviews(self, label_allergen_text=None) -> tuple[list[dict[str, Any]], str]:
+        """Read, deduplicate (4-key: review, channel, date, sku), and sanitize customer reviews.
+
+        label_allergen_text(sku) returns the verified allergen and ingredient text for a product
+        (from the stage 4 facts), or None when there are no verified facts or they cannot be read.
+        It is only called for reviews that claim shellfish."""
         path = self.config.reviews_file
         source = str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else path.name
         required = {"review_id", "sku", "stars", "review", "date", "verified_purchase", "channel"}
@@ -397,14 +380,12 @@ class LocalSources:
                 "channel": channel,
             })
 
-        labels_by_sku: dict[str, dict[str, Any]] = {}
-        if self.config.label_checked_file.is_file():
-            try:
-                for lrow in json.loads(self.config.label_checked_file.read_text(encoding="utf-8")):
-                    if isinstance(lrow, dict) and lrow.get("sku") and lrow.get("verified") is True:
-                        labels_by_sku[str(lrow["sku"]).upper()] = lrow
-            except (OSError, ValueError):
-                labels_by_sku = {}
+        label_text_cache: dict[str, str | None] = {}
+
+        def verified_label_text(sku: str) -> str | None:
+            if sku not in label_text_cache:
+                label_text_cache[sku] = label_allergen_text(sku) if label_allergen_text else None
+            return label_text_cache[sku]
 
         sanitized: list[dict[str, Any]] = []
         for item in raw_rows:
@@ -414,16 +395,14 @@ class LocalSources:
             has_weight_mention = bool(re.search(r"\b\d+\s*(?:g|grams?|kg)\b", low_text))
             is_generic_repeat = text_counts[item["raw_text"]] > 5
 
-            # Dynamically detect if review claims prawn/shellfish/crustacean when verified label does not list it
-            label_info = labels_by_sku.get(item["sku"], {})
-            label_allergens = (
-                f"{label_info.get('ingredients', '')} "
-                f"{label_info.get('allergens_contains', '')} "
-                f"{label_info.get('allergens_may_contain', '')}"
-            ).lower()
+            # A review that claims prawn/shellfish is checked against the verified label facts.
+            # No verified facts (or they cannot be read) means the claim is unchecked, not false.
             claims_shellfish = bool(re.search(r"\b(prawn|shellfish|shrimp|crustacean)\b", low_text))
-            label_has_shellfish = bool(re.search(r"\b(prawn|shellfish|shrimp|crustacean)\b", label_allergens))
-            has_safety_conflict = bool(label_info and claims_shellfish and not label_has_shellfish)
+            label_allergens = verified_label_text(item["sku"]) if claims_shellfish else None
+            label_has_shellfish = bool(label_allergens) and bool(
+                re.search(r"\b(prawn|shellfish|shrimp|crustacean)\b", label_allergens.lower()))
+            has_safety_conflict = bool(claims_shellfish and label_allergens is not None and not label_has_shellfish)
+            unchecked_shellfish_claim = bool(claims_shellfish and label_allergens is None)
             sanitized.append({
                 "review_id": item["review_id"],
                 "sku": item["sku"],
@@ -442,16 +421,18 @@ class LocalSources:
                 "has_halal_mention": has_halal_mention,
                 "has_weight_mention": has_weight_mention,
                 "has_safety_conflict": has_safety_conflict,
+                "unchecked_shellfish_claim": unchecked_shellfish_claim,
                 "citation": f"{source} (review_id={item['review_id']})",
             })
         return sanitized, source
 
-    def reviews(self, sku: str, query: str = "", limit: int = 5) -> dict[str, Any]:
-        """Return deduplicated, PII-redacted customer reviews for a SKU, prioritizing substantive matches."""
+    def reviews(self, sku: str, query: str = "", limit: int = 5, label_allergen_text=None) -> dict[str, Any]:
+        """Return deduplicated, PII-redacted customer reviews for a SKU, prioritizing substantive matches.
+        label_allergen_text(sku) supplies the verified label allergen text (see all_reviews)."""
         normalized = sku.strip().upper()
         if not re.fullmatch(r"SMX?-\d{3,6}", normalized):
             raise SourceError("Invalid SKU for review lookup.")
-        all_rows, base_source = self.all_reviews()
+        all_rows, base_source = self.all_reviews(label_allergen_text)
         sku_rows = [r for r in all_rows if r["sku"] == normalized]
         if not sku_rows:
             return {
@@ -491,7 +472,12 @@ class LocalSources:
             if r["has_safety_conflict"]:
                 lines.append(
                     "  WARNING: This customer review reports prawn/shellfish in the packet, which conflicts "
-                    f"with the verified label record for {normalized}. Escalate to customer support for physical batch inspection."
+                    f"with the verified label facts for {normalized}. Escalate to customer support for physical batch inspection."
+                )
+            elif r["unchecked_shellfish_claim"]:
+                lines.append(
+                    "  NOTE: This review reports prawn/shellfish, but I couldn't check it against "
+                    f"the verified label facts for {normalized}. Please ask our staff."
                 )
         return {
             "found": True,

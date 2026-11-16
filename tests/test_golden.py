@@ -6,17 +6,20 @@ Add a case by adding a row to tests/golden_cases.json with the next free id (T02
 """
 
 import json
+import re
 import sqlite3
 import tempfile
 import unittest
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from shiokmart.backend import build_chatbot, safe_message
-from shiokmart.config import settings
+from shiokmart.data import SourceError
+from shiokmart.verified_facts import VerifiedFactsReader
 
 CASES = json.loads((Path(__file__).parent / "golden_cases.json").read_text(encoding="utf-8"))
 
@@ -28,6 +31,36 @@ def require_label_file(path: Path) -> None:
             f"Golden cases need the verified labels file {path}, but it is missing. "
             "It is git-ignored, so copy it from a teammate."
         )
+
+
+def golden_results_path(output_dir: Path | None = None, now: datetime | None = None) -> Path:
+    """Return a timestamped JSONL path for a golden test run."""
+    stamp = (now or datetime.now(timezone.utc)).strftime("%Y%m%d_%H%M%S")
+    return (output_dir or Path("outputs")) / f"golden_results_{stamp}.jsonl"
+
+
+def record_golden_result(
+    path: Path,
+    case: dict,
+    answer: str | None,
+    passed: bool,
+    error: str | None = None,
+    now: datetime | None = None,
+) -> None:
+    """Append one golden test outcome as a JSON line."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    entry = {
+        "id": case["id"],
+        "description": case["description"],
+        "type": case["type"],
+        "query": case["query"],
+        "answer": answer,
+        "passed": passed,
+        "error": error,
+        "timestamp": (now or datetime.now(timezone.utc)).isoformat(),
+    }
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
 class GoldenPreconditions(unittest.TestCase):
@@ -42,7 +75,12 @@ class GoldenPreconditions(unittest.TestCase):
 class GoldenCases(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        require_label_file(settings.label_checked_file)
+        try:
+            VerifiedFactsReader().lookup("SM-1001", "halal")  # the label facts come from MySQL
+        except SourceError as exc:
+            # Fail loudly, like the label-file check: a skip looks like a pass.
+            raise RuntimeError(f"verified facts database not reachable: {exc}") from exc
+        cls.results_path = golden_results_path()
         cls.temp = tempfile.TemporaryDirectory()
         cls.conn = sqlite3.connect(Path(cls.temp.name) / "state.sqlite", check_same_thread=False)
         cls.graph = build_chatbot(SqliteSaver(cls.conn))
@@ -58,14 +96,32 @@ class GoldenCases(unittest.TestCase):
             return self.graph.invoke({"messages": [safe_message(query)]}, config)["answer"]
 
 
+def contains(answer: str, expected: str) -> bool:
+    """Plain text matches case-insensitively. An entry starting with 're:' is a case-insensitive
+    regular expression, used where a spelling varies (e.g. 're:non[- ]?halal' matches non-halal,
+    NON HALAL and NON-HALAL, but not 'not halal')."""
+    if expected.startswith("re:"):
+        return re.search(expected[3:], answer, re.IGNORECASE) is not None
+    return expected.lower() in answer.lower()
+
+
 def make_test(case):
     def test(self):
-        answer = self.ask(case["query"])
-        low = answer.lower()
-        for text in case["must_contain"]:
-            self.assertIn(text.lower(), low, f"missing {text!r} in: {answer}")
-        for text in case["must_not_contain"]:
-            self.assertNotIn(text.lower(), low, f"found {text!r} in: {answer}")
+        answer = None
+        passed = False
+        error = None
+        try:
+            answer = self.ask(case["query"])
+            for text in case["must_contain"]:
+                self.assertTrue(contains(answer, text), f"missing {text!r} in: {answer}")
+            for text in case["must_not_contain"]:
+                self.assertFalse(contains(answer, text), f"found {text!r} in: {answer}")
+            passed = True
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            raise
+        finally:
+            record_golden_result(self.results_path, case, answer, passed, error)
     return test
 
 

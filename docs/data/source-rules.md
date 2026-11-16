@@ -44,7 +44,7 @@ File: `data/images/product_labels/.vlm-gpt-4o-mini/label_checked.json` (64 rows,
    - All 64 rows are `verified: true`, including 21 whose own `problems` field says "best_before is missing or in an unknown format".
    - `docs/data/er_diagram.md` and `docs/architecture/domain_model.md` say only SM-1003, SM-1005 and SM-1010 were spot-checked against the image, and that SM-1001 "and the rest" are not yet checked.
    - `review_queue.json` (2026-11-08) flags 36 of 64 labels for human review, 28 of them on halal. It includes SM-1001, SM-1017 and SM-1021, where the extraction says CERTIFIED and OCR finds no halal text.
-   - `scripts/ocr/verify_labels.py` states that a label with no flags is "consistent… not verified".
+   - The old OCR check (`verify_labels.py`, removed) stated that a label with no flags is "consistent… not verified".
    - Until each row is checked against its photo, halal and allergen answers from this file are not safe.
    - Confirm: Whale (producer) and the Data Engineer.
 2. **Needs review: wrong file path in config.** `.env` and `.env.example` set `LABEL_CHECKED_JSON=outputs/label_checked.json`, but that file does not exist. `outputs/` holds only `label_extract.json`. As configured, every label lookup fails with "Verified label data is not available". `PRODUCT_LABEL_DIR=data/docs/images` and `ARCHITECTURE.md` (`data/docs/images/`) also disagree with the actual folder, `data/images/product_labels/`. Confirm: Tech Lead.

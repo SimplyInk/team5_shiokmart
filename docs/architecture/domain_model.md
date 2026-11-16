@@ -5,7 +5,7 @@ Status: DRAFT. Two views of the same business model. Both use facts checked agai
 - **Section 1** covers the four SQL tables: business concepts, rules, and which rules the data breaks.
 - **Section 2** covers every data format in the client package, with the join keys between them.
 
-Companion ERDs: `docs/er_diagram.md` (tables and keys). The cleaned-schema proposal (`sku_alias`) is on hold and archived in `.ai/archive/erd_sql_verified.md`.
+Companion ERDs: `docs/er_diagram.md` (tables and keys). The cleaned-schema proposal (`sku_alias`) is on hold. Its draft is kept outside the repo.
 
 ## 1. SQL dump only
 
