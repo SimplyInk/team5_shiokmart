@@ -609,7 +609,7 @@ if INTERNAL_REVIEW_MODE:
             f"All-time totals: {usage['requests']} requests · "
             f"API tokens: {usage['input_tokens']} in / {usage['output_tokens']} out · "
             f"Spend: USD {usage['cost_usd']}\n"
-            + ("Optional LLM intent parsing; all business facts stay local."
+            + ("LLM mode: the model labels each question; all business facts stay local."
                if enabled() else "Local routing enabled; no new model calls.")
         )
     except Exception as exc:
