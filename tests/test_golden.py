@@ -6,7 +6,10 @@ Add a case by adding a row to tests/golden_cases.json with the next free id (T02
 """
 
 import json
+import os
 import re
+
+os.environ.setdefault("ENABLE_AGENT_LOOP", "false")
 import sqlite3
 import tempfile
 import unittest

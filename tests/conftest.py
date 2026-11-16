@@ -1,7 +1,10 @@
+import os
 import re
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
+
+os.environ.setdefault("ENABLE_AGENT_LOOP", "false")
 
 from shiokmart.config import settings
 from shiokmart.data import CommerceRepository, LocalSources

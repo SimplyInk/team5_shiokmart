@@ -22,6 +22,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 
+from shiokmart.agent_loop import agent_loop_enabled, run_agent_turn
 from shiokmart.config import settings
 from shiokmart.data import SourceError
 from shiokmart.guardrails import input_guard, output_guard, redact
@@ -487,15 +488,40 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
             answer += "\nMonitoring is unavailable; this request's trace could not be saved."
         return {"answer": answer, "messages": [AIMessage(content=answer)]}
 
+    def agent(state: ChatState) -> dict[str, Any]:
+        start = time.perf_counter()
+        text = str(state["messages"][-1].content)
+        try:
+            res = run_agent_turn(
+                text, services, state["request_id"],
+                current_sku=state.get("confirmed_sku", ""),
+                current_order_id=state.get("order_id"),
+            )
+        except SourceError as exc:
+            return {"routing_warning": str(exc)}
+        return {
+            "answer": res["answer"],
+            "outcome": res["outcome"],
+            "tool_name": res["tool_name"],
+            "tool_latency_ms": round((time.perf_counter() - start) * 1000, 2),
+            "handoff_reason": res["handoff_reason"],
+            "candidates": res["candidates"],
+            "confirmed_sku": res["confirmed_sku"],
+            "order_id": res["order_id"],
+        }
+
     graph = StateGraph(ChatState)
     graph.add_node("route", route)
     graph.add_node("retrieve", retrieve)
     graph.add_node("interpret", interpret)
+    graph.add_node("agent", agent)
     graph.add_node("respond", respond)
     graph.add_edge(START, "route")
     def next_step(state: ChatState) -> str:
         if state.get("answer"):
             return "respond"
+        if agent_loop_enabled():
+            return "agent"
         if (enabled() and state.get("intent") == "product"
                 and not state.get("customer_confirmation")
                 and not re.fullmatch(r"SMX?-\d{3,4}", state.get("product_query", ""))):
@@ -503,6 +529,7 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
         return "retrieve"
 
     graph.add_conditional_edges("route", next_step)
+    graph.add_conditional_edges("agent", lambda state: "respond" if state.get("answer") else "retrieve")
     graph.add_conditional_edges("interpret", lambda state: "respond" if state.get("answer") else "retrieve")
     graph.add_edge("retrieve", "respond")
     graph.add_edge("respond", END)
