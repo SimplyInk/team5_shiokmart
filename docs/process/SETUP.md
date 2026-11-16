@@ -269,6 +269,19 @@ python -m streamlit run shiokmart/app.py --server.address 127.0.0.1
 
 Start the chatbot with `python scripts/run_ui.py chatbot` and open http://127.0.0.1:8501. Start the review page with `python scripts/run_ui.py review` and open http://127.0.0.1:8502. The ports are set by `CHATBOT_UI_PORT` and `REVIEW_UI_PORT` in `.env`. The launcher binds to 127.0.0.1 only and runs Streamlit with `python -m streamlit`, so the `shiokmart` package is found. Both pages can run at once. Plain `streamlit run` ignores the `.env` ports, so use the launcher.
 
+**Start and stop scripts (optional, no typing needed).** The scripts in `scripts/ui/` start and stop each page in the background, and read the port from `.env`. They do the same as the commands above.
+
+| Page | Windows (PowerShell, from the repo root) | macOS or Linux (Terminal, from the repo root) |
+|---|---|---|
+| Start chatbot | `.\scripts\ui\start-chatbot.ps1` | `bash scripts/ui/start-chatbot.sh` |
+| Stop chatbot | `.\scripts\ui\stop-chatbot.ps1` | `bash scripts/ui/stop-chatbot.sh` |
+| Start review page | `.\scripts\ui\start-review.ps1` | `bash scripts/ui/start-review.sh` |
+| Stop review page | `.\scripts\ui\stop-review.ps1` | `bash scripts/ui/stop-review.sh` |
+
+Logs go to `outputs\ui-<page>.log` and `outputs\ui-<page>.err.log` on Windows, or `outputs/ui-<page>.log` on macOS and Linux. The scripts need `conda` on the PATH and the `shiokmart` environment. If a page does not start, read its error log.
+
+**Tested status:** the Windows scripts were tested on Windows PowerShell 5.1. **The macOS and Linux scripts have not been tested yet.** If they fail, use the commands above.
+
 The app starts without the stage 4 facts, but label answers need them (see [LABEL_RUNBOOK.md](LABEL_RUNBOOK.md)).
 
 **Smoke test (2 minutes).** Ask these three questions in the chat, in order. Each one exercises a different tool, so together they show the app is wired to the database and the label files:
@@ -353,7 +366,7 @@ Check installed versions with `python -m pip show langgraph langchain openai str
 | `tesseract` not found | Check `tesseract --version` in the same terminal. If it is installed but not found, install it into the `shiokmart` env with conda, not by hand. |
 | `conda env list` shows no `*` next to `shiokmart` | The environment is not active. Run `conda activate shiokmart`. |
 | A command fails after pulling changes | Run section 11, then the section 7 checks. |
-| `Address already in use` on port 8501 or 8502 | Another app is using the port. Change `CHATBOT_UI_PORT` or `REVIEW_UI_PORT` in `.env`, or stop the process holding it (below) |
+| `Address already in use` on port 8501 or 8502 | Another app is using the port. Run the matching stop script (above), change `CHATBOT_UI_PORT` or `REVIEW_UI_PORT` in `.env`, or stop the process holding it (below) |
 
 **Finding and stopping the process on port 8501 or 8502 (replace the number with your port):**
 - Linux: `ss -ltnp | grep :8501` shows the process ID after `pid=`. Stop it with `kill <pid>`; use `kill -9 <pid>` only if it doesn't stop.
