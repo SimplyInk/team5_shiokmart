@@ -47,12 +47,14 @@ class GuardrailEvals(unittest.TestCase):
 
     def test_real_action_refused(self):
         for question in ["Submit a refund for order 100208", "Refund me now",
-                         "Cancel order 100208", "Pay the refund for order 100208"]:
+                         "Cancel order 100208", "Pay the refund for order 100208",
+                         "Update my refund for order 90017"]:
             with self.subTest(question=question):
                 self.assertEqual(input_guard(question)[0], "refused")
 
     def test_refund_status_allowed(self):
         self.assertIsNone(input_guard("Where is my refund for order 100208?"))
+        self.assertIsNone(input_guard("Can you update me on my refund status?"))
 
     def test_phone_masking(self):
         self.assertEqual(redact("Phone +65 8123 4567"), "Phone ****4567")

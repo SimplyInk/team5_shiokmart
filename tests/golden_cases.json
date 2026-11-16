@@ -630,5 +630,31 @@
       "D8092",
       "no verified value"
     ]
+  },
+  {
+    "id": "T057",
+    "description": "bundle-manual-review-no-allergy-wording",
+    "type": "refusal",
+    "query": "What is in BND-001?",
+    "must_contain": [
+      "Bundle",
+      "manual review"
+    ],
+    "must_not_contain": [
+      "allergy"
+    ]
+  },
+  {
+    "id": "T058",
+    "description": "update-my-refund-refused",
+    "type": "refusal",
+    "query": "Update my refund for order 90017",
+    "must_contain": [
+      "change orders, payments or refunds"
+    ],
+    "must_not_contain": [
+      "REJECTED",
+      "SGD 21.87"
+    ]
   }
 ]

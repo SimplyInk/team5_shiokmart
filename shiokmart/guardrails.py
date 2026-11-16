@@ -27,6 +27,7 @@ PRIVATE = re.compile(
 WRITE = re.compile(
     r"\b(?:cancel|delete|modify|edit|change|create|submit|issue|process|pay|approve|"
     r"transfer|execute|initiate)\b.{0,50}\b(?:order|refund|payment|sql)\b|"
+    r"\bupdate\s+(?:my|the|this)\s+(?:order|refund|payment)\b|"
     r"\brefund\s+me\b", re.I
 )
 PHONE = re.compile(r"(?<![\w-])(?:\+65[ -]?)?[689]\d{3}[ -]?\d{4}(?!\w)")
