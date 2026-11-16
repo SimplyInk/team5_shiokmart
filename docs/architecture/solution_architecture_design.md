@@ -31,8 +31,11 @@ not resolution of the outstanding production decisions below.
 - Generic PDF ingestion and public web search are removed to prevent unapproved
   policy/data overrides. Label transcriptions are local, confidence-gated and
   unverified; physical-batch discrepancies require manual verification.
-- Routing defaults to deterministic mode. An optional LLM intent parser was also
-  approved and implemented in `shiokmart_intent.py`; it receives only the current
+- LLM routing is on by default (`ENABLE_LLM_ROUTING=true`). Rules-based routing is
+  the fallback: it runs when the LLM call fails, the budget is used up, or the model
+  returns an invalid answer. Set `ENABLE_LLM_ROUTING=false` (or use the Rules Mode
+  toggle) to run rules only. The LLM intent parser (`shiokmart/intent.py`) was
+  approved and is implemented; it receives only the current
   redacted customer enquiry, never business records/documents/images or history.
   It requires a locally entered course key/endpoint and explicit pricing.
   Budget reservations are transactional, timeout reservations are retained, and
