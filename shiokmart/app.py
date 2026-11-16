@@ -395,6 +395,8 @@ st.set_page_config(page_title="ShiokMart CS Assist", page_icon="🛒")
 
 if "internal_review_mode" not in st.session_state:
     st.session_state.internal_review_mode = EXPLICIT_INTERNAL_REVIEW_MODE
+if "llm_routing_mode" not in st.session_state:
+    st.session_state.llm_routing_mode = enabled()
 
 title_col, toggle_col = st.columns([3, 1.35], vertical_alignment="center")
 with title_col:
@@ -404,8 +406,14 @@ with toggle_col:
         "Internal (Staff) Mode",
         key="internal_review_mode",
     )
+    LLM_ROUTING_MODE = st.toggle(
+        "LLM Mode" if st.session_state.llm_routing_mode else "Rules Mode",
+        key="llm_routing_mode",
+        help="Switch between deterministic Rules Mode and LLM Mode (ENABLE_LLM_ROUTING).",
+    )
 
 os.environ["INTERNAL_REVIEW_MODE"] = "true" if INTERNAL_REVIEW_MODE else "false"
+os.environ["ENABLE_LLM_ROUTING"] = "true" if LLM_ROUTING_MODE else "false"
 apply_theme(INTERNAL_REVIEW_MODE)
 
 st.caption("Read-only product, order and refund enquiries, grounded in approved sources.")
