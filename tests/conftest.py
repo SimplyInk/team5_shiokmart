@@ -1,6 +1,9 @@
+import os
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
+
+os.environ.setdefault("ENABLE_LLM_ROUTING", "false")
 
 from shiokmart.config import settings
 from shiokmart.data import CommerceRepository, LocalSources
