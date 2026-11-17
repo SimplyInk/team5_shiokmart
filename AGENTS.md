@@ -849,6 +849,18 @@ Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 
 ---
 
+### 4. **GitHub Issues & Teammate Handoffs**
+
+**Rule:** Use GitHub Issues (not a long-lived `doc` branch) for teammate handoffs. Every GitHub Issue created must include:
+- **Branch name**
+- **What's done / passing tests**
+- **Next step or blocker**
+- **`@teammate` mention**
+
+**Template:** `.github/ISSUE_TEMPLATE/handoff.md` pre-fills these fields when opening a new issue.
+
+---
+
 ## Appendix: Quick Reference
 
 ### Import Cheat Sheet
