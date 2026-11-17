@@ -18,6 +18,7 @@ Where things are. Each folder has a README with more detail. Archived material i
 - [data_stores.md](architecture/data_stores.md): which store holds what, one database per stage.
 - [domain_model.md](architecture/domain_model.md): entities and relationships.
 - [customer_path.mmd](architecture/customer_path.mmd): the customer journey, as a Mermaid diagram.
+- [track_b_agent_loop_design.md](architecture/track_b_agent_loop_design.md): post-demo LangGraph agent loop, typed tools, fact checker, and evaluation gate.
 
 ## Data (`data/`)
 

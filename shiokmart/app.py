@@ -13,6 +13,7 @@ from datetime import datetime
 import streamlit as st
 from langchain_core.messages import AIMessage, HumanMessage
 
+from shiokmart.agent_loop import agent_loop_enabled
 from shiokmart.backend import chatbot, safe_message, spend_summary
 from shiokmart.config import settings
 from shiokmart.data import LocalSources, SourceError
@@ -79,10 +80,11 @@ def customer_visible_answer(text: str, internal_mode: bool | None = None) -> str
     return f"{body}\n\nSources: {'; '.join(friendly_sources)}"
 
 
-def apply_theme(internal_mode: bool, llm_mode: bool = False) -> None:
+def apply_theme(internal_mode: bool, llm_mode: bool = False, agent_mode: bool = False) -> None:
     """Apply Dark Mode for Internal (Staff) and Light Mode for External (Client)."""
     mode_label = "🛠️ Internal (Staff)" if internal_mode else "🛍️ External (Client)"
     routing_label = "🤖 LLM Mode" if llm_mode else "📏 Rules Mode"
+    agent_label = "Agent loop - Yes" if agent_mode else "Agent loop - No"
     try:
         st._config.set_option("theme.base", "dark" if internal_mode else "light")
     except Exception:
@@ -366,6 +368,13 @@ def apply_theme(internal_mode: bool, llm_mode: bool = False) -> None:
                 color: {palette["badge_text"]} !important;
                 white-space: nowrap;
             }}
+            .stApp .st-key-agent_loop_mode [data-testid="stWidgetLabel"] p::after {{
+                content: "{agent_label}";
+                font-size: 0.85rem !important;
+                font-weight: 600 !important;
+                color: {palette["badge_text"]} !important;
+                white-space: nowrap;
+            }}
         </style>
         """,
         unsafe_allow_html=True,
@@ -405,6 +414,8 @@ if "internal_review_mode" not in st.session_state:
     st.session_state.internal_review_mode = EXPLICIT_INTERNAL_REVIEW_MODE
 if "llm_routing_mode" not in st.session_state:
     st.session_state.llm_routing_mode = enabled()
+if "agent_loop_mode" not in st.session_state:
+    st.session_state.agent_loop_mode = agent_loop_enabled()
 
 title_col, toggle_col = st.columns([3, 1.35], vertical_alignment="center")
 with title_col:
@@ -419,10 +430,16 @@ with toggle_col:
         key="llm_routing_mode",
         help="Switch between deterministic Rules Mode and LLM Mode (ENABLE_LLM_ROUTING).",
     )
+    AGENT_LOOP_MODE = st.toggle(
+        "Agent loop - Yes" if st.session_state.agent_loop_mode else "Agent loop - No",
+        key="agent_loop_mode",
+        help="Enable or disable the Track B tool-calling agent loop (ENABLE_AGENT_LOOP).",
+    )
 
 os.environ["INTERNAL_REVIEW_MODE"] = "true" if INTERNAL_REVIEW_MODE else "false"
 os.environ["ENABLE_LLM_ROUTING"] = "true" if LLM_ROUTING_MODE else "false"
-apply_theme(INTERNAL_REVIEW_MODE, LLM_ROUTING_MODE)
+os.environ["ENABLE_AGENT_LOOP"] = "true" if AGENT_LOOP_MODE else "false"
+apply_theme(INTERNAL_REVIEW_MODE, LLM_ROUTING_MODE, AGENT_LOOP_MODE)
 
 st.caption("Read-only product, order and refund enquiries, grounded in approved sources.")
 st.warning(
