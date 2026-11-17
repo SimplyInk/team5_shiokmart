@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import date
 
 import pymysql
 
@@ -53,28 +54,30 @@ GAP_TEXT = {
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 
-def ambiguous_date_text(seen: str) -> str:
-    """For a date such as 12/01/27, say both readings and that the order is unclear.
-    Returns "" when the text is not a dd/mm/yy-style date that could be read two ways."""
+def day_first_date(seen: str) -> str:
+    """Read a dd/mm/yy label date day first, as the client ruled: 12/01/27 is 12 Jan 2027.
+    Returns "" when the text is not a valid dd/mm/yy or dd/mm/yyyy date."""
     found = re.fullmatch(r"\s*(\d{1,2})/(\d{1,2})/(\d{2}|\d{4})\s*", seen)
     if not found:
         return ""
-    first, second, year_text = int(found[1]), int(found[2]), found[3]
+    day, month, year_text = int(found[1]), int(found[2]), found[3]
     year = int(year_text) if len(year_text) == 4 else 2000 + int(year_text)
-    if not (1 <= first <= 12 and 1 <= second <= 12) or first == second:
+    try:
+        date(year, month, day)
+    except ValueError:
         return ""
-    day_month = f"{first} {MONTHS[second - 1]} {year}"
-    month_day = f"{second} {MONTHS[first - 1]} {year}"
-    return (f"; the label reads {seen.strip()}, which could be {day_month} or {month_day}; "
-            "the day and month order is unclear, so we do not assume either")
+    return f"{day} {MONTHS[month - 1]} {year}"
 
 
 def gap_text(gap: "LabelGap") -> str:
-    """The plain-words reason for a gap, with the date readings when a date is ambiguous."""
-    text = GAP_TEXT.get(gap.reason, gap.reason)
-    if gap.reason == "ambiguous":
-        text += ambiguous_date_text(gap.value_seen)
-    return text
+    """The plain-words reason for a gap."""
+    return GAP_TEXT.get(gap.reason, gap.reason)
+
+
+def is_day_first_date(gap: "LabelGap") -> bool:
+    """A date the stage 4 build left as a gap because day and month could swap. The client ruled
+    that dates on our labels are day first, so these are answered, not handed to staff."""
+    return gap.reason == "ambiguous" and bool(day_first_date(gap.value_seen))
 
 
 @dataclass(frozen=True)
@@ -187,9 +190,11 @@ def render_lookup(title: str, name: str, lookup: LabelLookup,
         return ("undetermined",
                 f"{title}\n{name}: no verified label facts for this product yet. Please ask our staff.",
                 [])
-    if not lookup.facts:
-        reasons = "; ".join(f"batch {g.batch}: {gap_text(g)}" for g in lookup.gaps)
-        sources = [g.photo_file for g in lookup.gaps if g.photo_file]
+    dated = [g for g in lookup.gaps if is_day_first_date(g)]
+    gaps = [g for g in lookup.gaps if not is_day_first_date(g)]
+    if not lookup.facts and not dated:
+        reasons = "; ".join(f"batch {g.batch}: {gap_text(g)}" for g in gaps)
+        sources = [g.photo_file for g in gaps if g.photo_file]
         return ("undetermined",
                 f"{title}\n{name}: I couldn't determine this from the label photo ({reasons}). "
                 "Please ask our staff.",
@@ -197,9 +202,11 @@ def render_lookup(title: str, name: str, lookup: LabelLookup,
     # Show the text as printed on the label; halal still uses the code for HALAL_TEXT.
     lines = [f"- batch {f.batch}: {_shown_value(category, f.value if category == 'halal' else (f.raw or f.value))}"
              for f in lookup.facts]
+    lines += [f"- batch {g.batch}: {day_first_date(g.value_seen)} (the label reads {g.value_seen.strip()}, "
+              "read day first)" for g in dated]
     answer = f"{title}\n{name}:\n" + "\n".join(lines)
-    if lookup.gaps:
-        missing = "; ".join(f"batch {g.batch} ({gap_text(g)})" for g in lookup.gaps)
+    if gaps:
+        missing = "; ".join(f"batch {g.batch} ({gap_text(g)})" for g in gaps)
         answer += f"\nNo verified value for {missing}. Please ask our staff."
-    sources = [_citation(f) for f in lookup.facts]
+    sources = [_citation(f) for f in lookup.facts] + [g.photo_file for g in dated if g.photo_file]
     return "found", answer, sources

@@ -167,19 +167,6 @@ def storage_kind(text: object) -> str:
     return low
 
 
-def date_note(value: object) -> str:
-    """Flag a dd/mm/yy label date that could also be read as mm/dd/yy.
-    12/01/27 is 12 Jan or 1 Dec, so we show both rather than guess.
-    22/08/27 can only be one thing (no month 22), so it gets no note."""
-    m = re.fullmatch(r"(\d{2})/(\d{2})/(\d{2})", str(value).strip())
-    if not m or m[1] == m[2] or int(m[1]) > 12 or int(m[2]) > 12:
-        return ""
-    a, b, year = int(m[1]), int(m[2]), 2000 + int(m[3])
-    first, second = datetime(year, b, a), datetime(year, a, b)
-    return (f" (could be {first.day} {first:%b %Y} or {second.day} {second:%b %Y}; "
-            "the date format is unclear)")
-
-
 def alias_note(row: dict[str, Any]) -> str:
     """Say when the customer's SMX- code was answered as its SM- twin (client ruling, 17 Nov:
     same product; the SM- price and label are the correct ones)."""
@@ -301,8 +288,6 @@ class EnquiryTools:
         if outcome != "found":
             return self.with_image(ToolResult(outcome, answer, sources, sku=sku), row)
         values = [fact.value for fact in lookup.facts]
-        if topic == "expiry" and len(values) == 1:
-            answer += date_note(values[0])  # warn when the label date is ambiguous
         if topic == "storage":
             # Compare the label with the catalog (and any SMX- twin listed on a name search).
             catalog = [(row["sku"], row["storage_type"])] + [

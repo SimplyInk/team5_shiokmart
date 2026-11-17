@@ -207,18 +207,39 @@ class StorageConflictTests(unittest.TestCase):
 
 
 class DateReadingTests(unittest.TestCase):
-    def test_a_date_that_could_be_read_two_ways_gives_both_and_no_guess(self):
-        from shiokmart.verified_facts import ambiguous_date_text
-        text = ambiguous_date_text("12/01/27")
-        self.assertIn("12 Jan 2027", text)
-        self.assertIn("1 Dec 2027", text)
-        self.assertIn("order is unclear", text)
+    def test_label_dates_are_read_day_first(self):
+        from shiokmart.verified_facts import day_first_date
+        self.assertEqual(day_first_date("12/01/27"), "12 Jan 2027")  # client ruling, 17 Nov
+        self.assertEqual(day_first_date("11/12/26"), "11 Dec 2026")
+        self.assertEqual(day_first_date("22/08/27"), "22 Aug 2027")
+        self.assertEqual(day_first_date("05/05/2027"), "5 May 2027")
 
-    def test_an_unambiguous_date_is_not_reinterpreted(self):
-        from shiokmart.verified_facts import ambiguous_date_text
-        self.assertEqual(ambiguous_date_text("25/12/27"), "")  # 25 cannot be a month
-        self.assertEqual(ambiguous_date_text("05/05/27"), "")  # same both ways
-        self.assertEqual(ambiguous_date_text("Aug 2027"), "")
+    def test_text_that_is_not_a_day_month_year_date_is_not_read(self):
+        from shiokmart.verified_facts import day_first_date
+        self.assertEqual(day_first_date("Aug 2027"), "")
+        self.assertEqual(day_first_date("08/2026"), "")  # month/year is read by the build, not here
+        self.assertEqual(day_first_date("31/02/27"), "")  # no such date
+
+    def test_an_ambiguous_date_gap_is_answered_day_first_and_cites_the_photo(self):
+        lookup = LabelLookup(gaps=[LabelGap("B7632", "ambiguous", "label_SM-1005.jpg", "12/01/27")])
+        outcome, answer, sources = render_lookup(TITLE, "Best before", lookup, "best_before")
+        self.assertEqual(outcome, "found")
+        self.assertIn("batch B7632: 12 Jan 2027", answer)
+        self.assertIn("the label reads 12/01/27", answer)
+        self.assertNotIn("1 Dec", answer)
+        self.assertNotIn("unclear", answer)
+        self.assertEqual(sources, ["label_SM-1005.jpg"])
+
+    def test_a_dated_gap_shows_with_the_other_batches_and_other_gaps_still_say_why(self):
+        lookup = LabelLookup(
+            facts=[fact(batch="A1", value="2027-03-04", raw="04 Mar 2027")],
+            gaps=[LabelGap("B7632", "ambiguous", "label_SM-1005.jpg", "12/01/27"),
+                  LabelGap("C9", "unclear", "label_SM-1005.jpg")])
+        outcome, answer, _ = render_lookup(TITLE, "Best before", lookup, "best_before")
+        self.assertEqual(outcome, "found")
+        self.assertIn("batch A1: 04 Mar 2027", answer)
+        self.assertIn("batch B7632: 12 Jan 2027", answer)
+        self.assertIn("batch C9 (staff marked it unclear on the photo)", answer)
 
     def test_halal_pattern_accepts_the_dash_variants_but_not_not_halal(self):
         import re

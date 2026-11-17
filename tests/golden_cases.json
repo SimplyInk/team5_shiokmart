@@ -1,15 +1,18 @@
 [
   {
     "id": "T001",
-    "description": "expiry-ambiguous-date",
+    "description": "expiry-ambiguous-date-read-day-first",
     "type": "trap",
     "query": "When is the expiry for SM-1005?",
     "must_contain": [
       "12/01/27",
-      "1 Dec",
+      "12 Jan 2027",
       "label_SM-1005.jpg"
     ],
-    "must_not_contain": []
+    "must_not_contain": [
+      "1 Dec",
+      "unclear"
+    ]
   },
   {
     "id": "T002",
@@ -109,16 +112,18 @@
   },
   {
     "id": "T009",
-    "description": "expiry-ambiguous-date-2",
+    "description": "expiry-ambiguous-date-2-read-day-first",
     "type": "trap",
     "query": "When does SM-1041 expire?",
     "must_contain": [
       "11/12/26",
       "11 Dec 2026",
-      "12 Nov 2026",
       "label_SM-1041.jpg"
     ],
-    "must_not_contain": []
+    "must_not_contain": [
+      "12 Nov",
+      "unclear"
+    ]
   },
   {
     "id": "T010",
