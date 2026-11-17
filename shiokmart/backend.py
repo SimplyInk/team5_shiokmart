@@ -14,7 +14,7 @@ import time
 from dataclasses import asdict, replace
 from decimal import Decimal
 from contextlib import closing
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, Callable, TypedDict
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
@@ -25,7 +25,10 @@ from langgraph.graph.message import add_messages
 from shiokmart.agent_loop import agent_loop_enabled, run_agent_turn
 from shiokmart.config import settings
 from shiokmart.data import SourceError
-from shiokmart.guardrails import input_guard, output_guard, redact
+from shiokmart.guardrails import (ALLERGEN_WORD, CLAIM_FREE, CONTAINS, FREE_SEARCH, HANDOFF_COMPLAINT,
+                                  JUDGEMENT, NO_ALLERGEN_SEARCH, SEARCH_WORDS, SKU_IN_TEXT,
+                                  SUITABILITY_NOTE, allergy_question, allergy_residual, input_guard,
+                                  output_guard, redact)
 from shiokmart.intent import enabled, parse_intent
 from shiokmart.tools import EnquiryTools, ToolResult
 
@@ -41,6 +44,7 @@ class ChatState(TypedDict, total=False):
     customer_confirmation: bool
     read_label: str  # "" or the label topic asked: halal, expiry, ingredients, label
     followup_topics: list[str]  # further topics from a compound question (D1b)
+    allergy_note: bool  # the customer asked if a product is safe for them (A4)
     tool_result: dict[str, Any]
     answer: str
     outcome: str
@@ -218,14 +222,14 @@ def product_query(text: str) -> str:
 REFUND_STATUS_QUESTION = re.compile(r"\brefund\s+status\b|\bstatus\s+of\s+(?:my\s+|the\s+)?refund\b", re.I)
 
 
-def route(state: ChatState) -> dict[str, Any]:
+def route(state: ChatState, catalog_lookup: Callable[[str], list[dict[str, Any]]] | None = None) -> dict[str, Any]:
     """Decide what the customer is asking, in plain code (regex), before any lookup.
     Order: guardrails -> order/refund -> date enquiry -> multi-SKU -> product pick -> follow-up -> product name."""
     text = str(state["messages"][-1].content).strip()
     common: dict[str, Any] = {
         "started_at": time.time(), "tool_name": "", "tool_latency_ms": 0,
         "tool_result": {}, "answer": "", "outcome": "",
-        "handoff_reason": "", "read_label": "", "followup_topics": [],
+        "handoff_reason": "", "read_label": "", "followup_topics": [], "allergy_note": False,
         "customer_confirmation": False, "routing_warning": "",
         "request_id": secrets.token_hex(16),
     }
@@ -237,6 +241,26 @@ def route(state: ChatState) -> dict[str, Any]:
                 "handoff_reason": answer if outcome == "handoff" else ""}
     if not text:
         return {**common, "outcome": "clarification", "answer": "Please enter an enquiry."}
+    # 1b. An allergy question is answered from the label only when every word is expected
+    # vocabulary and the rest is a product name. Anything else is a person telling us something,
+    # and goes to staff (A4, review of #44).
+    kind = allergy_question(text)
+    residual = allergy_residual(text) if kind else []
+    sku_given = SKU_IN_TEXT.search(text)
+    if kind:
+        handoff = {**common, "answer": HANDOFF_COMPLAINT, "outcome": "handoff", "handoff_reason": HANDOFF_COMPLAINT}
+        if residual and sku_given:
+            return handoff
+        if (FREE_SEARCH.search(text) and SEARCH_WORDS.search(text) and not sku_given
+                and not state.get("confirmed_sku")):
+            return {**common, "outcome": "clarification", "answer": NO_ALLERGEN_SEARCH}
+        if residual and not sku_given and catalog_lookup is not None:
+            try:
+                found = catalog_lookup(" ".join(residual))
+            except SourceError:
+                found = None
+            if found is not None and not found:
+                return handoff  # the extra words are not a product name
     # 2. Order / refund enquiries: needs exactly one order ID or consignment number.
     order_matches = re.findall(r"(?<![\w-])(?:SM-)?(\d{5,10})(?!\w)", text, re.I)
     consignments = re.findall(r"\bSG\d{10}\b", text, re.I)
@@ -276,9 +300,23 @@ def route(state: ChatState) -> dict[str, Any]:
                 "answer": "I can't look up orders by date yet. Please give me the order ID."}
 
     # 4. Product enquiries. If we offered candidates last turn, accept a SKU or "yes".
+    # An allergy question ("does it contain shellfish?") is answered from the label facts (A4).
     topics = label_topics(text)
+    allergy = kind
+    commercial = any(t in {"price", "net_weight", "stock", "reviews"} for t in topics)
+    if (allergy and commercial and not (CONTAINS.search(text) or ALLERGEN_WORD.search(text)
+                                         or JUDGEMENT.search(text) or CLAIM_FREE.search(text))):
+        # "How much is the gluten free cookie?" is a price question: an allergen word in the
+        # product name does not make it an allergy question.
+        allergy = ""
+        topics = [t for t in topics if t != "allergens"]
+    elif not allergy and commercial:
+        topics = [t for t in topics if t != "allergens"]  # "How much are the peanut cookies?"
+    if allergy:  # the allergens come first, then any other topic asked in the same question
+        topics = ["allergens"] + [t for t in topics if t != "allergens"]
     first_topic = topics[0] if topics else ""
     followups = topics[1:] if len(topics) > 1 and re.search(r"\b(?:and|plus|also|then|as\s+well\s+as)\b|,", text, re.I) else []
+    note = allergy == "suitability"
     candidates = state.get("candidates", [])
     selected = re.search(r"\bSMX?-\d{3,4}\b", text, re.I)
     confirmation = bool(re.fullmatch(r"(?:yes|y|confirm|correct|that's right)[.! ]*", text, re.I))
@@ -290,7 +328,9 @@ def route(state: ChatState) -> dict[str, Any]:
                     "candidates": [],
                     # Keep the topic asked before the confirmation ("is it halal?" -> "yes").
                     "read_label": first_topic or state.get("read_label", ""),
-                    "followup_topics": followups or state.get("followup_topics", [])}
+                    # The note and the extra topics belong to the question before the pick.
+                    "followup_topics": followups or ([] if first_topic else state.get("followup_topics", [])),
+                    "allergy_note": note or (not first_topic and state.get("allergy_note", False))}
         return {**common, "outcome": "clarification",
                 "answer": "Please select one of the catalog candidates by SKU."}
     if re.fullmatch(r"(?:no|n|nope)[.! ]*", text, re.I):
@@ -300,19 +340,27 @@ def route(state: ChatState) -> dict[str, Any]:
     # confirmed product. Any leftover word is treated as a new product name, never ignored.
     followup = bool(re.search(
         r"\b(price|weight|storage|ingredients?|label|expiry|expire|cost|halal|muis|store|"
-        r"stock|warehouse|inventory|qoh|reviews?|ratings?|complaints?)\b", text, re.I
+        r"stock|warehouse|inventory|qoh|reviews?|ratings?|complaints?|how\s+much)\b", text, re.I
     ))
-    query = product_query(text)
+    # The allergy words are not part of a product name ("does the otah cracker contain shellfish?").
+    if allergy:  # the SKU, or what is left after the allergy words: the product name
+        query = sku_given[0].upper() if sku_given else " ".join(residual)
+    else:
+        query = product_query(text)
     sku = state.get("confirmed_sku", "")
-    if sku and followup and not query and not selected:
+    if sku and (followup or allergy) and not query and not selected:
         return {**common, "intent": "product", "product_query": sku,
                 "customer_confirmation": True,
-                "read_label": first_topic, "followup_topics": followups}
+                "read_label": first_topic, "followup_topics": followups, "allergy_note": note}
+    if allergy and not query:
+        return {**common, "outcome": "clarification",
+                "answer": "Which product do you mean? Send me the product name or SKU and I will "
+                          "show what its label lists. If you have an allergy, please also check the pack."}
     # Otherwise treat the remaining words as a product name to search.
     if query and text.lower() not in {"hi", "hello", "thanks", "thank you", "yes"}:
         return {**common, "intent": "product", "product_query": query,
                 "confirmed_sku": "", "candidates": [],
-                "read_label": first_topic, "followup_topics": followups}
+                "read_label": first_topic, "followup_topics": followups, "allergy_note": note}
     return {**common, "outcome": "clarification",
             "answer": "I can help with product information, an order ID, or refund status. What would you like to check?"}
 
@@ -463,6 +511,9 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
         followups = state.get("followup_topics", [])
         if intent == "product" and followups and result.sku and result.outcome in {"found", "undetermined"}:
             result = answer_more_topics(services, state, result, followups)
+        if (intent == "product" and state.get("allergy_note")
+                and result.outcome in {"found", "undetermined"}):
+            result = replace(result, answer=f"{result.answer}\n\n{SUITABILITY_NOTE}")
         answer = result.render()
         updates: dict[str, Any] = {
             "tool_result": asdict(result), "answer": answer,
@@ -512,7 +563,7 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
         }
 
     graph = StateGraph(ChatState)
-    graph.add_node("route", route)
+    graph.add_node("route", lambda state: route(state, services.repository.products))
     graph.add_node("retrieve", retrieve)
     graph.add_node("interpret", interpret)
     graph.add_node("agent", agent)

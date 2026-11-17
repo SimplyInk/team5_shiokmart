@@ -108,7 +108,7 @@ class IntentBudgetEvals(unittest.TestCase):
                 "shiokmart.backend.parse_intent"
             ) as parse, patch("shiokmart.backend.record_trace"):
                 result = graph.invoke(
-                    {"messages": [safe_message("Is it safe for a peanut allergy?")]},
+                    {"messages": [safe_message("I got a rash after eating this")]},
                     {"configurable": {"thread_id": "synthetic"}},
                 )
         self.assertEqual(result["outcome"], "handoff")

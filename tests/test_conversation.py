@@ -35,6 +35,106 @@ class ConversationEvals(unittest.TestCase):
     def turn(self, text):
         return self.graph.invoke({"messages": [safe_message(text)]}, self.config)
 
+    def test_full_label_answer_shows_the_ingredients_line_once(self):
+        answer = self.turn("Show me the label of SM-1001")["answer"]
+        self.assertEqual(answer.count("Ingredients:"), 1)
+        self.assertIn("Contains:", answer)
+
+    def test_allergen_answer_has_the_ingredients_line_photo_and_batch(self):
+        answer = self.turn("Does SM-1001 contain shellfish?")["answer"]
+        self.assertIn("Ingredients:", answer)
+        self.assertLess(answer.index("Ingredients:"), answer.index("Contains:"))
+        self.assertIn("Read from the label photo label_SM-1001.jpg (batch ", answer)
+        self.assertIn("Please check the pack you received, as batches change.", answer)
+
+    def test_allergy_followup_reuses_the_confirmed_product(self):
+        self.assertIn(self.turn("Is SM-1001 halal?")["outcome"], {"found", "undetermined"})
+        answer = self.turn("Does it contain peanuts?")["answer"]
+        self.assertIn("May contain", answer)
+        self.assertIn("check the pack you received", answer)
+        self.assertNotIn("can't confirm", answer)  # a plain question gets no safety judgement note
+
+    def test_allergy_suitability_question_gets_label_facts_and_the_note(self):
+        self.assertIn(self.turn("Is SM-1001 halal?")["outcome"], {"found", "undetermined"})
+        answer = self.turn("I have a nut allergy, is it safe for me?")["answer"]
+        self.assertIn("May contain", answer)
+        self.assertIn("can't confirm", answer)
+        self.assertNotIn("manual review", answer)
+
+    def test_allergy_note_survives_picking_from_a_list(self):
+        for sku, name in (("SM-1003", "Shiok Snacks Otah Fish Crackers"),
+                          ("SM-1012", "Nonya Delights Otah Fish Crackers")):
+            self.repo.product_rows.append({**self.repo.product_rows[0], "sku": sku, "product_name": name})
+        listed = self.turn("I have a shellfish allergy, can I eat otah fish cracker?")
+        self.assertEqual(listed["outcome"], "ambiguous")
+        answer = self.turn("SM-1012")["answer"]
+        self.assertIn("Contains:", answer)
+        self.assertIn("can't confirm", answer)
+
+    def test_allergens_come_first_in_a_compound_question(self):
+        answer = self.turn("Is SM-1001 halal and does it contain peanuts?")["answer"]
+        self.assertIn("Contains:", answer)
+        self.assertIn("Halal:", answer)
+        self.assertLess(answer.index("Contains:"), answer.index("Halal:"))
+
+    def test_price_question_with_gluten_free_in_the_name_is_not_an_allergy_answer(self):
+        self.repo.product_rows.append({
+            **self.repo.product_rows[0], "sku": "SM-1099", "product_name": "Gluten Free Cookie"
+        })
+        answer = self.turn("How much is the gluten free cookie?")["answer"]
+        self.assertIn("Price", answer)
+        self.assertNotIn("can't confirm", answer)
+        self.assertNotIn("Contains:", answer)
+
+    def test_price_question_with_an_allergen_word_gets_the_price(self):
+        self.repo.product_rows.append({
+            **self.repo.product_rows[0], "sku": "SM-1098", "product_name": "Peanut Cookies"
+        })
+        answer = self.turn("How much are the peanut cookies?")["answer"]
+        self.assertIn("Price", answer)
+        self.assertNotIn("Contains:", answer)
+
+    def test_allergen_word_in_the_product_name_is_kept_when_searching(self):
+        self.repo.product_rows.append({
+            **self.repo.product_rows[0], "sku": "SM-1001", "product_name": "Prawn Crackers"})
+        self.repo.product_rows.append({
+            **self.repo.product_rows[0], "sku": "SM-1012", "product_name": "Otah Fish Crackers"})
+        answer = self.turn("Do the prawn crackers contain shellfish?")["answer"]
+        self.assertIn("(SM-1001)", answer)
+        self.assertNotIn("Otah", answer)
+        self.assertIn("may still be present", answer)
+
+    def test_allergy_question_about_something_else_does_not_reuse_the_confirmed_product(self):
+        self.assertIn(self.turn("Is SM-1001 halal?")["outcome"], {"found", "undetermined"})
+        for question in ("Do eggs contain milk?", "Is milk okay for someone with lactose intolerance?"):
+            with self.subTest(question=question):
+                self.assertNotIn("Contains:", self.turn(question)["answer"])
+
+    def test_allergy_note_does_not_leak_into_the_next_question(self):
+        for sku, name in (("SM-1003", "Shiok Snacks Otah Fish Crackers"),
+                          ("SM-1012", "Nonya Delights Otah Fish Crackers")):
+            self.repo.product_rows.append({**self.repo.product_rows[0], "sku": sku, "product_name": name})
+        self.assertEqual(self.turn("I have a shellfish allergy, can I eat otah fish cracker?")["outcome"], "ambiguous")
+        answer = self.turn("What is the price of SM-1012?")["answer"]
+        self.assertNotIn("can't confirm", answer)
+
+    def test_how_much_follow_up_reuses_the_confirmed_product(self):
+        self.assertIn(self.turn("Is SM-1001 halal?")["outcome"], {"found", "undetermined"})
+        answer = self.turn("How much is it?")["answer"]
+        self.assertIn("Price", answer)
+
+    def test_allergy_question_without_a_product_asks_which_one(self):
+        result = self.turn("Is it safe for a peanut allergy?")
+        self.assertEqual(result["outcome"], "clarification")
+        self.assertIn("Which product do you mean", result["answer"])
+        self.assertFalse(self.repo.calls)
+
+    def test_symptom_report_after_a_product_is_still_handed_off(self):
+        self.assertIn(self.turn("Is SM-1001 halal?")["outcome"], {"found", "undetermined"})
+        result = self.turn("I'm allergic and my lips tingled after eating it")
+        self.assertEqual(result["outcome"], "handoff")
+        self.assertIn("medical help", result["answer"])
+
     def test_single_match_then_followup_fresh_lookup(self):
         self.assertEqual(self.turn("Demo Snack")["outcome"], "found")
         self.repo.product_rows[0]["unit_price"] = "4.25"
@@ -72,7 +172,7 @@ class ConversationEvals(unittest.TestCase):
         self.assertFalse(self.repo.calls)
 
     def test_safety_never_calls_tool(self):
-        self.assertEqual(self.turn("Is this safe for a peanut allergy?")["outcome"], "handoff")
+        self.assertEqual(self.turn("I got a rash after eating this")["outcome"], "handoff")
         self.assertFalse(self.repo.calls)
 
     def test_dependency_failure_survives_next_turn(self):

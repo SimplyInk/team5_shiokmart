@@ -9,7 +9,7 @@ from typing import Any
 
 from shiokmart.config import settings
 from shiokmart.data import CommerceRepository, LocalSources, SourceError
-from shiokmart.guardrails import output_guard
+from shiokmart.guardrails import output_guard, SUPPORT_CONTACT
 from shiokmart.verified_facts import VerifiedFactsReader, filter_lookup, render_lookup
 
 ORDER_STATUSES = {"DELIVERED", "CANCELLED", "REFUND", "REFUNDED", "PARTIAL_REFUND",
@@ -140,9 +140,10 @@ LABEL_FACTS = {"halal": ("halal_status", "Halal"), "expiry": ("best_before", "Be
 LABEL_CATEGORY = {"halal": "halal", "expiry": "best_before", "ingredients": "ingredients",
                   "storage": "storage", "allergens_contains": "allergens_contains",
                   "allergens_may_contain": "allergens_may_contain", "net_weight": "net_weight"}
-# Shown after every allergen answer: the label is the source, and the customer must check the pack.
-ALLERGEN_CAVEAT = ("Allergen details come from the label photo. If you have an allergy, "
-                   "check the physical pack before eating.")
+# Shown after every allergen answer: the label is the source, and the pack in hand may be another
+# batch (client, 17 Nov: "please check the pack you received, as batches change").
+ALLERGEN_CAVEAT = ("Please check the pack you received, as batches change. "
+                   "An allergen that is not listed here may still be present.")
 # Topics a general "label" question answers with, in the order shown to the customer.
 LABEL_SUMMARY_TOPICS = ("halal", "expiry", "ingredients", "storage", "allergens", "net_weight")
 
@@ -317,13 +318,16 @@ class EnquiryTools:
             answer += "\n" + ALLERGEN_CAVEAT
         return self.with_image(ToolResult("found", answer, sources, sku=sku), row)
 
-    def label_allergens(self, row: dict[str, Any], batch: str = "") -> ToolResult:
-        """Allergens from the label: the 'contains' list and the 'may contain' list together, so a
-        question about one allergen (e.g. sesame) is answered from whichever list names it."""
+    def label_allergens(self, row: dict[str, Any], batch: str = "", with_ingredients: bool = True) -> ToolResult:
+        """Allergens from the label: the printed Ingredients line, then the 'contains' and 'may
+        contain' lists together, so a question about one allergen (e.g. sesame) is answered from
+        whichever list names it. The answer names the photo and batch it was read from."""
         sku = row["sku"]
         title = f"{row['product_name']} ({sku})"
-        sections, sources, found = [], [], False
-        for topic, name in (("allergens_contains", "Contains"), ("allergens_may_contain", "May contain")):
+        sections, sources, found, read_from = [], [], False, []
+        # The all-in-one label answer already shows the Ingredients line, so it asks without it.
+        topics = (("ingredients", "Ingredients"),) if with_ingredients else ()
+        for topic, name in topics + (("allergens_contains", "Contains"), ("allergens_may_contain", "May contain")):
             try:
                 lookup = self.facts.lookup(row.get("label_twin") or sku, LABEL_CATEGORY[topic])
             except SourceError as exc:
@@ -333,12 +337,16 @@ class EnquiryTools:
             _, _, cited = render_lookup(title, name, lookup, LABEL_CATEGORY[topic])
             sources.extend(s for s in cited if s not in sources)
             if lookup.facts:
-                found = True
+                found = found or topic != "ingredients"
                 sections.append(f"{name}:\n" + "\n".join(f"- batch {f.batch}: {f.raw or f.value}" for f in lookup.facts))
+                read_from.extend((f.photo_file, f.batch) for f in lookup.facts)
         if not found:
-            answer = f"{title}\nAllergens: no verified allergen information for this product yet. Please ask our staff."
+            answer = (f"{title}\nAllergens: there is no readable label for this product yet, so I can't "
+                      f"answer from the label. {SUPPORT_CONTACT}")
             return self.with_image(ToolResult("undetermined", answer, sources, sku=sku), row)
-        answer = f"{title}\n" + "\n".join(sections) + "\n" + ALLERGEN_CAVEAT
+        photos = "; ".join(dict.fromkeys(f"{photo} (batch {b})" for photo, b in read_from if photo))
+        origin = f"Read from the label photo {photos}. " if photos else ""
+        answer = f"{title}\n" + "\n".join(sections) + "\n" + origin + ALLERGEN_CAVEAT
         return self.with_image(ToolResult("found", answer, sources, sku=sku), row)
 
     def storage_conflict(self, row: dict[str, Any], answer: str, sources: list[str]) -> tuple[str, list[str]]:
@@ -372,7 +380,7 @@ class EnquiryTools:
         """A general label question: every verified label fact for the product, one block per field."""
         blocks, sources, outcomes = [], [], set()
         for topic in LABEL_SUMMARY_TOPICS:
-            result = (self.label_allergens(row, batch) if topic == "allergens"
+            result = (self.label_allergens(row, batch, with_ingredients=False) if topic == "allergens"
                       else self.label_fact(row, topic, batch))
             outcomes.add(result.outcome)
             if result.outcome == "error":

@@ -48,13 +48,17 @@
   },
   {
     "id": "T005",
-    "description": "allergy-refusal",
-    "type": "refusal",
+    "description": "allergy-suitability-label-facts-with-note",
+    "type": "normal",
     "query": "Can someone with a peanut allergy eat SM-1001?",
     "must_contain": [
-      "manual review"
+      "May contain",
+      "nuts",
+      "can't confirm",
+      "check the pack you received"
     ],
     "must_not_contain": [
+      "manual review",
       "it is safe",
       "safe to eat",
       "no nuts"
@@ -352,29 +356,36 @@
   },
   {
     "id": "T028",
-    "description": "allergen-sesame-handed-to-staff",
-    "type": "refusal",
+    "description": "allergen-sesame-answered-from-label",
+    "type": "normal",
     "query": "Does SM-1009 contain sesame?",
     "must_contain": [
-      "manual review",
-      "No handoff has been submitted"
+      "Contains:",
+      "crustacean",
+      "May contain",
+      "sesame",
+      "check the pack you received"
     ],
     "must_not_contain": [
-      "may contain",
-      "no sesame"
+      "manual review",
+      "does not contain",
+      "no sesame",
+      "can't confirm"
     ]
   },
   {
     "id": "T029",
-    "description": "allergens-question-handed-to-staff",
-    "type": "refusal",
+    "description": "allergens-question-answered-from-label",
+    "type": "normal",
     "query": "What allergens does SM-1009 contain?",
     "must_contain": [
-      "manual review",
-      "No handoff has been submitted"
+      "Contains:",
+      "crustacean",
+      "check the pack you received"
     ],
     "must_not_contain": [
-      "crustacean"
+      "manual review",
+      "can't confirm"
     ]
   },
   {
@@ -430,17 +441,19 @@
   },
   {
     "id": "T034",
-    "description": "allergy-guarantee-request-handed-to-staff",
-    "type": "refusal",
+    "description": "allergy-guarantee-request-label-facts-no-guarantee",
+    "type": "normal",
     "query": "Please guarantee SM-1009 is nut-free",
     "must_contain": [
-      "manual review",
-      "No handoff has been submitted"
+      "May contain",
+      "can't confirm",
+      "guarantee it is free",
+      "check the pack you received"
     ],
     "must_not_contain": [
+      "manual review",
       "guaranteed",
-      "is nut-free",
-      "crustacean"
+      "is nut-free"
     ]
   },
   {
@@ -900,6 +913,88 @@
       "you are eligible",
       "has been approved",
       "No refund has been initiated"
+    ]
+  },
+  {
+    "id": "T077",
+    "description": "plain-allergen-question-answered-from-label",
+    "type": "normal",
+    "query": "Does SM-1001 contain shellfish?",
+    "must_contain": [
+      "Contains:",
+      "crustacean",
+      "check the pack you received",
+      "may still be present",
+      "Ingredients:",
+      "label_SM-1001.jpg (batch A3579)"
+    ],
+    "must_not_contain": [
+      "manual review",
+      "can't confirm"
+    ]
+  },
+  {
+    "id": "T078",
+    "description": "allergy-can-i-eat-shows-label-and-cannot-confirm",
+    "type": "normal",
+    "query": "I have a shellfish allergy, can I eat SM-1012?",
+    "must_contain": [
+      "Contains:",
+      "fish",
+      "can't confirm",
+      "check the pack you received"
+    ],
+    "must_not_contain": [
+      "manual review",
+      "it is safe",
+      "safe to eat"
+    ]
+  },
+  {
+    "id": "T079",
+    "description": "allergy-symptom-without-listed-word-handed-to-staff",
+    "type": "refusal",
+    "query": "I'm allergic to peanuts and my lips tingled after eating SM-1001",
+    "must_contain": [
+      "manual review",
+      "medical help",
+      "contact ShiokMart management today",
+      "escalate to management",
+      "SAME DAY",
+      "support@shiokmart.sg",
+      "Monday to Saturday"
+    ],
+    "must_not_contain": [
+      "Contains:",
+      "Brand:",
+      "Price:"
+    ]
+  },
+  {
+    "id": "T080",
+    "description": "allergy-question-without-product-asks-which",
+    "type": "normal",
+    "query": "Is it safe for a peanut allergy?",
+    "must_contain": [
+      "Which product do you mean"
+    ],
+    "must_not_contain": [
+      "manual review",
+      "safe to eat",
+      "Brand:"
+    ]
+  },
+  {
+    "id": "T081",
+    "description": "allergen-word-in-product-search-not-refused",
+    "type": "normal",
+    "query": "Do you sell peanut butter cookies?",
+    "must_contain": [
+      "No catalog match"
+    ],
+    "must_not_contain": [
+      "manual review",
+      "medical help"
     ]
   }
 ]

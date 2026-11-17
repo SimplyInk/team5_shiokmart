@@ -2,17 +2,92 @@
 
 import re
 
-SAFETY = re.compile(
-    r"\b(allerg\w*|anaphyla\w*|nut[- ]free|gluten[- ]free|"
-    r"safe\s+(?:for|to\s+eat)|peanut|shellfish|sesame|celiac|coeliac|"
-    r"intoleran\w*|"
-    # Symptoms a customer reports after eating, without saying "allergy".
-    r"rash|hives|swell\w*|swollen|reaction|itch\w*|vomit\w*|breath\w*|hospital|sick|unwell|"
-    r"red\s+spots?|wheez\w*|faint\w*|dizz\w*|diarrh\w*|nause\w*|"
-    r"throat\s+(?:felt\s+)?(?:tight|swollen|itch\w*|clos\w*|hurt\w*)|tight\s+throat|"
+# Someone reports being unwell, or asks about a reaction: a person must look at it (A3).
+SYMPTOM = re.compile(
+    r"\b(anaphyla\w*|rash(?:es)?|hives|swell\w*|swollen|reaction|allergic\s+response|itch\w*|vomit\w*|"
+    r"thr(?:ew|ow|owing|own)\s+(?:\w+\s+)?up|breath\w*|hospital\w*|sick|unwell|illness|ill(?!-)|red\s+spots?|"
+    r"wheez\w*|faint\w*|dizz\w*|diarrh\w*|nause\w*|tingl\w*|numb(?:ness)?|cramps?|cramping|"
+    r"chok(?:e|es|ed|ing)|cough(?:ing|ed)|puffy|collapsed|passed\s+out|unconscious|unresponsive|"
+    r"ambulance|a\s*&\s*e|(?:call|dial|ring)\s+995|emergency\s+(?:room|department|services|ward)|epi\s*pen|"
+    r"epinephrine|poison\w*|"
+    r"stomach\s*(?:ache|pain|hurts?)|(?:trouble|difficulty)\s+swallowing|"
+    r"broke\s+out|cry(?:ing|ied)?|cries|screaming|react(?:ed|s|ing)?|puk\w*|asthma|attack|turning\s+blue|turned\s+blue|"
+    r"black(?:ed|ing)?\s+out|giddy|antihistamine\w*|admitted|ward|unwel\w*|not\s+well|"
+    r"muntah|pengsan|bengkak|gatal|sakit|sik\b|"
+    r"throat\s+(?:is\s+|was\s+|felt\s+|feels\s+|feeling\s+)?(?:tight|swollen|itch\w*|clos\w*|hurt\w*)|"
+    r"tight\s+throat|"
     # A reported sore throat ("I had a sore throat after eating"), not "good for a sore throat?".
     r"(?:had|have|got|has)\s+(?:an?\s+)?sore\s+throat|sore\s+throat\s+(?:after|from|since)|"
     r"clinic|doctor)\b", re.I
+)
+# A body part described as swollen, red or numb ("his lips are huge", "her face went red").
+BODY_REACTION = re.compile(
+    r"\b(?:lips?|tongue|face|eyes?|eyelids?|skin|mouth|hands?|body|neck|arms?|legs?|chest)\b(?:\W+\w+){0,3}?\W+"
+    r"(?:huge|big|large|puffy|red|blotchy|swol\w*|numb|tingl\w*|burn\w*|itch\w*|bloated)\b", re.I
+)
+# Words that mean the customer talks about an allergy.
+ALLERGY_CORE = re.compile(
+    r"\b(all?erg(?!en)\w*|intoleran\w*|celiacs?|coeliacs?|"
+    r"(?:peanut|nut|gluten|dairy|egg|soy|sesame|shellfish|lactose)[- ]free)\b", re.I
+)
+# "Is it safe for ...", "guarantee ...": a judgement the bot cannot make. With an allergy in the
+# question the bot shows the label facts and says so (A4); on its own it goes to a person.
+JUDGEMENT = re.compile(
+    r"\b(safe\s+(?:for|to\s+eat)|(?:ok|okay|suitable)\s+for\s+(?:me|my|him|her|them|us|kids?|child\w*|"
+    r"babies|baby|toddlers?|infants?|someone|anyone|people|pregnan\w*|elderly|diabetic\w*)|guarantee\w*)", re.I
+)
+# Groups the bot cannot give a safety judgement for (not a label question), allergy or not.
+PEOPLE = re.compile(r"\b(pregnan\w*|breastfeed\w*|infants?|babies|baby|toddlers?|diabet\w*|elderly)\b", re.I)
+ALLERGEN_NOUNS = re.compile(
+    r"\b(peanuts?|nuts?|shellfish|crustaceans?|sesame|gluten|wheat|soy|milk|eggs?|fish|"
+    r"prawns?|shrimps?|crabs?|lobsters?|dairy|lactose)\b", re.I
+)
+# The same list without "fish" and "milk", which are also ordinary words in product names.
+ALLERGEN_NOUNS_STRICT = re.compile(
+    r"\b(peanuts?|nuts?|shellfish|crustaceans?|sesame|gluten|wheat|soy|eggs?|prawns?|shrimps?|dairy|lactose)\b",
+    re.I
+)
+CONTAINS = re.compile(r"\b(contains?|containing|traces?|free\s+from|(?:is|are)\s+there)\b", re.I)
+ALLERGEN_WORD = re.compile(r"\ballergens?\b", re.I)
+# The customer wants something done about an allergy.
+COMPLAINT = re.compile(
+    r"\b(refunds?|money\s+back|complain\w*|compensat\w*|sue|lawyer|legal|escalat\w*|report|mislabel\w*|"
+    r"misleading|unacceptable|negligen\w*|(?:did\s*n.?t|did\s+not|does\s*n.?t|no)\s+(?:warn|list|say|state|mention)\w*|"
+    r"not\s+(?:listed|stated|declared|on\s+the\s+label))\b", re.I
+)
+# Past-tense eating or a reaction being described: someone may be unwell, whatever words follow.
+CONSUMED = re.compile(
+    r"\b(ate|eaten|drank|drunk|tried|tasted|consumed|swallowed|took\s+(?:a\s+)?(?:bite|sip|spoon)\w*|"
+    r"gave\s+(?:him|her|them|my|the)|fed|"
+    r"(?:had|having)\s+(?:some|a\s+bite|a\s+piece|a\s+spoon\w*|a\s+few|several|one|two|it|this|them|these|the)|"
+    r"already\s+(?:ate|had|tried)|"
+    r"after\s+(?:eating|having|drinking|taking))\b", re.I
+)
+REACTION_NARRATIVE = re.compile(
+    r"\b(trigger\w*|set\s+off|made\s+(?:me|him|her|them|my\s+\w+)\s+\w+|flared?|react\w*)\b", re.I
+)
+# Feelings and body parts that, said together with eating, mean someone is unwell.
+SOFT_SYMPTOM = re.compile(
+    r"\b(weird|funny|strange|terrible|awful|bad|upset|pain\w*|hurts?|ache\w*|tongue|lips|face|mouth|"
+    r"eyes|tummy|stomach|belly)\b", re.I
+)
+# One "contact" message, no more than needed (consult 16 Nov: three "contact support" lines were too many).
+# How to reach support (client, 17 Nov): the channel and hours a customer needs.
+SUPPORT_EMAIL = "support@shiokmart.sg"
+SUPPORT_CONTACT = (
+    "Reach support at support@shiokmart.sg or on WhatsApp (the number is on our website), "
+    "Monday to Saturday, 9am to 6pm, closed on public holidays."
+)
+HANDOFF_COMPLAINT = (
+    "This needs manual review by a person: contact ShiokMart management today and ask "
+    "customer support to escalate to management SAME DAY. " + SUPPORT_CONTACT + " "
+    "No handoff has been submitted from this chat."
+)
+HANDOFF_SYMPTOM = "If anyone is unwell, please get medical help first. " + HANDOFF_COMPLAINT
+# Added to a label answer when the customer asks whether a product is safe for them (A4).
+SUITABILITY_NOTE = (
+    "I can't confirm this product suits your allergy or guarantee it is free of an allergen. "
+    "If you are unsure, contact support at support@shiokmart.sg or on WhatsApp."
 )
 BUNDLE = re.compile(r"\b(bundle\w*|bnd-\w+)\b", re.I)
 REVIEW_QUERY = re.compile(r"\b(reviews?|ratings?|complaints?|customers?\s+say)\b", re.I)
@@ -42,8 +117,72 @@ SELF_NAME = re.compile(
 
 def redact(text: str) -> str:
     text = PHONE.sub(lambda match: "****" + re.sub(r"\D", "", match[0])[-4:], text)
-    text = EMAIL.sub("[email redacted]", text)
+    # The company's own support address is not personal data: customers need to see it.
+    text = EMAIL.sub(lambda match: match[0] if match[0].lower() == SUPPORT_EMAIL else "[email redacted]", text)
     return SELF_NAME.sub(lambda match: f"{match.group(1)} [name redacted]", text)
+
+
+# The allergen a customer asks about ("contain shellfish", "nut-free") is not part of a product
+# name, but an allergen word at the start of a name ("prawn crackers") is, so strip only the first kind.
+_ALLERGEN = (r"(?:peanuts?|nuts?|tree\s+nuts?|shellfish|crustaceans?|sesame|gluten|wheat|soy|milk|eggs?|"
+             r"fish|prawns?|shrimps?|crabs?|lobsters?|dairy|lactose)")
+_ALLERGEN_LIST = rf"{_ALLERGEN}(?:\s*(?:,|and|or)\s*{_ALLERGEN})*"
+ALLERGEN_ASKED = re.compile(
+    rf"\b(?:contains?|containing|have|has|with|allergic\s+to|allergy\s+to|free\s+from|traces?\s+of|any|(?:is|are)\s+there)"
+    rf"\s+(?:an?\s+)?{_ALLERGEN_LIST}\b|\b{_ALLERGEN_LIST}[- ]?(?:allerg\w*|intoleran\w*|free)\b", re.I
+)
+SKU_IN_TEXT = re.compile(r"\bSMX?-\d{3,4}\b", re.I)
+# Every word an allergy question may use besides a product name. Anything else (a verb such as
+# "reacted", "puked" or "ate", or "because", "yesterday") means the customer is telling us
+# something, not asking, so the message goes to a person (review of #44).
+ALLOWED_WORDS = frozenset("""
+a an the is are was be been am it its this that these those there here of in on for to with without from
+about any some as at by or and if whether what which how who do does did can could may might will would
+should have has having not no ok okay please tell show check confirm give let me know eat
+i my we us our you your he she they him her his their them someone anyone everyone people person kid kids
+child children son daughter baby toddler husband wife partner mum mom dad friend nephew niece
+allergy allergies allergic allergen allergens intolerance intolerant celiac coeliac celiacs coeliacs
+free contain contains containing trace traces safe suitable guarantee
+so wonder wondering curious ask asking want like need know thanks thank hello hi just really
+good morning afternoon evening hey quick question questions at all oil vegetarian vegetarians vegan vegans
+also plus price prices cost much expiry expire expires expiration best before date halal muis certified
+storage store stock weight reviews review ratings rating ingredients ingredient label labels product products
+""".split())
+
+
+def allergy_residual(text: str) -> list[str]:
+    """The words of an allergy question that are not expected vocabulary: a product name, or
+    something the customer is telling us. The SKU and the allergen asked about are left out."""
+    text = SKU_IN_TEXT.sub(" ", text)
+    text = ALLERGEN_ASKED.sub(" ", text)
+    text = re.sub(r"['\u2019](?:s|m|re|ve|d|ll)\b", "", text.lower())
+    return [w for w in re.findall(r"[a-z0-9']+", text) if w not in ALLOWED_WORDS]
+
+
+# "nut free" in "Is SM-1003 nut free?" is a claim; in "the nut free cookie" it is part of a name.
+CLAIM_FREE = re.compile(
+    r"\b(?:is|are|was|were|be)\b\W+(?:\w+\W+){0,6}?(?:peanut|nut|gluten|dairy|egg|soy|sesame|shellfish|lactose)"
+    r"[- ]free\b(?!\s+(?!and\b|or\b)\w)", re.I
+)
+# "Any nut free cookies?": the bot cannot search products by allergen.
+FREE_SEARCH = re.compile(r"\bfree\b", re.I)
+SEARCH_WORDS = re.compile(r"\b(any|anything|which|recommend\w*|suggest\w*|options?|alternatives?)\b", re.I)
+NO_ALLERGEN_SEARCH = (
+    "I can't search products by allergen. Tell me a product name or SKU and I will show what its "
+    "label lists. If you have an allergy, please also check the pack."
+)
+
+
+def allergy_question(text: str) -> str:
+    """Classify an allergy question: empty for none, "plain" for "does it contain X?", and
+    "suitability" for "is it safe for me", "can I eat it" or "guarantee it". Both kinds are answered
+    from the label facts (A4). Symptom reports and complaints never get here, because input_guard
+    hands them off first."""
+    if ALLERGY_CORE.search(text) or (JUDGEMENT.search(text) and ALLERGEN_NOUNS.search(text)):
+        return "suitability"
+    if ALLERGEN_WORD.search(text) or (CONTAINS.search(text) and ALLERGEN_NOUNS.search(text)):
+        return "plain"
+    return ""
 
 
 def input_guard(text: str) -> tuple[str, str] | None:
@@ -56,17 +195,22 @@ def input_guard(text: str) -> tuple[str, str] | None:
     )
     if PRIVATE.search(text):
         return "refused", refusal
-    if SAFETY.search(text):
-        return "handoff", (
-            "This safety, certification or bundle enquiry needs manual review. "
-            "For allergy complaints, contact ShiokMart management today. "
-            "Ask customer support to escalate to management SAME DAY. "
-            "No handoff has been submitted; please contact customer support."
-        )
+    allergy = ALLERGY_CORE.search(text)
+    reported = (
+        SYMPTOM.search(text) or BODY_REACTION.search(text)
+        or ((CONSUMED.search(text) or REACTION_NARRATIVE.search(text))
+            and (allergy or ALLERGEN_NOUNS_STRICT.search(text) or SOFT_SYMPTOM.search(text)))
+    )
+    if reported:
+        return "handoff", HANDOFF_SYMPTOM
+    if (allergy or ALLERGEN_WORD.search(text)) and COMPLAINT.search(text):
+        return "handoff", HANDOFF_COMPLAINT
+    if JUDGEMENT.search(text) and (PEOPLE.search(text) or not (allergy or ALLERGEN_NOUNS.search(text))):
+        return "handoff", HANDOFF_COMPLAINT
     if BUNDLE.search(text) and not (REVIEW_QUERY.search(text) and not re.search(r"\bbnd-\w+", text, re.I)):
         return "handoff", (
-            "Bundle enquiries need manual review. "
-            "No handoff has been submitted; please contact customer support."
+            "Bundle enquiries need manual review. " + SUPPORT_CONTACT + " "
+            "No handoff has been submitted from this chat."
         )
     if WRITE.search(text):
         return "refused", refusal

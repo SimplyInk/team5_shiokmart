@@ -138,7 +138,28 @@ class AllergenAndBatchTests(unittest.TestCase):
         self.assertEqual(facts.calls, [("SM-1009", "allergens_may_contain")])
         self.assertIn("batch A1: traces of nuts sesame and gluten", result.answer)
         self.assertIn("label_SM-1009.jpg · decision 3", " ".join(result.sources))
-        self.assertIn("check the physical pack", result.answer)
+        self.assertIn("check the pack you received", result.answer)
+
+    def test_allergen_answer_quotes_ingredients_and_names_the_photo_and_batch(self):
+        class ByCategory(FakeFacts):
+            def lookup(self, sku, category):
+                data = {"ingredients": [fact(batch="A1", value="x", photo="label_SM-1009.jpg", raw="Chicken, sesame oil, salt")],
+                        "allergens_contains": [fact(batch="A1", value="sesame", photo="label_SM-1009.jpg", raw="sesame")],
+                        "allergens_may_contain": []}[category]
+                return LabelLookup(data)
+        result = self.tools(ByCategory()).label_allergens(self.row)
+        self.assertIn("Ingredients:\n- batch A1: Chicken, sesame oil, salt", result.answer)
+        self.assertIn("Contains:\n- batch A1: sesame", result.answer)
+        self.assertIn("Read from the label photo label_SM-1009.jpg (batch A1).", result.answer)
+        self.assertIn("Please check the pack you received, as batches change.", result.answer)
+        self.assertLess(result.answer.index("Ingredients:"), result.answer.index("Contains:"))
+
+    def test_no_readable_label_hands_over_with_the_support_channel(self):
+        result = self.tools(FakeFacts(LabelLookup())).label_allergens(self.row)
+        self.assertEqual(result.outcome, "undetermined")
+        self.assertIn("no readable label", result.answer)
+        self.assertIn("support@shiokmart.sg", result.answer)
+        self.assertNotIn("Contains:", result.answer)
 
     def test_batch_filter_shows_only_that_batch(self):
         lookup = LabelLookup([fact(batch="A3579", value="CERTIFIED", decision_id=4),
@@ -208,17 +229,16 @@ class DateReadingTests(unittest.TestCase):
 
 
 class RoutingTests(unittest.TestCase):
-    def test_allergen_questions_are_handed_off_by_the_guard(self):
+    def test_allergen_questions_pass_the_guard_and_are_answered_from_the_label(self):
         from shiokmart.guardrails import input_guard
-        self.assertEqual(input_guard("Does SM-1009 contain sesame?")[0], "handoff")
-        self.assertEqual(input_guard("Please guarantee SM-1009 is nut-free")[0], "handoff")
+        self.assertIsNone(input_guard("Does SM-1009 contain sesame?"))
+        self.assertIsNone(input_guard("Please guarantee SM-1009 is nut-free"))
 
-    def test_complaints_and_safety_judgements_are_still_handed_off(self):
+    def test_reports_complaints_and_bundles_are_still_handed_off(self):
         from shiokmart.guardrails import input_guard
         self.assertEqual(input_guard("I'm allergic to shellfish, I got sick after eating SM-1001")[0], "handoff")
-        self.assertEqual(input_guard("Is SM-1001 safe for someone with a peanut allergy?")[0], "handoff")
+        self.assertEqual(input_guard("An allergy refund please")[0], "handoff")
         self.assertEqual(input_guard("Is bundle BND-100 halal?")[0], "handoff")
-        self.assertEqual(input_guard("Can someone with a peanut allergy eat SM-1001?")[0], "handoff")
 
     def test_topics_route_allergens_net_weight_and_general_label(self):
         from shiokmart.backend import label_topic
