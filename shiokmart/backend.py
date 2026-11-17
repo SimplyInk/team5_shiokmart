@@ -153,7 +153,7 @@ DATE_ENQUIRY = re.compile(r"\b(?:last|this|past)\s+(?:month|week|year)|yesterday
 
 
 def split_notes(text: str) -> tuple[str, list[str]]:
-    """Separate trailing 'Note: ...' lines (such as the SMX twin note) from an answer body."""
+    """Separate trailing 'Note: ...' lines (such as the SMX alias note) from an answer body."""
     lines = text.split("\n")
     notes = [line for line in lines if line.startswith("Note: ")]
     return "\n".join(line for line in lines if not line.startswith("Note: ")).rstrip(), notes
@@ -164,7 +164,7 @@ def answer_more_topics(services: EnquiryTools, state: ChatState, first: ToolResu
     """D1b: a question with several topics ("halal and expiry") gets every answer in one reply.
 
     Each further topic is looked up for the same product. The repeated title line is dropped,
-    a repeated 'Note:' line (such as the SMX twin note) is shown once at the end, and the
+    a repeated 'Note:' line (such as the SMX alias note) is shown once at the end, and the
     sources are merged. If a lookup fails, its reason is shown instead of silently dropping
     the topic, and the outcome becomes "undetermined" because the answer is only partial."""
     text = str(state["messages"][-1].content)

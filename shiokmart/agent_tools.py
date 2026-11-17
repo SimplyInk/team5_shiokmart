@@ -16,7 +16,7 @@ from langchain_core.tools import BaseTool, tool
 from pydantic import BaseModel, Field
 
 from shiokmart.data import SourceError
-from shiokmart.tools import EnquiryTools, ToolResult, hide_staff_notes
+from shiokmart.tools import EnquiryTools, ToolResult, alias_note, hide_staff_notes
 
 SKU_PATTERN = r"^SMX?-\d{3,6}$"
 LabelCategory = Literal[
@@ -112,7 +112,7 @@ def build_agent_tools(services: EnquiryTools) -> tuple[list[BaseTool], list[dict
 
     @tool(args_schema=GetProductArgs)
     def get_product(sku: str) -> str:
-        """Get catalog details (price, weight, storage, status, twin disclosure) for one exact SKU."""
+        """Get catalog details (price, weight, storage, status, SMX alias note) for one exact SKU."""
         try:
             res = services.product_enquiry_tool(sku.upper(), confirmed=True, read_label="")
             return _record("get_product", res)
@@ -140,6 +140,9 @@ def build_agent_tools(services: EnquiryTools) -> tuple[list[BaseTool], list[dict
                 res = services.label_summary(row, clean_batch)
             else:
                 res = services.label_fact(row, category, clean_batch)
+            note = alias_note(row)  # these calls skip _product_enquiry, so add the SMX alias note here
+            if note and note not in res.answer:
+                res.answer += f"\n{note}"
             return _record("get_label_fact", res)
         except SourceError as exc:
             return _record_error("get_label_fact", str(exc))

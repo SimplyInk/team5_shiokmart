@@ -296,7 +296,7 @@ class RawDisplayTests(unittest.TestCase):
     def test_storage_conflict_shows_raw_minus_18c(self):
         row = {"sku": "SMX-612", "product_name": "Granola", "brand": "Uncle Lim",
                "unit_price": Decimal("11.74"), "net_weight_g": 250,
-               "storage_type": "ambient", "status": "ACTIVE", "label_twin": "SM-1025"}
+               "storage_type": "ambient", "status": "ACTIVE"}
         facts = FakeFacts(LabelLookup([fact(batch="A1", value="keep frozen 18 c", raw="Keep frozen -18°C",
                                             photo="label_SM-1025.jpg", decision_id=10)]))
         tools = EnquiryTools(CommerceRepository(), LocalSources(), facts)
