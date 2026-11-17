@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 
-from shiokmart.agent_loop import _aggregate_metadata, _fallback_answer, agent_loop_enabled, run_agent_turn
+from shiokmart.agent_loop import _aggregate_metadata, _fallback_answer, _plain_text, agent_loop_enabled, run_agent_turn
 from shiokmart.agent_tools import build_agent_tools
 from shiokmart.backend import build_chatbot, safe_message
 from shiokmart.fact_checker import check_facts
@@ -216,6 +216,32 @@ class AgentLoopTests(unittest.TestCase):
         self.assertEqual(res["confirmed_sku"], "SM-1001")
         self.assertIn("SGD 3.50", res["answer"])
         self.assertEqual(bound.calls, 2)
+
+    def test_plain_text_removes_forbidden_markdown_and_keeps_lines(self):
+        raw = "**Demo Snack (SM-1001)** is *SGD 3.50*.\n### Price\n- `Unit`: __3.50__\n\nSources: shiokmart.catalog"
+        self.assertEqual(
+            _plain_text(raw),
+            "Demo Snack (SM-1001) is SGD 3.50.\nPrice\n- Unit: 3.50\n\nSources: shiokmart.catalog",
+        )
+
+    def test_markdown_draft_reaches_user_as_plain_text(self):
+        responses = [
+            SimpleNamespace(
+                content="",
+                tool_calls=[{"name": "get_product", "args": {"sku": "SM-1001"}, "id": "tc1"}],
+                usage_metadata={"input_tokens": 100, "output_tokens": 20},
+            ),
+            SimpleNamespace(
+                content="**Demo Snack (SM-1001)** is `SGD 3.50`.\n\n### Price\n- *Unit price*: SGD 3.50\n\nSources: shiokmart.catalog",
+                tool_calls=[],
+                usage_metadata={"input_tokens": 120, "output_tokens": 15},
+            ),
+        ]
+        res, _ = self._run_with_responses(responses)
+        self.assertTrue(res["fact_check_passed"])
+        for token in ("**", "`", "### ", "*Unit"):
+            self.assertNotIn(token, res["answer"])
+        self.assertIn("SGD 3.50", res["answer"])
 
     def test_fact_checker_retries_once_then_falls_back_to_template(self):
         responses = [

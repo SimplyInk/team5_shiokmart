@@ -37,7 +37,9 @@ CONSTRAINTS:
 - Always cite the sources returned by the tools (e.g., "Sources: ...").
 - Never expose customer names, phone numbers, emails, or internal staff notes.
 - Never approve refunds or promise allergen safety.
-- Keep replies concise and factual."""
+- Keep replies concise and factual.
+- Reply in plain text only. Do not use markdown: no bold (**), no italics, no # headings, no backticks.
+  Use plain lines; a line starting with "- " is fine for a list."""
 
 
 def agent_loop_enabled() -> bool:
@@ -149,6 +151,20 @@ def _aggregate_metadata(call_log: list[dict]) -> dict[str, Any]:
         "image_sku": image_sku,
         "order_id": order_id,
     }
+
+
+def _plain_text(text: str) -> str:
+    """Remove markdown the system prompt forbids, keeping the words and line breaks.
+
+    Bold (**x**, __x__), italics (*x*), backticks and heading marks go. "- " list lines stay,
+    since the prompt allows them. Applied before the fact check, so the checked text is the text shown.
+    """
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
+    text = re.sub(r"__(.+?)__", r"\1", text)
+    text = re.sub(r"(?<![\w*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\w*])", r"\1", text)
+    text = text.replace("`", "")
+    text = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]+", "", text)
+    return text.strip()
 
 
 def _strip_sources_footer(text: str) -> str:
@@ -278,7 +294,7 @@ def run_agent_turn(
 
             tool_calls = getattr(ai_msg, "tool_calls", None) or []
             if not tool_calls:
-                draft = str(ai_msg.content or "").strip()
+                draft = _plain_text(str(ai_msg.content or ""))
                 break
             if requested_calls + len(tool_calls) > MAX_TOOL_CALLS:
                 break
@@ -343,7 +359,7 @@ def run_agent_turn(
                 total_out += usage["output_tokens"]
             else:
                 all_usage_known = False
-            draft = str(retry_msg.content or "").strip()
+            draft = _plain_text(str(retry_msg.content or ""))
             fc = check_facts(draft, payloads) if draft else None
 
         if all_usage_known and (total_in or total_out):

@@ -25,6 +25,20 @@ STATUS_RE = re.compile(
     re.I,
 )
 SOURCES_LINE_RE = re.compile(r"\bSources?\s*:\s*([^\n]+)", re.I)
+# A citation that identifies one stored fact: "photo · decision N · date" or "photo · stage 2 check, rules X".
+# A bare photo name does not, because one photo holds several facts.
+CITATION_ID_RE = re.compile(r"·\s*(?:decision\s+\d+|stage 2 check)", re.I)
+
+# Label sections as the tools render them (shiokmart/tools.py LABEL_FACTS), e.g. "Halal:" on its own line.
+SECTION_RE = re.compile(r"^(Halal|Storage|Best before|Ingredients|Contains|May contain|Net weight):", re.M)
+# Claim groups in a draft: the words that mean the claim, and the rendered sections that hold its facts.
+CLAIM_GROUPS = {
+    "halal": (r"\bhalal\b", {"Halal"}),
+    "storage": (r"\bstor(?:e|ed|age|ing)\b|cool dry", {"Storage"}),
+    "best before": (r"\bbest before\b|\bexpir(?:y|es|ed)\b|\buse by\b", {"Best before"}),
+    "ingredients": (r"\bingredients?\b", {"Ingredients"}),
+    "allergens": (r"\ballergens?\b|\ballergy\b|\bmay contain\b", {"Contains", "May contain"}),
+}
 
 
 @dataclass
@@ -35,6 +49,33 @@ class FactCheckResult:
 
 def _norm_ws(text: str) -> str:
     return re.sub(r"\s+", " ", text.lower()).strip()
+
+
+def _normalise(text: str) -> str:
+    """Plain text for the checks, whatever formatting the model used.
+
+    Removes markdown emphasis, backticks, heading marks and bullet markers; turns non-breaking spaces and
+    curly quotes into plain ones; strips each line. Words and numbers are not changed.
+    """
+    text = (text.replace(" ", " ").replace("“", '"').replace("”", '"')
+            .replace("‘", "'").replace("’", "'"))
+    text = text.replace("*", "").replace("`", "")
+    lines = []
+    for line in text.splitlines():
+        line = re.sub(r"^\s*(?:#{1,6}\s+|[-•]\s+|\d+[.)]\s+)", "", line)
+        lines.append(line.strip())
+    return "\n".join(lines)
+
+
+def _cited_sources(text: str) -> list[str]:
+    """Every source named on every Sources line, not just the first line."""
+    cited: list[str] = []
+    for match in SOURCES_LINE_RE.finditer(text):
+        for part in match.group(1).split(";"):
+            name = part.strip().rstrip(".").lower()
+            if name:
+                cited.append(name)
+    return cited
 
 
 def _check_halal_evidence(draft: str, tool_payloads: list[dict]) -> str | None:
@@ -93,10 +134,37 @@ def _check_entity_scoping(draft: str, tool_payloads: list[dict]) -> list[str]:
     return errors
 
 
+def _check_claim_citations(draft: str, tool_payloads: list[dict]) -> list[str]:
+    """Option A: a claim about a label section must cite a source from that section.
+
+    A claim is detected by its words (CLAIM_GROUPS). If this turn's tool results have that section,
+    at least one citation on the draft's Sources line must come from a result with that section.
+    A citation from another section (e.g. a storage decision cited for a halal claim) does not count.
+    If no result has the section, nothing is checked here; the source checks above still apply.
+    """
+    cited = set(_cited_sources(draft))
+    if not cited:
+        return []  # a missing citation is reported by the source check
+    errors: list[str] = []
+    for group, (keyword, sections) in CLAIM_GROUPS.items():
+        if not re.search(keyword, draft, re.I):
+            continue
+        supporting = [p for p in tool_payloads if sections & set(SECTION_RE.findall(str(p.get("answer", ""))))]
+        own_identifying = {
+            str(s).lower() for p in supporting for s in p.get("sources", []) if CITATION_ID_RE.search(str(s))
+        }
+        if not own_identifying:
+            continue  # no stored fact this turn for this claim (e.g. "not stated"); nothing to cite
+        if not (cited & own_identifying):
+            errors.append(f"{group} claim not cited to a source for {group}")
+    return errors
+
+
 def check_facts(draft: str, tool_payloads: list[dict]) -> FactCheckResult:
     """Verify every factual token in ``draft`` against ``tool_payloads`` from this turn."""
     if not tool_payloads:
         return FactCheckResult(False, ["no tool results were retrieved this turn"])
+    draft = _normalise(draft)
 
     corpus_parts = []
     all_sources: set[str] = set()
@@ -170,18 +238,18 @@ def check_facts(draft: str, tool_payloads: list[dict]) -> FactCheckResult:
         if err not in unsupported:
             unsupported.append(err)
 
+    # Each label claim must cite a source from its own section, not just any retrieved source.
+    for err in _check_claim_citations(draft, tool_payloads):
+        if err not in unsupported:
+            unsupported.append(err)
+
     # Ensure cited sources are present and every cited source was retrieved this turn.
     if all_sources:
-        src_match = SOURCES_LINE_RE.search(draft)
-        if not src_match:
+        cited = _cited_sources(draft)
+        if not cited:
             unsupported.append("missing source citation")
-        else:
-            cited = [s.strip().rstrip(".").lower() for s in src_match.group(1).split(";") if s.strip().rstrip(".")]
-            if not cited:
-                unsupported.append("missing source citation")
-            else:
-                for cite in cited:
-                    if cite not in all_sources:
-                        unsupported.append(f"unsupported source {cite}")
+        for cite in cited:
+            if cite not in all_sources:
+                unsupported.append(f"unsupported source {cite}")
 
     return FactCheckResult(passed=not unsupported, unsupported=unsupported)

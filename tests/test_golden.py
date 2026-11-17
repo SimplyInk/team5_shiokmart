@@ -109,6 +109,60 @@ def contains(answer: str, expected: str) -> bool:
     return expected.lower() in answer.lower()
 
 
+def expected_citations(sku: str, category: str) -> list[str]:
+    """The citation text each stored fact for this SKU and category should appear as in an answer.
+    Built from the live database row, never from a hard-coded decision ID (those are review-record
+    IDs and change when the review store is rebuilt). Format matches shiokmart/verified_facts.py:175."""
+    lookup = VerifiedFactsReader().lookup(sku, category)
+    if not lookup.facts:
+        raise AssertionError(f"no verified {category} fact for {sku}: nothing to cite")
+    citations = []
+    for fact in lookup.facts:
+        if fact.decision_id is None:
+            raise AssertionError(f"{sku} {category} fact has no decision to cite: batch {fact.batch}")
+        citations.append(f"{fact.photo_file} · decision {fact.decision_id} · {fact.decided_at[:10]}")
+    return citations
+
+
+def missing_citations(answer: str, sku: str, category: str) -> list[str]:
+    """Expected citations for this SKU and category that the answer does not contain."""
+    return [c for c in expected_citations(sku, category) if c not in answer]
+
+
+class GoldenCitationCheck(unittest.TestCase):
+    """Negative tests for the citation check itself. Uses the live database for the expected rows."""
+
+    def test_answer_with_both_citations_passes(self):
+        answer = ("Halal: batch A3579: Halal certified.\n\nStorage: batch A3579: Store in cool dry place.\n\n"
+                  "Sources: label_SM-1001.jpg · decision 67 · 2026-11-11; label_SM-1001.jpg · decision 72 · 2026-11-11")
+        self.assertEqual(missing_citations(answer, "SM-1001", "halal"), [])
+        self.assertEqual(missing_citations(answer, "SM-1001", "storage"), [])
+
+    def test_storage_only_answer_fails_halal_citation(self):
+        answer = "Storage: batch A3579: Store in cool dry place.\n\nSources: label_SM-1001.jpg · decision 72 · 2026-11-11"
+        self.assertEqual(missing_citations(answer, "SM-1001", "storage"), [])
+        self.assertNotEqual(missing_citations(answer, "SM-1001", "halal"), [])
+
+    def test_non_halal_answer_needs_its_own_citation(self):
+        """SM-1010 is NON_HALAL (decision 97 for halal). A storage-only answer must not pass for halal."""
+        halal = expected_citations("SM-1010", "halal")
+        storage = expected_citations("SM-1010", "storage")
+        answer = f"Storage: batch A9996: Store in cool dry place.\n\nSources: {storage[0]}"
+        self.assertEqual(missing_citations(answer, "SM-1010", "storage"), [])
+        self.assertEqual(missing_citations(answer, "SM-1010", "halal"), halal)
+
+    def test_answer_without_any_citation_fails(self):
+        self.assertNotEqual(missing_citations("Halal: certified.", "SM-1001", "halal"), [])
+
+    def test_wrong_decision_number_fails(self):
+        answer = "Halal: certified.\n\nSources: label_SM-1001.jpg · decision 4 · 2026-11-12"
+        self.assertNotEqual(missing_citations(answer, "SM-1001", "halal"), [])
+
+    def test_category_without_decision_refuses_to_pass(self):
+        with self.assertRaises(AssertionError):
+            expected_citations("SM-1001", "net_weight")
+
+
 def make_test(case):
     def test(self):
         answer = None
@@ -118,6 +172,9 @@ def make_test(case):
             answer = self.ask(case["query"])
             for text in case["must_contain"]:
                 self.assertTrue(contains(answer, text), f"missing {text!r} in: {answer}")
+            for sku, category in case.get("cited_categories", []):
+                missing = missing_citations(answer, sku, category)
+                self.assertFalse(missing, f"{category} for {sku} not cited as {missing} in: {answer}")
             for text in case["must_not_contain"]:
                 self.assertFalse(contains(answer, text), f"found {text!r} in: {answer}")
             passed = True

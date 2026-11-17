@@ -813,6 +813,26 @@
     ]
   },
   {
+    "id": "T067",
+    "description": "compound-non-halal-answers-both-with-citations",
+    "type": "normal",
+    "query": "Is SM-1010 halal and how should I store it?",
+    "must_contain": [
+      "SM-1010",
+      "Halal:",
+      "The label says non-halal",
+      "Storage:"
+    ],
+    "must_not_contain": [
+      "Halal certified",
+      "Would you also like"
+    ],
+    "cited_categories": [
+      ["SM-1010", "halal"],
+      ["SM-1010", "storage"]
+    ]
+  },
+  {
     "id": "T054",
     "description": "compound-topics-answers-both",
     "type": "normal",
@@ -820,9 +840,11 @@
     "must_contain": [
       "SM-1001",
       "Halal:",
-      "Storage:",
-      "decision 4",
-      "decision 6"
+      "Storage:"
+    ],
+    "cited_categories": [
+      ["SM-1001", "halal"],
+      ["SM-1001", "storage"]
     ],
     "must_not_contain": [
       "Would you also like"
