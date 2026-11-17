@@ -74,7 +74,7 @@ classDiagram
 | R5 | Weights are grams in the catalogue and kg in the 3PL report. Keep units separate. | Catalogue weight is in grams; the 6 `SMX-` rows have NULL weight. | `catalog`, 3PL xlsx |
 | R6 | Customer PII stays out of prompts and outputs. | `customer_name` and `customer_phone` sit on `orders`. | `orders` |
 | R7 | Refund reasons can be safety-critical. | Reasons include "allergic - no ingredient list online". These go to escalation, not the standard refund flow (policy v3 point 6). | `refunds`, policy v3 txt |
-| R8 | An order marked `PARTIAL_REFUND` has a refund that supports it. | All 631 such orders have a refund row, but 126 of those refunds are REJECTED and 122 are PENDING. Flag the conflict; do not pick one. | `orders`, `refunds` |
+| R8 | An order marked `REFUNDED` or `PARTIAL_REFUND` has a refund record; `refunds` is authoritative. | All 1,310 refund-status orders have a refund row, but 516 are `REJECTED` or `PENDING` (`PARTIAL_REFUND`: 126 `REJECTED`, 122 `PENDING`; `REFUNDED`: 150 `REJECTED`, 118 `PENDING`). Per Jason Ho (17 Nov 2026), tell the customer the `refunds` status and date; put order-vs-refund mismatches with amounts in Staff mode / the staff list. | `orders`, `refunds` |
 
 ### Status vocabularies (observed)
 

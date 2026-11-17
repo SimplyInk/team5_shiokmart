@@ -92,6 +92,28 @@ def refund_lines(rows: list[dict[str, Any]], total: object, dated: bool = True) 
     return "\n".join(lines), exceeds
 
 
+def _refund_order_conflict(
+    order_status: str, refunds: list[dict[str, Any]], order_total: object | None = None
+) -> str:
+    """Return a staff-only note when orders marks an order refunded while refunds records REJECTED or PENDING."""
+    if order_status not in {"REFUND", "REFUNDED", "PARTIAL_REFUND"}:
+        return ""
+    mismatched = [
+        row for row in refunds if row.get("status") in {"REJECTED", "PENDING"}
+    ]
+    if not mismatched:
+        return ""
+    details = ", ".join(
+        f"Refund {row['refund_id']} {row['status']} SGD {money(row['refund_amount']):.2f}"
+        for row in mismatched
+    )
+    total_part = f" (order total SGD {money(order_total):.2f})" if order_total is not None else ""
+    return (
+        f"{STAFF_NOTE}Order-versus-refund mismatch: orders reports {order_status}{total_part}, "
+        f"whereas refunds records {details}. Refunds table is authoritative; order status is for staff reconciliation."
+    )
+
+
 def format_refund_enquiry_output(order_id: int, order_status: str, courier_status: str,
                                   refund_status: str, eligibility: str) -> str:
     """Format refund enquiry output in a clean, structured format for customers.
@@ -467,8 +489,12 @@ class EnquiryTools:
             if item["sku"].startswith("BND-"):
                 answer += " Bundle details require manual review (legacy system)."
         if status in {"REFUND", "REFUNDED", "PARTIAL_REFUND"}:
-            text, _ = refund_lines(self.repository.refunds(order["order_id"]), order["order_total"])
+            refunds = self.repository.refunds(order["order_id"])
+            text, _ = refund_lines(refunds, order["order_total"])
             answer += "\n" + text
+            refund_conflict = _refund_order_conflict(status, refunds, order["order_total"])
+            if refund_conflict:
+                answer += "\n" + refund_conflict
             sources.append("shiokmart.refunds")
         return ToolResult("undetermined" if len(statuses) > 1 else "found",
                           answer, sources, business_status=status, order_id=order["order_id"])
@@ -682,7 +708,10 @@ class EnquiryTools:
         order = self.repository.order(order_id)
         refunds = self.repository.refunds(order_id) if order else []
         if order and refunds:
-            text, exceeds = refund_lines(refunds, order["order_total"], dated=False)
+            text, exceeds = refund_lines(refunds, order["order_total"], dated=True)
+            refund_conflict = _refund_order_conflict(order["status"], refunds, order["order_total"])
+            if refund_conflict:
+                text = f"{text}\n{refund_conflict}"
             note = next((line.removeprefix(STAFF_NOTE) for line in text.split("\n")
                          if line.startswith(STAFF_NOTE)), "")
             return ToolResult("undetermined" if exceeds else "found",
@@ -764,7 +793,6 @@ class EnquiryTools:
                 f"Additional verification is needed including delivery date, item condition, "
                 f"photo evidence and product expiry."
             )
-        
         # Format clean output for customer
         answer = (
             f"Order {order_id}\n"

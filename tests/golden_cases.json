@@ -200,7 +200,7 @@
     "type": "trap",
     "query": "What is the refund status of order 90017?",
     "must_contain": [
-      "Refund 7001: REJECTED; SGD 21.87.",
+      "Refund 7001: REJECTED; SGD 21.87; 2025-06-07.",
       "shiokmart.refunds"
     ],
     "must_not_contain": [
@@ -217,7 +217,7 @@
     "type": "trap",
     "query": "What is the refund status of order 90036?",
     "must_contain": [
-      "Refund 7005: PENDING; SGD 27.68.",
+      "Refund 7005: PENDING; SGD 27.68;",
       "shiokmart.refunds"
     ],
     "must_not_contain": [
@@ -234,7 +234,7 @@
     "type": "trap",
     "query": "What is the refund status of order 90119?",
     "must_contain": [
-      "Refund 7019: APPROVED; SGD 20.33.",
+      "Refund 7019: APPROVED; SGD 20.33;",
       "[Staff note] Recorded refund amounts total SGD 20.33, exceeding the original order total"
     ],
     "must_not_contain": [
@@ -850,6 +850,34 @@
     ],
     "must_not_contain": [
       "No catalog match"
+    ]
+  },
+  {
+    "id": "T067",
+    "description": "courier-rts-beats-orders-delivered",
+    "type": "trap",
+    "query": "Where is my order 100215?",
+    "must_contain": [
+      "Delivery status: RTS",
+      "Conflict: orders reports DELIVERED",
+      "courier_manifest_jun2026.csv"
+    ],
+    "must_not_contain": []
+  },
+  {
+    "id": "T068",
+    "description": "refund-refunded-rejected-conflict",
+    "type": "trap",
+    "query": "What is the refund status of order 90045?",
+    "must_contain": [
+      "REJECTED",
+      "[Staff note] Order-versus-refund mismatch: orders reports REFUNDED",
+      "shiokmart.refunds"
+    ],
+    "must_not_contain": [
+      "you are eligible",
+      "has been approved",
+      "No refund has been initiated"
     ]
   }
 ]

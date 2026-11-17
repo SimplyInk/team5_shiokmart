@@ -97,7 +97,7 @@ class SourceAndToolEvals(unittest.TestCase):
             "refund_amount": Decimal("2.87"), "status": "REJECTED",
         }]
         result = self.tools.refund_enquiry_tool(100208, status_only=True)
-        self.assertEqual(result.answer, "Order 100208 refund status:\nRefund 7: REJECTED; SGD 2.87.")
+        self.assertEqual(result.answer, "Order 100208 refund status:\nRefund 7: REJECTED; SGD 2.87; 2026-06-07.")
         self.assertEqual(result.sources, ["shiokmart.orders", "shiokmart.refunds"])
 
     def test_refund_request_with_refund_record_shows_status_and_amount(self):
@@ -107,7 +107,7 @@ class SourceAndToolEvals(unittest.TestCase):
             "refund_amount": Decimal("2.87"), "status": "APPROVED",
         }]
         text = self.tools.refund_enquiry_tool(100208).render()
-        self.assertIn("Refund 7: APPROVED; SGD 2.87.", text)
+        self.assertIn("Refund 7: APPROVED; SGD 2.87; 2026-06-07.", text)
         for absent in ("No refund has been initiated", "Eligibility:", "Policy",
                        "require reconciliation"):
             self.assertNotIn(absent, text)
@@ -149,13 +149,65 @@ class SourceAndToolEvals(unittest.TestCase):
         self.assertIn(STAFF_NOTE + "Recorded refund amounts", result.render())    # staff view
         client = hide_staff_notes(result.render())
         self.assertNotIn("exceeding", client)
-        self.assertIn("Refund 2: APPROVED; SGD 6.01.", client)
+        self.assertIn("Refund 2: APPROVED; SGD 6.01; 2026-06-03.", client)
 
     def test_dump_refunded_status_looks_up_refunds(self):
         self.repo.order_row["status"] = "REFUNDED"
         result = self.tools.order_enquiry_tool(100208)
         self.assertIn(("refunds", 100208), self.repo.calls)
         self.assertIn("Order status: REFUNDED", result.render())
+
+    def test_order_refund_status_conflict(self):
+        self.repo.order_row["status"] = "REFUNDED"
+        self.repo.refund_rows = [{
+            "refund_id": 7007, "refund_date": "2025-06-05",
+            "refund_amount": Decimal("5.00"), "status": "REJECTED",
+        }]
+        result = self.tools.order_enquiry_tool(100208)
+        self.assertEqual(result.outcome, "found")
+        self.assertIn(
+            STAFF_NOTE + "Order-versus-refund mismatch: orders reports REFUNDED (order total SGD 10.00), "
+            "whereas refunds records Refund 7007 REJECTED SGD 5.00",
+            result.render(),
+        )
+        client = hide_staff_notes(result.render())
+        self.assertNotIn("Order-versus-refund mismatch", client)
+        self.assertIn("Refund 7007: REJECTED; SGD 5.00; 2025-06-05.", client)
+
+        self.repo.order_row["status"] = "PARTIAL_REFUND"
+        self.repo.refund_rows[0]["status"] = "PENDING"
+        result_pending = self.tools.order_enquiry_tool(100208)
+        self.assertEqual(result_pending.outcome, "found")
+        self.assertIn(
+            STAFF_NOTE + "Order-versus-refund mismatch: orders reports PARTIAL_REFUND",
+            result_pending.render(),
+        )
+
+        self.repo.refund_rows[0]["status"] = "APPROVED"
+        result_approved = self.tools.order_enquiry_tool(100208)
+        self.assertEqual(result_approved.outcome, "found")
+        self.assertNotIn("Order-versus-refund mismatch", result_approved.render())
+
+    def test_refund_enquiry_order_status_conflict(self):
+        self.repo.order_row["status"] = "REFUNDED"
+        self.repo.refund_rows = [{
+            "refund_id": 7007, "refund_date": "2025-06-05",
+            "refund_amount": Decimal("5.00"), "status": "REJECTED",
+        }]
+        result = self.tools.refund_enquiry_tool(100208)
+        self.assertEqual(result.outcome, "found")
+        self.assertIn(
+            STAFF_NOTE + "Order-versus-refund mismatch: orders reports REFUNDED (order total SGD 10.00), "
+            "whereas refunds records Refund 7007 REJECTED SGD 5.00",
+            result.render(),
+        )
+        client = hide_staff_notes(result.render())
+        self.assertNotIn("Order-versus-refund mismatch", client)
+        self.assertIn("Refund 7007: REJECTED; SGD 5.00; 2025-06-05.", client)
+
+        self.repo.refund_rows[0]["status"] = "APPROVED"
+        result_approved = self.tools.refund_enquiry_tool(100208)
+        self.assertNotIn("Order-versus-refund mismatch", result_approved.render())
 
     def test_refund_missing_record_not_invented(self):
         self.assertIn("No refund record", self.tools.refund_enquiry_tool(100208).render())
