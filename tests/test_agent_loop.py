@@ -53,6 +53,22 @@ class AgentToolsTests(unittest.TestCase):
         self.assertNotIn("v2 policy says 14-day", data["answer"])
         self.assertNotIn("handoff_reason", data)
 
+    def test_label_fact_for_an_smx_code_carries_the_alias_note(self):
+        """Track B label lookups skip _product_enquiry, so they must add the SMX alias note themselves."""
+        from shiokmart.verified_facts import LabelFact, LabelLookup
+
+        class HalalFact:
+            def lookup(self, asked_sku, asked_category):
+                return LabelLookup([LabelFact("A1", "CERTIFIED", "label_SM-1001.jpg", 1,
+                                              "2026-11-12", "2026-11-11.8")])
+
+        self.repo.product_rows = [{**self.repo.product_rows[0], "alias_of": "SMX-123"}]
+        tools = EnquiryTools(self.repo, sources_in(self.path), HalalFact())
+        by_name = {t.name: t for t in build_agent_tools(tools)[0]}
+        data = json.loads(by_name["get_label_fact"].invoke({"sku": "SMX-123", "category": "halal"}))
+        self.assertIn("(SM-1001)", data["answer"])
+        self.assertEqual(data["answer"].count("SMX-123 is the same product as SM-1001"), 1)
+
     def test_invalid_sku_returns_unavailable_instead_of_raising(self):
         raw = self.by_name["get_product"].invoke({"sku": "BAD-SKU"})
         data = json.loads(raw)
