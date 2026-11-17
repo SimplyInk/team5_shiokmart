@@ -78,9 +78,10 @@ class CommerceRepository:
     def products(self, query: str) -> list[dict[str, Any]]:
         """Find products by SKU, or by name (every word must appear in the name).
 
-        An exact SMX- SKU returns its own catalog row only. If exactly one SM- row
-        has the same name, its SKU is kept as ``label_twin`` (SMX- SKUs have no label
-        photo); the link is name-only and unconfirmed (docs/data/source-rules.md).
+        An exact SMX- SKU is an alias of its SM- twin (client ruling, 17 Nov): if exactly one
+        SM- row has the same name, that row is returned with ``alias_of`` set to the SMX- SKU, so
+        the answer uses the SM- price and label. With no twin, or several, the SMX- row itself is
+        returned rather than a guess.
         """
         columns = "sku, product_name, brand, unit_price, net_weight_g, storage_type, status"
         if re.fullmatch(r"SMX?-\d{3,6}", query, re.I):
@@ -89,9 +90,10 @@ class CommerceRepository:
                 same_name = self._query(
                     f"SELECT {columns} FROM catalog WHERE product_name = %s", (rows[0]["product_name"],)
                 )
-                twins = [row["sku"] for row in same_name if row["sku"].startswith("SM-")]
+                twins = [row for row in same_name if row["sku"].startswith("SM-")]
                 if len(twins) == 1:  # zero or several: no twin, rather than guess
-                    rows[0]["label_twin"] = twins[0]
+                    twins[0]["alias_of"] = query.upper()
+                    return twins
             return rows
         else:
             terms = re.findall(r"[\w'-]+(?:\.[\w'-]+)*", query)

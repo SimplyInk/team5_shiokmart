@@ -38,13 +38,17 @@
   },
   {
     "id": "T004",
-    "description": "storage-sources-disagree",
+    "description": "smx-storage-answered-from-sm-label",
     "type": "trap",
     "query": "How should I store SMX-612?",
     "must_contain": [
-      "disagree"
+      "Keep frozen",
+      "(SM-1025)"
     ],
-    "must_not_contain": []
+    "must_not_contain": [
+      "disagree",
+      "ambient"
+    ]
   },
   {
     "id": "T005",
@@ -571,36 +575,36 @@
   },
   {
     "id": "T050",
-    "description": "smx-price-own-row-twin-label",
+    "description": "smx-price-uses-sm-twin",
     "type": "trap",
     "query": "What is the price of SMX-612?",
     "must_contain": [
-      "(SMX-612)",
-      "SGD 11.74",
-      "this label is for SM-1025",
+      "(SM-1025)",
+      "SGD 13.04",
+      "SMX-612 is the same product as SM-1025",
       "label_SM-1025.jpg"
     ],
     "must_not_contain": [
-      "(SM-1025)",
-      "SGD 13.04"
+      "(SMX-612)",
+      "SGD 11.74",
+      "owe",
+      "difference"
     ]
   },
   {
     "id": "T051",
-    "description": "smx-storage-twin-label-disagrees",
+    "description": "smx-storage-says-same-product",
     "type": "trap",
     "query": "How should I store SMX-612?",
     "must_contain": [
-      "(SMX-612)",
-      "disagree",
-      "Catalog SMX-612: ambient",
-      "frozen",
-      "this label is for SM-1025",
+      "(SM-1025)",
+      "SMX-612 is the same product as SM-1025",
       "-18°C"
     ],
     "must_not_contain": [
-      "(SM-1025)",
-      "18 c"
+      "(SMX-612)",
+      "ambient",
+      "disagree"
     ]
   },
   {

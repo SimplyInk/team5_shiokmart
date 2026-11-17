@@ -459,48 +459,55 @@ class SourceAndToolEvals(unittest.TestCase):
         self.assertTrue(all(args == (100208,) for _, args in captured))
         self.assertTrue(all("customer_name" not in sql and "customer_phone" not in sql for sql, _ in captured))
 
-    def test_smx_query_keeps_own_row_and_names_sm_twin(self):
-        """Regression: "price of SMX-612" answered with SM-1025's row (the SM twin)."""
+    def test_smx_query_is_answered_as_its_sm_twin(self):
+        """Client ruling, 17 Nov: an SMX- code is an alias of its SM- twin (same product)."""
         repo = CommerceRepository()
         old = {**self.repo.product_rows[0], "sku": "SMX-123", "unit_price": Decimal("2.50")}
-        with patch.object(repo, "_query", side_effect=[[old], [self.repo.product_rows[0], old]]):
+        sm = dict(self.repo.product_rows[0])
+        with patch.object(repo, "_query", side_effect=[[old], [sm, old]]):
             rows = repo.products("SMX-123")
-        self.assertEqual([row["sku"] for row in rows], ["SMX-123"])
-        self.assertEqual(rows[0]["unit_price"], Decimal("2.50"))
-        self.assertEqual(rows[0]["label_twin"], "SM-1001")
+        self.assertEqual([row["sku"] for row in rows], ["SM-1001"])
+        self.assertEqual(rows[0]["unit_price"], Decimal("3.50"))  # the SM- price, not the stale SMX- one
+        self.assertEqual(rows[0]["alias_of"], "SMX-123")
 
-    def test_smx_without_sm_twin_has_no_label_twin(self):
+    def test_smx_without_sm_twin_keeps_its_own_row(self):
         repo = CommerceRepository()
         old = {**self.repo.product_rows[0], "sku": "SMX-123"}
         with patch.object(repo, "_query", side_effect=[[old], [old]]):
             rows = repo.products("SMX-123")
         self.assertEqual([row["sku"] for row in rows], ["SMX-123"])
-        self.assertNotIn("label_twin", rows[0])
+        self.assertNotIn("alias_of", rows[0])
 
     def test_smx_with_two_sm_name_matches_does_not_guess_twin(self):
         repo = CommerceRepository()
         old = {**self.repo.product_rows[0], "sku": "SMX-123"}
         sm_a, sm_b = self.repo.product_rows[0], {**self.repo.product_rows[0], "sku": "SM-1002"}
         with patch.object(repo, "_query", side_effect=[[old], [sm_a, sm_b, old]]):
-            self.assertNotIn("label_twin", repo.products("SMX-123")[0])
+            rows = repo.products("SMX-123")
+        self.assertEqual([row["sku"] for row in rows], ["SMX-123"])
+        self.assertNotIn("alias_of", rows[0])
 
-    def smx_row(self):
-        return {**self.repo.product_rows[0], "sku": "SMX-123", "unit_price": Decimal("2.50"),
-                "net_weight_g": None, "label_twin": "SM-1001"}
+    def alias_row(self):
+        return {**self.repo.product_rows[0], "alias_of": "SMX-123"}  # what products("SMX-123") returns
 
-    def test_smx_price_answer_uses_own_row_and_says_label_is_twins(self):
-        self.repo.product_rows = [self.smx_row()]
+    def test_smx_price_answer_uses_the_sm_price_and_says_same_product(self):
+        self.repo.product_rows = [self.alias_row()]
         (self.folder / "label_SM-1001.jpg").write_bytes(b"x")
         result = self.tools.product_enquiry_tool("SMX-123")
         text = result.render()
-        self.assertIn("(SMX-123)", text)
-        self.assertIn("SGD 2.50", text)
-        self.assertNotIn("SGD 3.50", text)
-        self.assertIn("this label is for SM-1001", text)
-        self.assertEqual((result.sku, result.image_sku), ("SMX-123", "SM-1001"))
+        self.assertIn("(SM-1001)", text)
+        self.assertIn("SGD 3.50", text)
+        self.assertIn("SMX-123 is the same product as SM-1001", text)
+        self.assertIn("The SM-1001 price and label apply", text)
+        self.assertEqual((result.sku, result.image_sku), ("SM-1001", "SM-1001"))
 
-    def test_smx_label_fact_reads_twin_label_and_says_so(self):
-        # Ported from the label-file version: the SM- twin's verified fact is read and cited.
+    def test_smx_answer_never_talks_about_a_price_difference(self):
+        self.repo.product_rows = [self.alias_row()]
+        text = self.tools.product_enquiry_tool("SMX-123").render().lower()
+        for word in ("owe", "difference", "stale", "promotion", "cheaper"):
+            self.assertNotIn(word, text)
+
+    def test_smx_label_fact_reads_the_sm_label_and_says_same_product(self):
         from shiokmart.verified_facts import LabelFact, LabelLookup
 
         class TwinFact:
@@ -511,16 +518,16 @@ class SourceAndToolEvals(unittest.TestCase):
                 return LabelLookup()
 
         tools = EnquiryTools(self.tools.repository, self.tools.sources, TwinFact())
-        self.repo.product_rows = [self.smx_row()]
+        self.repo.product_rows = [self.alias_row()]
         text = tools.product_enquiry_tool("SMX-123", read_label="halal").render()
-        self.assertIn("(SMX-123)", text)
+        self.assertIn("(SM-1001)", text)
         self.assertIn("non-halal", text.lower())
-        self.assertIn("this label is for SM-1001", text)
+        self.assertIn("SMX-123 is the same product as SM-1001", text)
         self.assertIn("label_SM-1001.jpg", text)
 
-    def test_sm_answer_has_no_twin_note(self):
+    def test_sm_answer_has_no_alias_note(self):
         (self.folder / "label_SM-1001.jpg").write_bytes(b"x")
-        self.assertNotIn("this label is for", self.tools.product_enquiry_tool("SM-1001").render())
+        self.assertNotIn("is the same product as", self.tools.product_enquiry_tool("SM-1001").render())
 
     def test_invalid_amounts(self):
         for amount in ("NaN", "-1", None, "not-money"):

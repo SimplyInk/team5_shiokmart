@@ -179,14 +179,14 @@ def date_note(value: object) -> str:
             "the date format is unclear)")
 
 
-def twin_note(row: dict[str, Any]) -> str:
-    """Say when a label belongs to the SM- twin of an SMX- product, not the product itself."""
-    twin = row.get("label_twin")
-    if not twin:
+def alias_note(row: dict[str, Any]) -> str:
+    """Say when the customer's SMX- code was answered as its SM- twin (client ruling, 17 Nov:
+    same product; the SM- price and label are the correct ones)."""
+    alias = row.get("alias_of")
+    if not alias:
         return ""
-    return (f"\nNote: this label is for {twin}, the same-name product. {row['sku']} has no label "
-            f"of its own, and the {row['sku']}/{twin} link is matched by name only (not confirmed "
-            f"by the client), so {row['sku']}'s pack may differ.")
+    return (f"Note: {alias} is the same product as {row['sku']}; the {alias} code came from our "
+            f"platform move. The {row['sku']} price and label apply.")
 
 
 class EnquiryTools:
@@ -230,6 +230,15 @@ class EnquiryTools:
                               "Several products match. Please pick one by SKU:\n" + names,
                               ["shiokmart.catalog"], candidates=candidates)
         row = products[0]
+        result = self._answer_row(row, query, batch, read_label)
+        note = alias_note(row)
+        if note and note not in result.answer:
+            result.answer += f"\n{note}"
+        return result
+
+    def _answer_row(self, row: dict[str, Any], query: str, batch: str,
+                    read_label: str | bool) -> ToolResult:
+        """Answer one product row: a label fact, stock, reviews, or the catalog summary."""
         topic = "label" if read_label is True else read_label
         if topic == "allergens":
             return self.label_allergens(row, batch)
@@ -256,22 +265,15 @@ class EnquiryTools:
         return self.with_image(ToolResult(outcome, answer, sources), row)
 
     def with_image(self, result: ToolResult, row: dict[str, Any]) -> ToolResult:
-        """Attach the product's label image; for an SMX- row, its SM- twin's, saying so."""
+        """Attach the product's label image and its citation."""
         result.sku = row["sku"]
-        label_sku = row.get("label_twin") or row["sku"]
-        image = self.sources.image_path(label_sku)
+        image = self.sources.image_path(row["sku"])
         if image:
             name = (str(image.relative_to(self.sources.config.image_dir))
                     if image.is_relative_to(self.sources.config.image_dir) else image.name)
             if name not in result.sources:
                 result.sources.append(name)
-            result.image_sku = label_sku
-        # The twin disclosure must show even when no photo file is on disk, so it is tied to a
-        # label citation in the answer (a verified fact for the SM- twin), not to the image.
-        cites_label = any(src.startswith("label_") for src in result.sources)
-        note = twin_note(row).strip() if cites_label else ""
-        if note and note not in result.answer:
-            result.answer += f"\n{note}"
+            result.image_sku = row["sku"]
         return result
 
     def label_fact(self, row: dict[str, Any], topic: str, batch: str = "") -> ToolResult:
@@ -285,7 +287,7 @@ class EnquiryTools:
         sku = row["sku"]
         title = f"{row['product_name']} ({sku})"
         try:
-            lookup = self.facts.lookup(row.get("label_twin") or sku, category)  # SMX- rows read their SM- twin's label
+            lookup = self.facts.lookup(sku, category)
         except SourceError as exc:
             answer = f"{title}\n{name}: {exc}"
             return self.with_image(ToolResult("error", answer, ["verified_facts"], sku=sku), row)
@@ -301,7 +303,7 @@ class EnquiryTools:
         if topic == "expiry" and len(values) == 1:
             answer += date_note(values[0])  # warn when the label date is ambiguous
         if topic == "storage":
-            # Compare the label with the catalog and any hidden SMX- twin of this product.
+            # Compare the label with the catalog (and any SMX- twin listed on a name search).
             catalog = [(row["sku"], row["storage_type"])] + [
                 (t["sku"], t["storage_type"]) for t in row.get("twins", [])]
             # More than one kind (e.g. frozen and ambient) means the sources conflict:
@@ -325,7 +327,7 @@ class EnquiryTools:
         sections, sources, found = [], [], False
         for topic, name in (("allergens_contains", "Contains"), ("allergens_may_contain", "May contain")):
             try:
-                lookup = self.facts.lookup(row.get("label_twin") or sku, LABEL_CATEGORY[topic])
+                lookup = self.facts.lookup(sku, LABEL_CATEGORY[topic])
             except SourceError as exc:
                 return self.with_image(ToolResult("error", f"{title}\nAllergens: {exc}", ["verified_facts"], sku=sku), row)
             if batch:
@@ -345,7 +347,7 @@ class EnquiryTools:
         """Add a storage conflict to a plain product answer when the product name, the verified label
         storage line and the catalog do not agree. Nothing is added when they agree."""
         try:
-            lookup = self.facts.lookup(row.get("label_twin") or row["sku"], "storage")
+            lookup = self.facts.lookup(row["sku"], "storage")
         except SourceError:
             return answer + "\nI couldn't check the label storage line right now.", sources
         if not lookup.facts:

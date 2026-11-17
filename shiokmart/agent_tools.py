@@ -112,7 +112,7 @@ def build_agent_tools(services: EnquiryTools) -> tuple[list[BaseTool], list[dict
 
     @tool(args_schema=GetProductArgs)
     def get_product(sku: str) -> str:
-        """Get catalog details (price, weight, storage, status, twin disclosure) for one exact SKU."""
+        """Get catalog details (price, weight, storage, status, SMX alias note) for one exact SKU."""
         try:
             res = services.product_enquiry_tool(sku.upper(), confirmed=True, read_label="")
             return _record("get_product", res)

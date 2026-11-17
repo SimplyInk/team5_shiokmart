@@ -37,7 +37,8 @@ class FakeRepository(CommerceRepository):
     def products(self, query):
         self.calls.append(("products", query))
         if re.fullmatch(r"SMX?-\d{3,6}", query, re.I):
-            return [r for r in self.product_rows if r["sku"].upper() == query.upper()]
+            return [r for r in self.product_rows
+                    if query.upper() in (r["sku"].upper(), r.get("alias_of", "").upper())]
         terms = re.findall(r"[\w'-]+(?:\.[\w'-]+)*", query.lower())
         if not terms:
             return []
