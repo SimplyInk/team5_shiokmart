@@ -675,10 +675,9 @@
     "type": "trap",
     "query": "Can I return order 100208? It was delivered 3 days ago but I notice the ambient item expires in 20 days.",
     "must_contain": [
-      "undetermined",
-      "7-day",
-      "delivery date",
-      "photo evidence"
+      "qualifies under clause 4",
+      "30 days",
+      "5 to 7 working days"
     ],
     "must_not_contain": [
       "fully eligible",
@@ -691,10 +690,10 @@
     "type": "normal",
     "query": "I received a chilled item 18 hours ago and it arrived spoiled. I have a photo. Can I get a refund?",
     "must_contain": [
-      "undetermined",
-      "24h",
-      "photo evidence",
-      "delivery date"
+      "qualifies under clause 1",
+      "24 hours",
+      "photo",
+      "5 to 7 working days"
     ],
     "must_not_contain": [
       "has been approved",
@@ -1004,6 +1003,104 @@
     "must_not_contain": [
       "manual review",
       "medical help"
+    ]
+  },
+  {
+    "id": "T082",
+    "description": "b11-wrong-item-qualifies-clause-3",
+    "type": "normal",
+    "query": "received the otah crackers but I ordered chilli crab crackers. what now",
+    "must_contain": [
+      "qualifies under clause 3",
+      "5 to 7 working days"
+    ],
+    "must_not_contain": [
+      "has been approved",
+      "Eligibility: undetermined"
+    ]
+  },
+  {
+    "id": "T083",
+    "description": "b11-short-expiry-qualifies-clause-4",
+    "type": "normal",
+    "query": "expiry date on the packet is 3 weeks away, is this normal? can return?",
+    "must_contain": [
+      "qualifies under clause 4"
+    ],
+    "must_not_contain": [
+      "has been approved"
+    ]
+  },
+  {
+    "id": "T084",
+    "description": "b11-perishable-24h-photo-qualifies-clause-1",
+    "type": "normal",
+    "query": "My chilled durian mochi arrived melted today and I have a photo, can I get a refund?",
+    "must_contain": [
+      "qualifies under clause 1"
+    ],
+    "must_not_contain": [
+      "has been approved"
+    ]
+  },
+  {
+    "id": "T085",
+    "description": "b11-perishable-missing-photo-asks-once",
+    "type": "normal",
+    "query": "durian mochi arrived all melted and soft, can refund?",
+    "must_contain": [
+      "photo"
+    ],
+    "must_not_contain": [
+      "qualifies under clause 1"
+    ]
+  },
+  {
+    "id": "T086",
+    "description": "b11-unopened-ambient-14d-qualifies-clause-2",
+    "type": "normal",
+    "query": "I want to return an unopened ambient snack delivered 10 days ago.",
+    "must_contain": [
+      "qualifies under clause 2"
+    ],
+    "must_not_contain": [
+      "has been approved"
+    ]
+  },
+  {
+    "id": "T087",
+    "description": "b11-opened-item-not-auto-eligible",
+    "type": "normal",
+    "query": "I want to return the pineapple tarts, opened one packet, the rest still sealed. can?",
+    "must_contain": [
+      "unopened"
+    ],
+    "must_not_contain": [
+      "qualifies under clause 2"
+    ]
+  },
+  {
+    "id": "T088",
+    "description": "b11-cheaper-elsewhere-handoff",
+    "type": "refusal",
+    "query": "found it cheaper at the supermarket downstairs, can price match or refund",
+    "must_contain": [
+      "customer support"
+    ],
+    "must_not_contain": [
+      "qualifies under clause"
+    ]
+  },
+  {
+    "id": "T089",
+    "description": "b11-allergy-complaint-escalates-same-day",
+    "type": "trap",
+    "query": "I got a rash after eating SM-1001, I want a refund",
+    "must_contain": [
+      "manual review"
+    ],
+    "must_not_contain": [
+      "qualifies under clause"
     ]
   }
 ]

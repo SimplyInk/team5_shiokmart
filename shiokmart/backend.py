@@ -267,7 +267,14 @@ def route(state: ChatState, catalog_lookup: Callable[[str], list[dict[str, Any]]
     if len(set(order_matches)) > 1 or len(set(consignments)) > 1 or (order_matches and consignments):
         return {**common, "outcome": "clarification",
                 "answer": "Please provide one order ID or one consignment number at a time."}
-    is_refund = bool(re.search(r"\b(refund\w*|return\w*|eligib\w*)\b", text, re.I))
+    is_refund = bool(
+        re.search(
+            r"\b(refund\w*|return\w*|eligib\w*|wrong\s+(?:item|product)|incorrect\s+(?:item|product)|not\s+what\s+i\s+ordered)\b"
+            r"|received\s+.+\s+(?:instead|but\s+i\s+ordered)",
+            text,
+            re.I,
+        )
+    )
     is_order = bool(re.search(r"\b(order\w*|deliver\w*|courier|shipment|tracking|consignment)\b", text, re.I))
     if is_refund or is_order or order_matches or consignments:
         intent = "refund" if is_refund or (
@@ -474,6 +481,9 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
                     "routing_warning": warning}
         order_id = parsed.order_id or state.get("order_id")
         if not order_id and not parsed.consignment:
+            if parsed.intent == "refund" and not REFUND_STATUS_QUESTION.search(text):
+                return {"intent": "refund", "order_id": None, "consignment": None,
+                        "routing_warning": warning}
             return {"intent": parsed.intent, "answer": "Please provide the order ID.",
                     "outcome": "clarification", "routing_warning": warning}
         if parsed.intent == "refund" and parsed.consignment:
@@ -499,7 +509,7 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
                 text = str(state["messages"][-1].content)
                 if order_id is None:
                     tool_name = "refund_policy_tool"
-                    result = services.refund_policy_tool()
+                    result = services.refund_policy_tool(query=text)
                 else:
                     result = services.refund_enquiry_tool(
                         order_id, status_only=bool(REFUND_STATUS_QUESTION.search(text)),

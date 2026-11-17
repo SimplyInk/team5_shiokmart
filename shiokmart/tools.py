@@ -651,9 +651,248 @@ class EnquiryTools:
             pass
         return "ambient"
 
-    def refund_policy_tool(self) -> ToolResult:
-        """Explain the supplied policy without inventing an order or deciding eligibility."""
+    @staticmethod
+    def _refund_processing_line(channel: str | None = None) -> str:
+        """Return the channel-appropriate refund processing timeline."""
+        ch = (channel or "").strip().upper()
+        if ch in {"SHOPEE", "LAZADA"}:
+            return f"{ch.title()} orders follow the platform's refund timeline instead of ShiokMart's 5 to 7 working days."
+        return "CS will process it to your original payment method within 5 to 7 working days."
+
+    def _evaluate_refund_scenario(
+        self,
+        query: str,
+        channel: str | None = None,
+        items: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any] | None:
+        """Evaluate clear-cut refund scenarios against returns policy clauses (v3 + v2 14-day window)."""
+        if not query or not query.strip():
+            return None
+        q = query.lower()
+        timeline = self._refund_processing_line(channel)
+
+        # Clause 6: Allergy-related complaints always escalate to management SAME DAY.
+        if re.search(r"\b(allerg\w*|reaction|anaphyl\w*|rash|swelling|hives)\b", q):
+            return {
+                "outcome": "escalate_management",
+                "answer": (
+                    "Allergy-related complaints are escalated to ShiokMart management for SAME DAY review "
+                    "and are not handled through the standard refund flow. "
+                    "Please contact support@shiokmart.sg or WhatsApp (number on the website), "
+                    "Mon to Sat 09:00 to 18:00 (closed on public holidays)."
+                ),
+                "handoff_reason": "Allergy-related complaint requires SAME DAY management escalation (clause 6).",
+                "missing_fields": [],
+            }
+
+        # Out of policy: cheaper elsewhere / price match.
+        if re.search(r"\b(cheaper|price\s*match|lower\s*price|supermarket\s+downstairs)\b", q):
+            return {
+                "outcome": "undetermined",
+                "answer": (
+                    "We do not offer price matching or refunds for items found cheaper elsewhere. "
+                    "Please contact customer support (support@shiokmart.sg or WhatsApp, Mon to Sat 09:00 to 18:00, "
+                    "closed on public holidays) if you would like to speak with our team."
+                ),
+                "handoff_reason": "Price match / cheaper elsewhere is not covered by the returns policy.",
+                "missing_fields": [],
+            }
+
+        # Clause 3: Wrong item sent -> full refund + redelivery, no return needed.
+        if re.search(
+            r"\b(wrong\s+(?:item|product)|incorrect\s+(?:item|product)|not\s+what\s+i\s+ordered)\b"
+            r"|received\s+.+\s+(?:instead|but\s+i\s+ordered)",
+            q,
+        ):
+            return {
+                "outcome": "eligible",
+                "answer": (
+                    "This qualifies under clause 3 of our returns policy (wrong item sent: "
+                    f"full refund and redelivery, no return needed); {timeline}"
+                ),
+                "handoff_reason": "Qualifies under clause 3 (wrong item sent).",
+                "missing_fields": [],
+            }
+
+        # Determine storage category from order items if available, else from query keywords.
+        storage = "ambient"
+        if items:
+            item_storages = [self._get_item_storage(item) for item in items if item.get("sku")]
+            if any(s in {"frozen", "chilled"} for s in item_storages):
+                storage = next(s for s in item_storages if s in {"frozen", "chilled"})
+        elif re.search(r"\b(mochi|frozen|chilled|ice\s*cream|refrigerat\w*|milk|yogurt)\b", q):
+            storage = "chilled"
+        is_perishable = storage in {"chilled", "frozen"}
+
+        # Clause 4: Expiry on delivery (< 30 days ambient, < 14 days chilled/frozen).
+        if re.search(r"\b(expir\w*|best\s*before|use\s*by)\b", q):
+            threshold = 14 if is_perishable else 30
+            storage_label = "chilled/frozen" if is_perishable else "ambient"
+            days_remaining: int | None = None
+            m_days = re.search(r"\b(\d+)\s*days?\b", q)
+            m_weeks = re.search(r"\b(\d+)\s*weeks?\b", q)
+            m_months = re.search(r"\b(\d+)\s*months?\b", q)
+            if m_days:
+                days_remaining = int(m_days.group(1))
+            elif m_weeks:
+                days_remaining = int(m_weeks.group(1)) * 7
+            elif m_months:
+                days_remaining = int(m_months.group(1)) * 30
+            elif re.search(r"\b(already\s+expired|expired\s+food|sold\s+me\s+expired)\b", q):
+                days_remaining = 0
+
+            if days_remaining is not None:
+                if days_remaining < threshold:
+                    return {
+                        "outcome": "eligible",
+                        "answer": (
+                            f"This qualifies under clause 4 of our returns policy (expiry on delivery under "
+                            f"{threshold} days for {storage_label}); {timeline}"
+                        ),
+                        "handoff_reason": f"Qualifies under clause 4 (expiry < {threshold} days for {storage_label}).",
+                        "missing_fields": [],
+                    }
+                return {
+                    "outcome": "ineligible",
+                    "answer": (
+                        "Items with expiry meeting our minimum threshold on delivery (at least 30 days for ambient, "
+                        "14 days for chilled/frozen) do not qualify under clause 4. "
+                        "Please contact customer support if there is another issue."
+                    ),
+                    "handoff_reason": "Expiry meets policy minimum threshold.",
+                    "missing_fields": [],
+                }
+            return {
+                "outcome": "undetermined",
+                "answer": (
+                    "Under clause 4 of our returns policy, items with under 30 days expiry on delivery (ambient) "
+                    "or under 14 days (chilled/frozen) qualify for a full refund. "
+                    "Please share the best-before date on the pack and your delivery date so we can check."
+                ),
+                "handoff_reason": "Expiry date or delivery date missing for clause 4 check.",
+                "missing_fields": ["batch_expiry", "delivery_date"],
+            }
+
+        # Perishable change of mind -> hand off to a person.
+        if is_perishable and re.search(r"\b(change[d]?\s+of\s+mind|don'?t\s+want|do\s+not\s+want|no\s+longer\s+want)\b", q):
+            return {
+                "outcome": "undetermined",
+                "answer": (
+                    "Change-of-mind returns on perishable (chilled/frozen) items are not covered automatically. "
+                    "Please contact customer support (support@shiokmart.sg or WhatsApp, Mon to Sat 09:00 to 18:00, "
+                    "closed on public holidays) for assistance."
+                ),
+                "handoff_reason": "Change of mind on a perishable item requires manual review.",
+                "missing_fields": [],
+            }
+
+        # Clause 1: Perishable melted or damaged within 24h with photo.
+        if re.search(r"\b(melt\w*|soft|spoil\w*|rotten|thawed|warm|cold\s*chain)\b", q) or (
+            is_perishable and re.search(r"\b(damag\w*|defect\w*)\b", q)
+        ):
+            has_photo = bool(re.search(r"\b(photo|picture|pic|image|attached)\b", q)) and not bool(
+                re.search(r"\b(no\s+photo|without\s+(?:a\s+)?photo|don'?t\s+have\s+(?:a\s+)?photo)\b", q)
+            )
+            m_ago = re.search(r"\b(\d+)\s*days?\s*ago\b", q)
+            over_24h = bool(m_ago and int(m_ago.group(1)) > 1)
+            if over_24h:
+                return {
+                    "outcome": "undetermined",
+                    "answer": (
+                        "Under clause 1 of our returns policy, melted or damaged perishables qualify only when "
+                        "reported within 24 hours of delivery with a photo. "
+                        "Please contact customer support to review your case."
+                    ),
+                    "handoff_reason": "Perishable issue reported outside 24-hour window.",
+                    "missing_fields": [],
+                }
+            if has_photo:
+                return {
+                    "outcome": "eligible",
+                    "answer": (
+                        "This qualifies under clause 1 of our returns policy (perishable item arrived melted or "
+                        f"damaged, reported within 24 hours with a photo); {timeline}"
+                    ),
+                    "handoff_reason": "Qualifies under clause 1 (perishable within 24h with photo).",
+                    "missing_fields": [],
+                }
+            return {
+                "outcome": "undetermined",
+                "answer": (
+                    "Under clause 1 of our returns policy, melted or damaged perishables qualify if reported within "
+                    "24 hours of delivery with a photo. Please share a photo of the item (or contact customer support "
+                    "if you don't have one)."
+                ),
+                "handoff_reason": "Photo evidence required for clause 1 perishable check.",
+                "missing_fields": ["photo_evidence"],
+            }
+
+        # Clause 2 (with v2 14-day override): Unopened ambient item inside 14-day window.
+        if re.search(r"\b(unopened|sealed|opened|return|change[d]?\s+of\s+mind)\b", q):
+            if re.search(r"\bopened\b", q) and not re.search(r"\bunopened\b", q):
+                return {
+                    "outcome": "undetermined",
+                    "answer": (
+                        "Under clause 2 of our returns policy, ambient items must be unopened to qualify for a return. "
+                        "Opened items are not eligible automatically; please contact customer support."
+                    ),
+                    "handoff_reason": "Opened item is not covered by automatic ambient return.",
+                    "missing_fields": [],
+                }
+            if re.search(r"\bunopened\b", q):
+                m_days = re.search(r"\b(\d+)\s*days?\b", q)
+                if m_days:
+                    days_since = int(m_days.group(1))
+                    if days_since <= 14:
+                        return {
+                            "outcome": "eligible",
+                            "answer": (
+                                "This qualifies under clause 2 of our returns policy (14-day return window for "
+                                f"unopened ambient items); {timeline}"
+                            ),
+                            "handoff_reason": "Qualifies under clause 2 (unopened ambient within 14 days).",
+                            "missing_fields": [],
+                        }
+                    return {
+                        "outcome": "ineligible",
+                        "answer": (
+                            "This is outside the 14-day return window for unopened ambient items. "
+                            "Please contact customer support if you need further assistance."
+                        ),
+                        "handoff_reason": "Outside 14-day return window.",
+                        "missing_fields": [],
+                    }
+                return {
+                    "outcome": "undetermined",
+                    "answer": (
+                        "Unopened ambient items qualify under clause 2 within 14 days of delivery. "
+                        "When was your order delivered?"
+                    ),
+                    "handoff_reason": "Delivery date needed for 14-day window check.",
+                    "missing_fields": ["delivery_date"],
+                }
+
+        return None
+
+    def refund_policy_tool(self, query: str = "") -> ToolResult:
+        """Explain the supplied policy or evaluate a clear scenario without inventing an order."""
         policy = self.sources.policy()
+        sources = [f"{policy['source']} (sha256 {policy['version']})"]
+        scenario = self._evaluate_refund_scenario(query)
+        if scenario is not None:
+            answer = (
+                f"{scenario['answer']}\n"
+                "Policy source: returns policy.\n"
+                + self._refund_policy_reference(policy)
+            )
+            return ToolResult(
+                scenario["outcome"],
+                answer,
+                sources,
+                business_status=scenario["outcome"],
+                missing_fields=scenario["missing_fields"],
+                handoff_reason=scenario["handoff_reason"],
+            )
         answer = (
             "Eligibility: undetermined. Manual review is needed.\n"
             "Please provide the order ID to check refund records, delivery date, "
@@ -664,7 +903,7 @@ class EnquiryTools:
         )
         return ToolResult(
             "undetermined", answer,
-            [f"{policy['source']} (sha256 {policy['version']})"],
+            sources,
             missing_fields=["order_id", "delivery_date", "report_date", "item_condition",
                             "photo_evidence", "batch_expiry"],
         )
@@ -744,6 +983,26 @@ class EnquiryTools:
                 order_id=order_id
             )
         
+        # Clause 6: Allergy-related complaints always escalate to management SAME DAY.
+        early_scenario = self._evaluate_refund_scenario(query, channel=order.get("channel"))
+        if early_scenario is not None and early_scenario["outcome"] == "escalate_management":
+            answer = (
+                f"Order {order_id}\n"
+                f"Order Status: {status}\n\n"
+                f"{early_scenario['answer']}\n"
+                "Policy source: returns policy.\n\n"
+            )
+            if not status_only:
+                answer += self._refund_policy_reference(policy)
+            return ToolResult(
+                early_scenario["outcome"],
+                answer,
+                sources,
+                business_status=early_scenario["outcome"],
+                order_id=order_id,
+                handoff_reason=early_scenario["handoff_reason"],
+            )
+
         # NEW: Check courier status for June orders (Layer 2) - only if order status is valid
         courier_check = self._check_courier_status(courier)
         if courier_check["outcome"] != "proceed":
@@ -783,6 +1042,29 @@ class EnquiryTools:
                 outcome = "ineligible"
                 reason = "The required delivered-order / delivered-or-lost-claim courier condition is not met."
         else:
+            items = self.repository.items(order_id) if hasattr(self.repository, "items") else []
+            scenario = self._evaluate_refund_scenario(query, channel=order.get("channel"), items=items)
+            if scenario is not None:
+                answer = (
+                    f"Order {order_id}\n"
+                    f"Order Status: {status}\n"
+                    f"Courier Status: {courier_status_display}\n"
+                    f"Refund Status: None. {text}\n"
+                    f"Eligibility: {scenario['outcome']}\n\n"
+                    f"{scenario['answer']}\n"
+                    "Policy source: returns policy.\n\n"
+                )
+                if not status_only:
+                    answer += self._refund_policy_reference(policy)
+                return ToolResult(
+                    scenario["outcome"],
+                    answer,
+                    sources,
+                    business_status=scenario["outcome"],
+                    order_id=order_id,
+                    missing_fields=scenario["missing_fields"],
+                    handoff_reason=scenario["handoff_reason"],
+                )
             reason = (
                 "The delivery-status condition is met, but final eligibility is undetermined. "
                 f"Additional verification is needed including delivery date, item condition, "

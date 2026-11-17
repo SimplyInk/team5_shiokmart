@@ -580,3 +580,58 @@ class SourceAndToolEvals(unittest.TestCase):
         local = self.sources.__class__(settings)
         res = local.reviews("SM-1034", query="prawn", limit=3, label_allergen_text=lambda sku: "prawn crackers")
         self.assertNotIn("WARNING", res["text"])
+
+    def test_b11_clear_cases_qualify_under_clause_and_channel(self):
+        # Clause 3: wrong item on APP -> 5 to 7 working days
+        res_wrong = self.tools.refund_enquiry_tool(100208, query="I received the wrong item")
+        self.assertEqual(res_wrong.outcome, "eligible")
+        self.assertIn("qualifies under clause 3", res_wrong.answer)
+        self.assertIn("5 to 7 working days", res_wrong.answer)
+        self.assertNotIn("approved", res_wrong.answer.lower())
+
+        # Clause 3: wrong item on SHOPEE -> platform timeline
+        self.repo.order_row["channel"] = "SHOPEE"
+        res_shopee = self.tools.refund_enquiry_tool(100208, query="I received the wrong item")
+        self.assertEqual(res_shopee.outcome, "eligible")
+        self.assertIn("Shopee orders follow the platform's refund timeline", res_shopee.answer)
+        self.repo.order_row["channel"] = "APP"
+
+        # Clause 4: expiry < 30 days ambient (3 weeks = 21 days)
+        res_exp = self.tools.refund_policy_tool(query="expiry date on the packet is 3 weeks away, can return?")
+        self.assertEqual(res_exp.outcome, "eligible")
+        self.assertIn("qualifies under clause 4", res_exp.answer)
+
+        # Clause 1: perishable melted within 24h with photo
+        res_perish = self.tools.refund_policy_tool(
+            query="My chilled durian mochi arrived melted today and I have a photo"
+        )
+        self.assertEqual(res_perish.outcome, "eligible")
+        self.assertIn("qualifies under clause 1", res_perish.answer)
+
+        # Clause 2 (v2 14-day window): unopened ambient within 14 days
+        res_amb = self.tools.refund_enquiry_tool(
+            100208, query="Can I return this? It is unopened and delivered 10 days ago"
+        )
+        self.assertEqual(res_amb.outcome, "eligible")
+        self.assertIn("qualifies under clause 2", res_amb.answer)
+
+    def test_b11_handoff_and_missing_fact_cases(self):
+        # Missing photo for perishable
+        res_nophoto = self.tools.refund_policy_tool(query="durian mochi arrived all melted and soft, can refund?")
+        self.assertEqual(res_nophoto.outcome, "undetermined")
+        self.assertIn("photo", res_nophoto.answer.lower())
+
+        # Cheaper elsewhere
+        res_cheaper = self.tools.refund_policy_tool(query="found it cheaper at the supermarket downstairs, can refund")
+        self.assertEqual(res_cheaper.outcome, "undetermined")
+        self.assertIn("customer support", res_cheaper.answer.lower())
+
+        # Change of mind on perishable
+        res_com = self.tools.refund_policy_tool(query="changed my mind on the frozen durian mochi, want refund")
+        self.assertEqual(res_com.outcome, "undetermined")
+        self.assertIn("customer support", res_com.answer.lower())
+
+        # Allergy complaint -> SAME DAY management escalation
+        res_allergy = self.tools.refund_enquiry_tool(100208, query="I had an allergic reaction, I want a refund")
+        self.assertEqual(res_allergy.outcome, "escalate_management")
+        self.assertIn("SAME DAY", res_allergy.answer)

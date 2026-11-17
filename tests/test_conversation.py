@@ -207,14 +207,23 @@ class ConversationEvals(unittest.TestCase):
     def test_refund_without_order_explains_policy_without_database_lookup(self):
         """REF003/REF004: missing IDs do not prevent grounded policy guidance."""
         result = self.turn("My chilled item spoiled. I have a photo. Can I get a refund?")
-        self.assertEqual(result["outcome"], "undetermined")
+        self.assertEqual(result["outcome"], "eligible")
         self.assertEqual(result["tool_name"], "refund_policy_tool")
-        self.assertIn("24h with photo evidence", result["answer"])
-        self.assertIn("order ID", result["answer"])
+        self.assertIn("qualifies under clause 1", result["answer"])
+        self.assertIn("24 hours with a photo", result["answer"])
         self.assertIn("sha256", result["answer"])
         self.assertFalse(self.repo.calls)
         self.assertIsNone(result["order_id"])
         self.assertNotIn("Pending Review", result["answer"])
+
+    def test_wrong_item_without_order_id_qualifies_under_clause_3(self):
+        """T082 (B11): wrong-item complaint without order ID routes to clause 3 policy."""
+        result = self.turn("received the otah crackers but I ordered chilli crab crackers. what now")
+        self.assertEqual(result["outcome"], "eligible")
+        self.assertEqual(result["tool_name"], "refund_policy_tool")
+        self.assertIn("qualifies under clause 3", result["answer"])
+        self.assertIn("5 to 7 working days", result["answer"])
+        self.assertFalse(self.repo.calls)
 
     def test_refund_without_order_reports_missing_policy(self):
         """Policy guidance must not invent rules when the policy cannot be read."""
