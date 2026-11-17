@@ -133,13 +133,18 @@ class GoldenCitationCheck(unittest.TestCase):
     """Negative tests for the citation check itself. Uses the live database for the expected rows."""
 
     def test_answer_with_both_citations_passes(self):
-        answer = ("Halal: batch A3579: Halal certified.\n\nStorage: batch A3579: Store in cool dry place.\n\n"
-                  "Sources: label_SM-1001.jpg · decision 67 · 2026-11-11; label_SM-1001.jpg · decision 72 · 2026-11-11")
+        halal = expected_citations("SM-1001", "halal")
+        storage = expected_citations("SM-1001", "storage")
+        answer = (
+            "Halal: batch A3579: Halal certified.\n\nStorage: batch A3579: Store in cool dry place.\n\n"
+            f"Sources: {'; '.join(halal + storage)}"
+        )
         self.assertEqual(missing_citations(answer, "SM-1001", "halal"), [])
         self.assertEqual(missing_citations(answer, "SM-1001", "storage"), [])
 
     def test_storage_only_answer_fails_halal_citation(self):
-        answer = "Storage: batch A3579: Store in cool dry place.\n\nSources: label_SM-1001.jpg · decision 72 · 2026-11-11"
+        storage = expected_citations("SM-1001", "storage")
+        answer = f"Storage: batch A3579: Store in cool dry place.\n\nSources: {'; '.join(storage)}"
         self.assertEqual(missing_citations(answer, "SM-1001", "storage"), [])
         self.assertNotEqual(missing_citations(answer, "SM-1001", "halal"), [])
 
@@ -155,7 +160,7 @@ class GoldenCitationCheck(unittest.TestCase):
         self.assertNotEqual(missing_citations("Halal: certified.", "SM-1001", "halal"), [])
 
     def test_wrong_decision_number_fails(self):
-        answer = "Halal: certified.\n\nSources: label_SM-1001.jpg · decision 4 · 2026-11-12"
+        answer = "Halal: certified.\n\nSources: label_SM-1001.jpg · decision 0 · 1999-01-01"
         self.assertNotEqual(missing_citations(answer, "SM-1001", "halal"), [])
 
     def test_category_without_decision_refuses_to_pass(self):
