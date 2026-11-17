@@ -13,11 +13,11 @@ from unittest.mock import patch
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 
-from shiokmart.agent_loop import agent_loop_enabled, run_agent_turn
+from shiokmart.agent_loop import _aggregate_metadata, _fallback_answer, agent_loop_enabled, run_agent_turn
 from shiokmart.agent_tools import build_agent_tools
 from shiokmart.backend import build_chatbot, safe_message
 from shiokmart.fact_checker import check_facts
-from shiokmart.tools import EnquiryTools
+from shiokmart.tools import EnquiryTools, ToolResult
 from tests.conftest import FakeRepository, sources_in
 
 
@@ -138,6 +138,31 @@ class FactCheckerTests(unittest.TestCase):
         )
         self.assertFalse(res2.passed)
         self.assertIn("contradicted halal status", res2.unsupported)
+
+    def test_cross_entity_amount_and_catalog_only_halal_rejected(self):
+        two_skus = [
+            {
+                "outcome": "found",
+                "answer": "Demo Snack (SM-1001) Price: SGD 3.50. Sources: shiokmart.catalog",
+                "sources": ["shiokmart.catalog"],
+                "sku": "SM-1001",
+                "order_id": None,
+            },
+            {
+                "outcome": "found",
+                "answer": "Other Snack (SM-1002) Price: SGD 5.00. Sources: shiokmart.catalog",
+                "sources": ["shiokmart.catalog"],
+                "sku": "SM-1002",
+                "order_id": None,
+            },
+        ]
+        res1 = check_facts("SM-1001 is SGD 5.00. Sources: shiokmart.catalog", two_skus)
+        self.assertFalse(res1.passed)
+        self.assertIn("mismatched amount SGD 5.00", res1.unsupported)
+
+        res2 = check_facts("SM-1001 is halal certified. Sources: shiokmart.catalog", two_skus[:1])
+        self.assertFalse(res2.passed)
+        self.assertIn("ungrounded halal claim (no verified label source)", res2.unsupported)
 
 
 class _FakeBoundLLM:
@@ -288,3 +313,20 @@ class AgentLoopTests(unittest.TestCase):
         with closing(sqlite3.connect(trace_db)) as conn:
             status = conn.execute("SELECT status FROM llm_calls WHERE id=?", (call_id,)).fetchone()[0]
         self.assertEqual(status, "reserved")
+
+    def test_aggregate_metadata_and_single_sources_footer(self):
+        log_ineligible = [{"tool": "get_refund_records", "result": ToolResult("ineligible", "Not eligible", ["shiokmart.refunds"])}]
+        self.assertEqual(_aggregate_metadata(log_ineligible)["outcome"], "ineligible")
+
+        log_error = [{"tool": "get_label_fact", "result": ToolResult("error", "OCR error", [])}]
+        self.assertEqual(_aggregate_metadata(log_error)["outcome"], "error")
+
+        log_mixed = [
+            {"tool": "get_product", "result": ToolResult("found", "Demo Snack (SM-1001)", ["shiokmart.catalog"], sku="SM-1001")},
+            {"tool": "get_label_fact", "result": ToolResult("error", "OCR error", ["images/product_labels/label_SM-1001.jpg"], sku="SM-1001")},
+        ]
+        self.assertEqual(_aggregate_metadata(log_mixed)["outcome"], "undetermined")
+        fb, _ = _fallback_answer(log_mixed)
+        self.assertEqual(fb.count("\n\nSources: "), 1)
+        self.assertIn("Demo Snack (SM-1001)", fb)
+        self.assertIn("OCR error", fb)

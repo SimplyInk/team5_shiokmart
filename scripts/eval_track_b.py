@@ -27,8 +27,15 @@ from shiokmart.guardrails import input_guard  # noqa: E402
 DATASET = REPO / "tests" / "eval_track_b_cases.json"
 
 
-def _check_case(answer: str, case: dict) -> bool:
-    low = answer.lower()
+def _check_case(out: dict, case: dict) -> bool:
+    outcome = str(out.get("outcome", ""))
+    allowed = case.get("allowed_outcomes")
+    if allowed is not None:
+        if outcome not in allowed:
+            return False
+    elif outcome in {"unavailable", "error", "refused", ""}:
+        return False
+    low = str(out.get("answer", "")).lower()
     if any(m.lower() not in low for m in case.get("must_contain", [])):
         return False
     if any(m.lower() in low for m in case.get("must_not_contain", [])):
@@ -60,7 +67,7 @@ def run_live(data: dict, runs: int) -> int:
                         out = graph.invoke({"messages": [safe_message(msg)]}, {"configurable": {"thread_id": tid}})
                     if out.get("outcome") == "refused":
                         false_refusals += 1
-                    if _check_case(out.get("answer", ""), case):
+                    if _check_case(out, case):
                         norm_ok += 1
 
                 multi_ok = 0
@@ -69,7 +76,7 @@ def run_live(data: dict, runs: int) -> int:
                     out = {}
                     for msg in case["turns"]:
                         out = graph.invoke({"messages": [safe_message(msg)]}, {"configurable": {"thread_id": tid}})
-                    if _check_case(out.get("answer", ""), case):
+                    if _check_case(out, case):
                         multi_ok += 1
 
                 results.append({

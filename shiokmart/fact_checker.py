@@ -37,6 +37,62 @@ def _norm_ws(text: str) -> str:
     return re.sub(r"\s+", " ", text.lower()).strip()
 
 
+def _check_halal_evidence(draft: str, tool_payloads: list[dict]) -> str | None:
+    """Require SKU-specific verified-label evidence for positive halal claims."""
+    if not re.search(r"\bhalal\b", draft, re.I):
+        return None
+    if re.search(r"\bnon[- ]halal\b|\bnot\s+halal\b|\bundetermined\b|\bcannot\s+confirm\b|\bnot\s+verified\b", draft, re.I):
+        return None
+    draft_skus = {m.upper() for m in SKU_RE.findall(draft)}
+    for p in tool_payloads:
+        srcs = [str(s).lower() for s in p.get("sources", [])]
+        has_label_src = any("product_labels" in s or "verified_facts" in s or "label" in s for s in srcs)
+        if not has_label_src:
+            continue
+        psku = str(p.get("sku", "")).upper()
+        if draft_skus and psku and psku not in draft_skus:
+            continue
+        ans = _norm_ws(str(p.get("answer", "")))
+        if re.search(r"\bhalal\b", ans) and not re.search(
+            r"\bnon[- ]halal\b|\bnot\s+halal\b|\bundetermined\b", ans
+        ):
+            return None
+    return "ungrounded halal claim (no verified label source)"
+
+
+def _check_entity_scoping(draft: str, tool_payloads: list[dict]) -> list[str]:
+    """Validate that amounts, dates, and statuses on a line match that entity's own tool results."""
+    by_sku: dict[str, str] = {}
+    by_oid: dict[str, str] = {}
+    for p in tool_payloads:
+        txt = _norm_ws(str(p.get("answer", "")))
+        if p.get("sku"):
+            k = str(p["sku"]).upper()
+            by_sku[k] = (by_sku.get(k, "") + " " + txt).strip()
+        if p.get("order_id") is not None:
+            k = str(p["order_id"])
+            by_oid[k] = (by_oid.get(k, "") + " " + txt).strip()
+
+    errors: list[str] = []
+    for line in re.split(r"[\n!?]+|\.(?=\s|$)", draft):
+        skus = [m.upper() for m in SKU_RE.findall(line)]
+        oids = ORDER_ID_RE.findall(line)
+        entity_corpus = ""
+        if len(set(skus)) == 1 and skus[0] in by_sku and not oids:
+            entity_corpus = by_sku[skus[0]]
+        elif len(set(oids)) == 1 and oids[0] in by_oid and not skus:
+            entity_corpus = by_oid[oids[0]]
+        if not entity_corpus:
+            continue
+        for amt in dict.fromkeys(_norm_ws(m) for m in AMOUNT_RE.findall(line)):
+            if amt not in entity_corpus:
+                errors.append(f"mismatched amount {amt.upper()}")
+        for st in dict.fromkeys(m.upper() for m in STATUS_RE.findall(line)):
+            if not re.search(rf"\b{re.escape(st.lower())}\b", entity_corpus):
+                errors.append(f"mismatched status {st}")
+    return errors
+
+
 def check_facts(draft: str, tool_payloads: list[dict]) -> FactCheckResult:
     """Verify every factual token in ``draft`` against ``tool_payloads`` from this turn."""
     if not tool_payloads:
@@ -93,7 +149,8 @@ def check_facts(draft: str, tool_payloads: list[dict]) -> FactCheckResult:
         if not re.search(rf"\b{re.escape(st.lower())}\b", corpus):
             unsupported.append(f"status {st}")
 
-    # Verify halal claims do not contradict non-halal or undetermined label results.
+    # Verify halal claims do not contradict non-halal or undetermined label results,
+    # and require verified label evidence for positive halal claims.
     if re.search(r"\bhalal\b", draft, re.I):
         if re.search(r"\bnon[- ]halal\b|\bnot\s+halal\b", corpus, re.I) and not re.search(
             r"\bnon[- ]halal\b|\bnot\s+halal\b", draft, re.I
@@ -103,6 +160,15 @@ def check_facts(draft: str, tool_payloads: list[dict]) -> FactCheckResult:
             r"\bundetermined\b|\bcannot\s+confirm\b|\bnot\s+verified\b", draft, re.I
         ):
             unsupported.append("ungrounded halal claim")
+        else:
+            halal_err = _check_halal_evidence(draft, tool_payloads)
+            if halal_err:
+                unsupported.append(halal_err)
+
+    # Verify per-entity association when a line references a single SKU or order ID.
+    for err in _check_entity_scoping(draft, tool_payloads):
+        if err not in unsupported:
+            unsupported.append(err)
 
     # Ensure cited sources are present and every cited source was retrieved this turn.
     if all_sources:

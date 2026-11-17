@@ -44,9 +44,22 @@ def agent_loop_enabled() -> bool:
     return os.getenv("ENABLE_AGENT_LOOP", "false").lower() == "true"
 
 
-def _reserve_call(call_id: str, input_price: Decimal, output_price: Decimal, budget: Decimal) -> Decimal:
+def _estimate_input_tokens(messages: list[Any], tools: list[Any]) -> int:
+    """Conservative upper-bound input token estimate for messages + bound tool schemas."""
+    msg_chars = sum(len(str(getattr(m, "content", m))) + len(str(getattr(m, "tool_calls", ""))) for m in messages)
+    schema_tokens = len(tools) * 180
+    return max(1024, msg_chars // 3 + len(messages) * 16 + schema_tokens)
+
+
+def _reserve_call(
+    call_id: str,
+    input_price: Decimal,
+    output_price: Decimal,
+    budget: Decimal,
+    est_input_tokens: int = 8192,
+) -> Decimal:
     """Atomically reserve budget for a single agent LLM invocation."""
-    ceiling = (8192 * input_price + 512 * output_price) / Decimal(1_000_000)
+    ceiling = (Decimal(est_input_tokens) * input_price + Decimal(512) * output_price) / Decimal(1_000_000)
     settings.trace_file.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(settings.trace_file, timeout=5)) as conn, conn:
         conn.execute(
@@ -103,10 +116,17 @@ def _aggregate_metadata(call_log: list[dict]) -> dict[str, Any]:
         outcome = "handoff"
     elif "conflict" in outcomes:
         outcome = "conflict"
+    elif "ineligible" in outcomes:
+        outcome = "ineligible"
     elif "undetermined" in outcomes:
         outcome = "undetermined"
-    elif "unavailable" in outcomes:
-        outcome = "unavailable" if all(o == "unavailable" for o in outcomes) else "undetermined"
+    elif "error" in outcomes or "unavailable" in outcomes:
+        if all(o == "error" for o in outcomes):
+            outcome = "error"
+        elif all(o in {"unavailable", "error"} for o in outcomes):
+            outcome = "unavailable"
+        else:
+            outcome = "undetermined"
     elif "ambiguous" in outcomes:
         outcome = "ambiguous"
     elif "found" not in outcomes and "not_found" in outcomes:
@@ -131,13 +151,47 @@ def _aggregate_metadata(call_log: list[dict]) -> dict[str, Any]:
     }
 
 
+def _strip_sources_footer(text: str) -> str:
+    marker = "\n\nSources: "
+    idx = text.find(marker)
+    return text[:idx].rstrip() if idx >= 0 else text.rstrip()
+
+
 def _fallback_answer(call_log: list[dict]) -> tuple[str, dict[str, Any]]:
-    """Render deterministic ToolResult(s) if the model draft fails fact-checking twice."""
+    """Render deterministic ToolResult(s) with one consolidated Sources footer."""
     meta = _aggregate_metadata(call_log)
     if not call_log:
         return "I couldn't check that enquiry right now. Please try again.", meta
-    parts = list(dict.fromkeys(hide_staff_notes(c["result"].render()) for c in call_log))
-    return "\n\n".join(p for p in parts if p), meta
+    bodies = list(dict.fromkeys(_strip_sources_footer(hide_staff_notes(c["result"].render())) for c in call_log))
+    body = "\n\n".join(b for b in bodies if b)
+    if meta["sources"]:
+        body = f"{body}\n\nSources: {'; '.join(meta['sources'])}"
+    return body, meta
+
+
+def _preserve_qualifications(draft: str, call_log: list[dict]) -> str | None:
+    """Ensure tool notes and critical disagreement/stock-hold warnings are not dropped."""
+    low_draft = draft.lower()
+    for c in call_log:
+        rendered = hide_staff_notes(c["result"].render())
+        low_res = rendered.lower()
+        for kw in ("disagree", "qc hold", "damaged"):
+            if kw in low_res and kw not in low_draft:
+                return None
+    notes = [
+        line
+        for c in call_log
+        for line in hide_staff_notes(c["result"].render()).splitlines()
+        if line.startswith("Note: ") and line not in draft
+    ]
+    if notes:
+        marker = "\n\nSources: "
+        unique_notes = "\n".join(dict.fromkeys(notes))
+        if marker in draft:
+            head, tail = draft.split(marker, 1)
+            return f"{head.rstrip()}\n{unique_notes}{marker}{tail}"
+        return f"{draft.rstrip()}\n{unique_notes}"
+    return draft
 
 
 def _check_identifier_provenance(
@@ -210,7 +264,7 @@ def run_agent_turn(
     try:
         for _ in range(MAX_TOOL_CALLS + 1):
             try:
-                _reserve_call(call_id, input_price, output_price, budget)
+                _reserve_call(call_id, input_price, output_price, budget, _estimate_input_tokens(messages, tools))
             except sqlite3.Error as exc:
                 raise SourceError("API budget monitoring is unavailable; no LLM call was made.") from exc
             ai_msg = llm.invoke(messages)
@@ -275,7 +329,7 @@ def run_agent_turn(
         fc = check_facts(draft, payloads) if draft else None
         if draft and fc and not fc.passed:
             try:
-                _reserve_call(call_id, input_price, output_price, budget)
+                _reserve_call(call_id, input_price, output_price, budget, _estimate_input_tokens(messages, tools))
             except sqlite3.Error as exc:
                 raise SourceError("API budget monitoring is unavailable; no LLM call was made.") from exc
             messages.append(HumanMessage(
@@ -296,11 +350,12 @@ def run_agent_turn(
             _record_usage(call_id, total_in, total_out, input_price, output_price)
 
         meta = _aggregate_metadata(call_log)
-        if not draft or not fc or not fc.passed:
+        preserved = _preserve_qualifications(draft, call_log) if (draft and fc and fc.passed) else None
+        if not preserved:
             answer, meta = _fallback_answer(call_log)
             fact_ok = False
         else:
-            answer = draft
+            answer = preserved
             fact_ok = True
 
         new_sku = next((p["sku"] for p in reversed(payloads) if p.get("sku")), current_sku)
