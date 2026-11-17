@@ -6,6 +6,7 @@ import sqlite3
 import tempfile
 import unittest
 import uuid
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -50,6 +51,13 @@ class AgentToolsTests(unittest.TestCase):
         self.assertIn("returns policy", data["answer"].lower())
         self.assertNotIn("[Staff note]", data["answer"])
         self.assertNotIn("v2 policy says 14-day", data["answer"])
+        self.assertNotIn("handoff_reason", data)
+
+    def test_invalid_sku_returns_unavailable_instead_of_raising(self):
+        raw = self.by_name["get_product"].invoke({"sku": "BAD-SKU"})
+        data = json.loads(raw)
+        self.assertEqual(data["outcome"], "unavailable")
+        self.assertIn("Invalid tool arguments", data["answer"])
 
 
 class FactCheckerTests(unittest.TestCase):
@@ -83,6 +91,53 @@ class FactCheckerTests(unittest.TestCase):
         res = check_facts("Order 100208 is eligible for a refund. Sources: shiokmart.refunds", undetermined)
         self.assertFalse(res.passed)
         self.assertIn("ungrounded eligibility claim", res.unsupported)
+
+    def test_ineligible_and_approved_do_not_authorize_eligible_claim(self):
+        ineligible = [{
+            "outcome": "found",
+            "answer": "Order 100208: Eligibility: ineligible. Refund status: APPROVED. Sources: shiokmart.refunds",
+            "sources": ["shiokmart.refunds"],
+            "sku": "",
+            "order_id": 100208,
+        }]
+        res = check_facts("Order 100208 is eligible for a refund. Sources: shiokmart.refunds", ineligible)
+        self.assertFalse(res.passed)
+        self.assertIn("ungrounded eligibility claim", res.unsupported)
+
+    def test_invented_source_and_missing_sources_line_rejected(self):
+        res1 = check_facts("Demo Snack (SM-1001) is SGD 3.50. Sources: invented.example", self.payloads)
+        self.assertFalse(res1.passed)
+        self.assertIn("unsupported source invented.example", res1.unsupported)
+
+        res2 = check_facts("According to our source, Demo Snack (SM-1001) is SGD 3.50.", self.payloads)
+        self.assertFalse(res2.passed)
+        self.assertIn("missing source citation", res2.unsupported)
+
+    def test_contradicted_status_and_halal_rejected(self):
+        cancelled = [{
+            "outcome": "found",
+            "answer": "Order 90001 status: CANCELLED. Sources: shiokmart.orders",
+            "sources": ["shiokmart.orders"],
+            "sku": "",
+            "order_id": 90001,
+        }]
+        res1 = check_facts("Order 90001 is DELIVERED. Sources: shiokmart.orders", cancelled)
+        self.assertFalse(res1.passed)
+        self.assertIn("status DELIVERED", res1.unsupported)
+
+        non_halal = [{
+            "outcome": "found",
+            "answer": "Demo Snack (SM-1001) is non-halal. Sources: images/product_labels/label_SM-1001.jpg",
+            "sources": ["images/product_labels/label_SM-1001.jpg"],
+            "sku": "SM-1001",
+            "order_id": None,
+        }]
+        res2 = check_facts(
+            "Demo Snack (SM-1001) is halal certified. Sources: images/product_labels/label_SM-1001.jpg",
+            non_halal,
+        )
+        self.assertFalse(res2.passed)
+        self.assertIn("contradicted halal status", res2.unsupported)
 
 
 class _FakeBoundLLM:
@@ -174,3 +229,62 @@ class AgentLoopTests(unittest.TestCase):
             )
         agent_mock.assert_not_called()
         self.assertEqual(out["outcome"], "found")
+
+    def test_empty_call_log_does_not_publish_unchecked_draft(self):
+        responses = [
+            SimpleNamespace(
+                content="Order 99999 is DELIVERED and costs SGD 99.00.",
+                tool_calls=[],
+                usage_metadata={"input_tokens": 50, "output_tokens": 10},
+            ),
+        ]
+        res, _ = self._run_with_responses(responses)
+        self.assertFalse(res["fact_check_passed"])
+        self.assertEqual(res["outcome"], "clarification")
+        self.assertNotIn("99999", res["answer"])
+
+    def test_model_invented_order_id_rejected_by_provenance(self):
+        responses = [
+            SimpleNamespace(
+                content="",
+                tool_calls=[{"name": "get_order", "args": {"order_id": 999999}, "id": "tc1"}],
+                usage_metadata={"input_tokens": 50, "output_tokens": 10},
+            ),
+            SimpleNamespace(
+                content="I couldn't check that order.",
+                tool_calls=[],
+                usage_metadata={"input_tokens": 60, "output_tokens": 10},
+            ),
+        ]
+        res, _ = self._run_with_responses(responses)
+        self.assertFalse(res["fact_check_passed"])
+        self.assertEqual(res["outcome"], "unavailable")
+
+    def test_missing_usage_metadata_retains_conservative_reservation(self):
+        call_id = str(uuid.uuid4())
+        responses = [
+            SimpleNamespace(
+                content="",
+                tool_calls=[{"name": "get_product", "args": {"sku": "SM-1001"}, "id": "tc1"}],
+                usage_metadata=None,
+            ),
+            SimpleNamespace(
+                content="Demo Snack (SM-1001) is SGD 3.50. Sources: shiokmart.catalog",
+                tool_calls=[],
+                usage_metadata={"input_tokens": 120, "output_tokens": 15},
+            ),
+        ]
+        fake_bound = _FakeBoundLLM(responses)
+        fake_llm = SimpleNamespace(bind_tools=lambda _tools: fake_bound)
+        trace_db = self.path / "traces.sqlite"
+        with patch.dict(os.environ, {
+            "OPENAI_API_KEY": "test-key",
+            "MODEL_INPUT_USD_PER_MILLION": "0.15",
+            "MODEL_OUTPUT_USD_PER_MILLION": "0.60",
+            "API_BUDGET_USD": "4.00",
+        }), patch("shiokmart.agent_loop.ChatOpenAI", return_value=fake_llm), \
+             patch("shiokmart.agent_loop.settings", SimpleNamespace(trace_file=trace_db)):
+            run_agent_turn("What is the price of SM-1001?", self.tools, call_id)
+        with closing(sqlite3.connect(trace_db)) as conn:
+            status = conn.execute("SELECT status FROM llm_calls WHERE id=?", (call_id,)).fetchone()[0]
+        self.assertEqual(status, "reserved")

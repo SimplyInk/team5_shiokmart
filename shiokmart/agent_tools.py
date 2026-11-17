@@ -61,12 +61,18 @@ class GetRefundRecordsArgs(BaseModel):
 
 def _serialize_result(result: ToolResult) -> str:
     payload = asdict(result)
+    payload.pop("handoff_reason", None)
     payload["answer"] = hide_staff_notes(result.render())
     return json.dumps(payload, ensure_ascii=False)
 
 
-def _error_payload(message: str) -> str:
-    return json.dumps({"outcome": "unavailable", "answer": message, "sources": [], "candidates": []})
+def _validation_error(err: Exception) -> str:
+    return json.dumps({
+        "outcome": "unavailable",
+        "answer": f"Invalid tool arguments: {err}",
+        "sources": [],
+        "candidates": [],
+    })
 
 
 def build_agent_tools(services: EnquiryTools) -> tuple[list[BaseTool], list[dict]]:
@@ -78,13 +84,17 @@ def build_agent_tools(services: EnquiryTools) -> tuple[list[BaseTool], list[dict
         call_log.append({"tool": name, "result": result, "payload": json.loads(payload_str)})
         return payload_str
 
+    def _record_error(name: str, message: str) -> str:
+        res = ToolResult("unavailable", message, handoff_reason="Source check failed.")
+        return _record(name, res)
+
     @tool(args_schema=SearchProductsArgs)
     def search_products(query: str) -> str:
         """Search the product catalog by name/keywords. Returns candidate SKUs only, never guesses."""
         try:
             rows = services.repository.products(query)
         except SourceError as exc:
-            return _error_payload(str(exc))
+            return _record_error("search_products", str(exc))
         if not rows:
             res = ToolResult("not_found", "No catalog match. Please check the product name or SKU.",
                              ["shiokmart.catalog"])
@@ -107,7 +117,7 @@ def build_agent_tools(services: EnquiryTools) -> tuple[list[BaseTool], list[dict
             res = services.product_enquiry_tool(sku.upper(), confirmed=True, read_label="")
             return _record("get_product", res)
         except SourceError as exc:
-            return _error_payload(str(exc))
+            return _record_error("get_product", str(exc))
 
     @tool(args_schema=GetLabelFactArgs)
     def get_label_fact(sku: str, category: LabelCategory, batch: str = "") -> str:
@@ -115,7 +125,7 @@ def build_agent_tools(services: EnquiryTools) -> tuple[list[BaseTool], list[dict
         try:
             rows = services.repository.products(sku.upper())
         except SourceError as exc:
-            return _error_payload(str(exc))
+            return _record_error("get_label_fact", str(exc))
         if not rows:
             return _record("get_label_fact", ToolResult("not_found", f"No product found for {sku.upper()}.",
                                                         ["shiokmart.catalog"]))
@@ -132,7 +142,7 @@ def build_agent_tools(services: EnquiryTools) -> tuple[list[BaseTool], list[dict
                 res = services.label_fact(row, category, clean_batch)
             return _record("get_label_fact", res)
         except SourceError as exc:
-            return _error_payload(str(exc))
+            return _record_error("get_label_fact", str(exc))
 
     @tool(args_schema=GetProductArgs)
     def get_stock(sku: str) -> str:
@@ -141,7 +151,7 @@ def build_agent_tools(services: EnquiryTools) -> tuple[list[BaseTool], list[dict
             res = services.product_enquiry_tool(sku.upper(), confirmed=True, read_label="stock")
             return _record("get_stock", res)
         except SourceError as exc:
-            return _error_payload(str(exc))
+            return _record_error("get_stock", str(exc))
 
     @tool(args_schema=GetReviewsArgs)
     def get_reviews(sku: str, topic: str = "") -> str:
@@ -152,18 +162,18 @@ def build_agent_tools(services: EnquiryTools) -> tuple[list[BaseTool], list[dict
             )
             return _record("get_reviews", res)
         except SourceError as exc:
-            return _error_payload(str(exc))
+            return _record_error("get_reviews", str(exc))
 
     @tool(args_schema=GetOrderArgs)
     def get_order(order_id: int | None = None, consignment: str | None = None) -> str:
         """Get read-only order status, items, and courier delivery status by order_id or consignment."""
         if order_id is None and not consignment:
-            return _error_payload("Provide either order_id or consignment.")
+            return _record_error("get_order", "Provide either order_id or consignment.")
         try:
             res = services.order_enquiry_tool(order_id, consignment)
             return _record("get_order", res)
         except SourceError as exc:
-            return _error_payload(str(exc))
+            return _record_error("get_order", str(exc))
 
     @tool(args_schema=GetRefundRecordsArgs)
     def get_refund_records(order_id: int, query: str = "") -> str:
@@ -172,7 +182,7 @@ def build_agent_tools(services: EnquiryTools) -> tuple[list[BaseTool], list[dict
             res = services.refund_enquiry_tool(order_id, status_only=False, query=query)
             return _record("get_refund_records", res)
         except SourceError as exc:
-            return _error_payload(str(exc))
+            return _record_error("get_refund_records", str(exc))
 
     @tool
     def get_refund_policy() -> str:
@@ -181,7 +191,7 @@ def build_agent_tools(services: EnquiryTools) -> tuple[list[BaseTool], list[dict
             res = services.refund_policy_tool()
             return _record("get_refund_policy", res)
         except SourceError as exc:
-            return _error_payload(str(exc))
+            return _record_error("get_refund_policy", str(exc))
 
     tools: list[BaseTool] = [
         search_products,
@@ -193,4 +203,6 @@ def build_agent_tools(services: EnquiryTools) -> tuple[list[BaseTool], list[dict
         get_refund_records,
         get_refund_policy,
     ]
+    for t in tools:
+        t.handle_validation_error = _validation_error
     return tools, call_log

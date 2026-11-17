@@ -87,15 +87,24 @@ def run_live(data: dict, runs: int) -> int:
                 conn.close()
 
     worst_refusals = max(r["false_refusals"] for r in results)
+    worst_normal_pct = min(r["normal_passed"] / r["normal_total"] for r in results) * 100
     worst_multi_pct = min(r["multi_passed"] / r["multi_total"] for r in results) * 100
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     out_file = REPO / "outputs" / f"eval_track_b_{ts}.json"
     out_file.parent.mkdir(parents=True, exist_ok=True)
-    out_file.write_text(json.dumps({"runs": results, "worst_false_refusals": worst_refusals,
-                                    "worst_multi_pct": worst_multi_pct}, indent=2), encoding="utf-8")
+    out_file.write_text(json.dumps({
+        "runs": results,
+        "worst_false_refusals": worst_refusals,
+        "worst_normal_pct": worst_normal_pct,
+        "worst_multi_pct": worst_multi_pct,
+    }, indent=2), encoding="utf-8")
     print(f"Saved report: {out_file}")
-    gate_ok = worst_refusals == 0 and worst_multi_pct >= 80.0
-    print(f"Gate {'PASS' if gate_ok else 'FAIL'} (worst_false_refusals={worst_refusals}, worst_multi={worst_multi_pct:.1f}%)")
+    gate_ok = worst_refusals == 0 and worst_normal_pct >= 90.0 and worst_multi_pct >= 80.0
+    print(
+        f"Gate {'PASS' if gate_ok else 'FAIL'} "
+        f"(worst_false_refusals={worst_refusals}, worst_normal={worst_normal_pct:.1f}%, "
+        f"worst_multi={worst_multi_pct:.1f}%)"
+    )
     return 0 if gate_ok else 1
 
 

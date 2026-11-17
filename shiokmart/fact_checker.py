@@ -17,7 +17,14 @@ ORDER_ID_RE = re.compile(r"(?<![A-Za-z0-9-])\d{5,10}(?!\d)")
 AMOUNT_RE = re.compile(r"\bSGD\s*\d+(?:\.\d{2})?\b", re.I)
 ISO_DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 SLASH_DATE_RE = re.compile(r"\b\d{2}/\d{2}/\d{2,4}\b")
-ELIGIBLE_CLAIM_RE = re.compile(r"\b(?:is|are|you(?:'re|\s+are))\s+eligible\b|\brefund\s+(?:is\s+)?approved\b", re.I)
+ELIGIBLE_CLAIM_RE = re.compile(r"\b(?:is|are|you(?:'re|\s+are))\s+eligible\b", re.I)
+APPROVED_CLAIM_RE = re.compile(r"\brefund\s+(?:is\s+)?approved\b", re.I)
+POSITIVE_ELIGIBLE_CORPUS_RE = re.compile(r"\beligibility:\s*eligible\b|\b(?<!not\s)eligible\s+for\b", re.I)
+STATUS_RE = re.compile(
+    r"\b(DELIVERED|CANCELLED|PROCESSING|SHIPPED|IN TRANSIT|PENDING|REJECTED|APPROVED|RETURNED|REFUNDED)\b",
+    re.I,
+)
+SOURCES_LINE_RE = re.compile(r"\bSources?\s*:\s*([^\n]+)", re.I)
 
 
 @dataclass
@@ -75,12 +82,40 @@ def check_facts(draft: str, tool_payloads: list[dict]) -> FactCheckResult:
 
     # Block claiming positive eligibility when tools returned undetermined/not_found/ineligible.
     if ELIGIBLE_CLAIM_RE.search(draft):
-        if "eligible" not in corpus and "approved" not in corpus:
+        if not POSITIVE_ELIGIBLE_CORPUS_RE.search(corpus):
             unsupported.append("ungrounded eligibility claim")
+    if APPROVED_CLAIM_RE.search(draft):
+        if not re.search(r"\bapproved\b", corpus, re.I):
+            unsupported.append("ungrounded refund approval claim")
 
-    # Ensure at least one source from tool results is cited if tools reported sources.
-    if all_sources and "source" not in draft.lower():
-        if not any(src in _norm_ws(draft) for src in all_sources):
+    # Verify order/refund status words against retrieved tool output.
+    for st in dict.fromkeys(m.upper() for m in STATUS_RE.findall(draft)):
+        if not re.search(rf"\b{re.escape(st.lower())}\b", corpus):
+            unsupported.append(f"status {st}")
+
+    # Verify halal claims do not contradict non-halal or undetermined label results.
+    if re.search(r"\bhalal\b", draft, re.I):
+        if re.search(r"\bnon[- ]halal\b|\bnot\s+halal\b", corpus, re.I) and not re.search(
+            r"\bnon[- ]halal\b|\bnot\s+halal\b", draft, re.I
+        ):
+            unsupported.append("contradicted halal status")
+        elif re.search(r"\bhalal\b[^.\n]*\bundetermined\b|\bundetermined\b[^.\n]*\bhalal\b", corpus, re.I) and not re.search(
+            r"\bundetermined\b|\bcannot\s+confirm\b|\bnot\s+verified\b", draft, re.I
+        ):
+            unsupported.append("ungrounded halal claim")
+
+    # Ensure cited sources are present and every cited source was retrieved this turn.
+    if all_sources:
+        src_match = SOURCES_LINE_RE.search(draft)
+        if not src_match:
             unsupported.append("missing source citation")
+        else:
+            cited = [s.strip().rstrip(".").lower() for s in src_match.group(1).split(";") if s.strip().rstrip(".")]
+            if not cited:
+                unsupported.append("missing source citation")
+            else:
+                for cite in cited:
+                    if cite not in all_sources:
+                        unsupported.append(f"unsupported source {cite}")
 
     return FactCheckResult(passed=not unsupported, unsupported=unsupported)

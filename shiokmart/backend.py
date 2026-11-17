@@ -500,6 +500,7 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
         except SourceError as exc:
             return {"routing_warning": str(exc)}
         return {
+            "tool_result": res.get("tool_result", {}),
             "answer": res["answer"],
             "outcome": res["outcome"],
             "tool_name": res["tool_name"],
@@ -520,7 +521,7 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
     def next_step(state: ChatState) -> str:
         if state.get("answer"):
             return "respond"
-        if agent_loop_enabled():
+        if agent_loop_enabled() and not state.get("customer_confirmation"):
             return "agent"
         if (enabled() and state.get("intent") == "product"
                 and not state.get("customer_confirmation")
