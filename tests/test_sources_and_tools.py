@@ -560,15 +560,21 @@ class SourceAndToolEvals(unittest.TestCase):
         self.assertTrue(res_1046["found"])
         self.assertIn("CUSTOMER OPINION", res_1046["text"])
         self.assertIn("review_id=60018", res_1046["text"])
-        self.assertIn("WARNING", res_1046["text"])
+        self.assertNotIn("WARNING", res_1046["text"])  # C12: no warning, the label is right
+        self.assertIn("not on the verified label for SM-1046", res_1046["text"])
 
-    def test_reviews_safety_conflict_warning_uses_requested_sku(self):
+    def test_review_prawn_claim_note_uses_requested_sku_and_hides_the_staff_line_from_customers(self):
+        from shiokmart.tools import hide_staff_notes
         local = self.sources.__class__(settings)
         no_shellfish = lambda sku: "noodles wheat"  # noqa: E731
         res_1034 = local.reviews("SM-1034", query="prawn", limit=3, label_allergen_text=no_shellfish)
         self.assertTrue(res_1034["found"])
-        self.assertIn("conflicts with the verified label facts for SM-1034", res_1034["text"])
+        self.assertIn("not on the verified label for SM-1034", res_1034["text"])
         self.assertNotIn("SM-1046", res_1034["text"])
+        self.assertIn("[Staff note] Review", res_1034["text"])
+        customer = hide_staff_notes(res_1034["text"])
+        for word in ("Staff note", "conflicts list", "Escalate", "WARNING"):
+            self.assertNotIn(word, customer)
 
     def test_shellfish_claim_with_no_verified_facts_is_flagged_not_silent(self):
         local = self.sources.__class__(settings)
