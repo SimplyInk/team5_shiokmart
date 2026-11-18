@@ -229,6 +229,15 @@ class SourceAndToolEvals(unittest.TestCase):
         self.assertEqual(result.outcome, "undetermined")
         self.assertIn("evidence is missing", result.render())
 
+    def test_refund_cancelled_order_without_courier_is_not_eligible(self):
+        self.repo.order_row["order_id"] = 90001
+        self.repo.order_row["status"] = "CANCELLED"
+        result = self.tools.refund_enquiry_tool(90001)
+        self.assertEqual(result.outcome, "ineligible")
+        self.assertIn("Eligibility: cancelled, so not eligible", result.render())
+        self.assertNotIn("Eligibility: undetermined", result.render())
+        self.assertIn("Contact support at support@shiokmart.sg or on WhatsApp", result.render())
+
     def test_refund_status_gate(self):
         sources_in(self.folder, "RTS")
         self.repo.order_row["status"] = "RTS"
