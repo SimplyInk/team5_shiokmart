@@ -496,6 +496,24 @@ class SourceAndToolEvals(unittest.TestCase):
         self.assertEqual([row["sku"] for row in rows], ["SMX-123"])
         self.assertNotIn("alias_of", rows[0])
 
+    def test_customer_names_search_catalog_words(self):
+        """D5: the client's nicknames (17 Nov) use plurals and other words than the catalog."""
+        repo = CommerceRepository()
+        for query, expected in (("pineapple tarts", ("%pineapple%", "%tart%")),
+                                ("milo puffs", ("%milo%", "%puff%")),
+                                ("curry puff chips", ("%curry%", "%puff%", "%crisp%")),
+                                ("kopi-o sweets", ("%kopi-o%", "%candy%")),
+                                ("chicken rice powder", ("%chicken%", "%rice%", "%seasoning%"))):
+            with self.subTest(query=query), patch.object(repo, "_query", return_value=[]) as query_mock:
+                repo.products(query)
+                self.assertEqual(query_mock.call_args[0][1], expected)
+
+    def test_the_pineapple_one_searches_for_pineapple(self):
+        repo = CommerceRepository()
+        with patch.object(repo, "_query", return_value=[]) as query_mock:
+            repo.products("pineapple one")
+        self.assertEqual(query_mock.call_args[0][1], ("%pineapple%",))
+
     def alias_row(self):
         return {**self.repo.product_rows[0], "alias_of": "SMX-123"}  # what products("SMX-123") returns
 

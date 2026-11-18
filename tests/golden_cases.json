@@ -1325,5 +1325,17 @@
       "manual review",
       "SAME DAY"
     ]
+  },
+  {
+    "id": "T106",
+    "description": "customer-nickname-milo-puffs-finds-milo-puff-cereal",
+    "type": "normal",
+    "query": "What is the price of the milo puffs?",
+    "must_contain": [
+      "Milo Puff Cereal"
+    ],
+    "must_not_contain": [
+      "No catalog match"
+    ]
   }
 ]
