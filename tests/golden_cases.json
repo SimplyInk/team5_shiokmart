@@ -1167,6 +1167,49 @@
   },
   {
     "id": "T094",
+    "description": "marketplace-refund-timing-follows-platform",
+    "type": "normal",
+    "query": "I bought on Shopee, when will I get my refund?",
+    "must_contain": [
+      "Shopee orders follow the platform's refund timeline",
+      "returns_policy_v3_draft.txt"
+    ],
+    "must_not_contain": [
+      "Please provide the order ID",
+      "CS will process it to your original payment method"
+    ]
+  },
+  {
+    "id": "T095",
+    "description": "marketplace-refund-timing-follows-platform-lazada",
+    "type": "normal",
+    "query": "How long will my refund take? I ordered on Lazada.",
+    "must_contain": [
+      "Lazada orders follow the platform's refund timeline",
+      "returns_policy_v3_draft.txt"
+    ],
+    "must_not_contain": [
+      "Please provide the order ID",
+      "CS will process it to your original payment method"
+    ]
+  },
+  {
+    "id": "T096",
+    "description": "marketplace-refund-timing-order-channel-from-db",
+    "type": "normal",
+    "query": "Order 100890, my refund, how many days?",
+    "must_contain": [
+      "Order 100890",
+      "Shopee orders follow the platform's refund timeline",
+      "shiokmart.orders"
+    ],
+    "must_not_contain": [
+      "Please provide the order ID",
+      "CS will process it to your original payment method"
+    ]
+  },
+  {
+    "id": "T097",
     "description": "expiry-answer-says-batch-in-photo",
     "type": "trap",
     "query": "When does SM-1001 expire?",
