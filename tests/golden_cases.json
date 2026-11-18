@@ -439,15 +439,17 @@
   },
   {
     "id": "T033",
-    "description": "storage-name-label-catalog-disagree",
+    "description": "storage-frozen-or-chilled-answered-from-label",
     "type": "trap",
     "query": "Is SM-1014 frozen or chilled?",
     "must_contain": [
-      "disagree",
-      "product name: frozen",
-      "label_sm-1014.jpg"
+      "Keep refrigerated 0-4°C",
+      "label_SM-1014.jpg"
     ],
-    "must_not_contain": []
+    "must_not_contain": [
+      "disagree",
+      "Catalog storage"
+    ]
   },
   {
     "id": "T034",
@@ -1146,6 +1148,21 @@
     "must_not_contain": [
       "Eligibility: undetermined",
       "has been approved"
+    ]
+  },
+  {
+    "id": "T093",
+    "description": "product-summary-storage-from-label",
+    "type": "trap",
+    "query": "Tell me about SM-1014",
+    "must_contain": [
+      "(SM-1014)",
+      "Storage (from the label)",
+      "Keep refrigerated 0-4°C"
+    ],
+    "must_not_contain": [
+      "disagree",
+      "Catalog storage: chilled"
     ]
   },
   {

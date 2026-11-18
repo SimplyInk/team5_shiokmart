@@ -183,7 +183,9 @@ class AllergenAndBatchTests(unittest.TestCase):
         self.assertGreater(len(facts.calls), 3)
 
 
-class StorageConflictTests(unittest.TestCase):
+class StorageFromLabelTests(unittest.TestCase):
+    """Client ruling, 17 Nov (C11): the catalog storage column is unreliable and the label is right."""
+
     def tools(self, value: str) -> EnquiryTools:
         lookup = LabelLookup([fact(batch="A9356", value=value, photo="label_SM-1014.jpg", decision_id=74)])
         return EnquiryTools(CommerceRepository(), LocalSources(), FakeFacts(lookup))
@@ -192,18 +194,35 @@ class StorageConflictTests(unittest.TestCase):
         return {"sku": "SM-1014", "product_name": name, "brand": "Nonya", "unit_price": Decimal("11.81"),
                 "net_weight_g": 270, "storage_type": catalog, "status": "ACTIVE"}
 
-    def test_name_label_and_catalog_disagreeing_is_reported(self):
+    def test_the_label_storage_line_replaces_the_catalog_one_with_no_disagreement_block(self):
         tools = self.tools("keep refrigerated 0-4 C")
-        answer, sources = tools.storage_conflict(self.row("Durian Mochi (6pc, frozen)", "chilled"), "base", [])
-        self.assertIn("Sources disagree on storage", answer)
-        self.assertIn("Product name: frozen", answer)
+        base = "Catalog storage: chilled; catalog status: ACTIVE."
+        answer, sources = tools.storage_from_label(self.row("Durian Mochi (6pc, frozen)", "chilled"), base, [])
+        self.assertIn("Storage (from the label): keep refrigerated 0-4 C (batch A9356)", answer)
+        self.assertNotIn("Catalog storage", answer)
+        self.assertNotIn("disagree", answer.lower())
         self.assertIn("label_SM-1014.jpg", " ".join(sources))
 
-    def test_agreeing_sources_add_nothing(self):
-        tools = self.tools("store in cool dry place")
-        answer, sources = tools.storage_conflict(self.row("Laksa Paste", "ambient"), "base", ["shiokmart.catalog"])
-        self.assertEqual(answer, "base")
+    def test_a_catalog_storage_that_differs_from_the_label_is_not_shown(self):
+        tools = self.tools("keep refrigerated 0-4 C")
+        answer, _ = tools.storage_from_label(self.row("Durian Mochi", "frozen"),
+                                             "Catalog storage: frozen; catalog status: ACTIVE.", [])
+        self.assertNotIn("frozen", answer)
+
+    def test_without_a_verified_label_line_the_catalog_value_stays(self):
+        tools = EnquiryTools(CommerceRepository(), LocalSources(), FakeFacts(LabelLookup()))
+        base = "Catalog storage: ambient; catalog status: ACTIVE."
+        answer, sources = tools.storage_from_label(self.row("Laksa Paste", "ambient"), base, ["shiokmart.catalog"])
+        self.assertEqual(answer, base)
         self.assertEqual(sources, ["shiokmart.catalog"])
+
+    def test_a_price_answer_leaves_storage_out(self):
+        repo = CommerceRepository()
+        repo.products = lambda q: [self.row("Durian Mochi (6pc, frozen)", "chilled")]
+        result = EnquiryTools(repo, LocalSources(), self.tools("x").facts).product_enquiry_tool(
+            "SM-1014", read_label="price")
+        self.assertIn("SGD 11.81", result.answer)
+        self.assertNotIn("storage", result.answer.lower())
 
 
 class DateReadingTests(unittest.TestCase):
@@ -273,6 +292,15 @@ class RoutingTests(unittest.TestCase):
         from shiokmart.tools import batch_code
         self.assertEqual(batch_code("Is batch b9028 halal?"), "B9028")
         self.assertEqual(batch_code("Is SM-1001 halal?"), "")
+
+    def test_plain_storage_wordings_are_storage_questions(self):
+        from shiokmart.backend import label_topic
+        for text in ("How should I store SM-1014?", "How to keep the durian mochi?",
+                     "how do I keep SM-1014", "Is SM-1014 frozen or chilled?", "Is SM-1014 ambient or chilled?"):
+            self.assertEqual(label_topic(text), "storage", text)
+        # A storage word inside a product name is not a storage question.
+        for text in ("What is the price of the frozen pineapple tart balls?", "Is the chilled laksa paste halal?"):
+            self.assertNotEqual(label_topic(text), "storage", text)
 
     def test_price_topic_skips_verified_facts_when_db_is_down(self):
         from shiokmart.backend import label_topic
@@ -344,7 +372,7 @@ class RawDisplayTests(unittest.TestCase):
         )
         self.assertIn("Halal certified (MUIS mark on the label)", halal_ans)
 
-    def test_storage_conflict_shows_raw_minus_18c(self):
+    def test_storage_shows_raw_minus_18c(self):
         row = {"sku": "SMX-612", "product_name": "Granola", "brand": "Uncle Lim",
                "unit_price": Decimal("11.74"), "net_weight_g": 250,
                "storage_type": "ambient", "status": "ACTIVE"}
@@ -355,7 +383,7 @@ class RawDisplayTests(unittest.TestCase):
         self.assertIn("Keep frozen -18°C", res.answer)
         self.assertNotIn("keep frozen 18 c", res.answer)
 
-        plain_ans, _ = tools.storage_conflict(row, "base", [])
+        plain_ans, _ = tools.storage_from_label(row, "Catalog storage: ambient; catalog status: ACTIVE.", [])
         self.assertIn("Keep frozen -18°C", plain_ans)
         self.assertNotIn("keep frozen 18 c", plain_ans)
 

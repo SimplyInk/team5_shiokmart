@@ -160,19 +160,6 @@ def batch_code(text: str) -> str:
     return found[1].upper() if found else ""
 
 
-def storage_kind(text: object) -> str:
-    """Boil storage wording down to frozen / chilled / ambient so different
-    phrases for the same thing ("refrigerated" vs "chilled") are not a conflict."""
-    low = str(text).lower()
-    if re.search(r"frozen|-18", low):
-        return "frozen"
-    if re.search(r"refrigerat|chilled|0-4", low):
-        return "chilled"
-    if re.search(r"ambient|cool|dry|room", low):
-        return "ambient"
-    return low
-
-
 def alias_note(row: dict[str, Any]) -> str:
     """Say when the customer's SMX- code was answered as its SM- twin (client ruling, 17 Nov:
     same product; the SM- price and label are the correct ones)."""
@@ -248,14 +235,17 @@ class EnquiryTools:
             f"{row['product_name']} ({row['sku']})\n"
             f"Brand: {row['brand']}\nPrice: SGD {money(row['unit_price']):.2f}\n"
             f"Catalog net weight: {row['net_weight_g']} g\n"
-            f"Catalog storage: {row['storage_type']}; catalog status: {row['status']}."
+            # The catalog storage column is unreliable (C11). A plain answer replaces it with the label's
+            # storage line below; a price or weight question leaves storage out, so it needs no label lookup.
+            + (f"Catalog status: {row['status']}." if read_label
+               else f"Catalog storage: {row['storage_type']}; catalog status: {row['status']}.")
         )
         if row["net_weight_g"] is None:
             answer = answer.replace("None g", "not available")
         sources = ["shiokmart.catalog"]
         outcome = "found"
-        if not read_label:  # a plain product question still checks the verified storage line
-            answer, sources = self.storage_conflict(row, answer, sources)
+        if not read_label:  # a plain product question shows the verified storage line (C11)
+            answer, sources = self.storage_from_label(row, answer, sources)
         return self.with_image(ToolResult(outcome, answer, sources), row)
 
     def with_image(self, result: ToolResult, row: dict[str, Any]) -> ToolResult:
@@ -295,20 +285,6 @@ class EnquiryTools:
             return self.with_image(ToolResult(outcome, answer, sources, sku=sku), row)
         if topic == "expiry":
             answer += "\n" + BATCH_CAVEAT
-        values = [fact.value for fact in lookup.facts]
-        if topic == "storage":
-            # Compare the label with the catalog (and any SMX- twin listed on a name search).
-            catalog = [(row["sku"], row["storage_type"])] + [
-                (t["sku"], t["storage_type"]) for t in row.get("twins", [])]
-            # More than one kind (e.g. frozen and ambient) means the sources conflict:
-            # report all of them and cite both, instead of picking one.
-            label_kinds = {storage_kind(v) for v in values}
-            if len(label_kinds | {storage_kind(c) for _, c in catalog}) > 1:
-                shown = "; ".join(fact.raw or fact.value for fact in lookup.facts)
-                lines = "\n".join(f"- Catalog {csku}: {kind}" for csku, kind in catalog)
-                answer = (f"{title}\nSources disagree on storage:\n- Label: {shown}\n{lines}\n"
-                          "We cannot confirm which is right. Please check the pack or contact customer support.")
-                sources.append("shiokmart.catalog")
         if topic.startswith("allergens"):
             answer += "\n" + ALLERGEN_CAVEAT
         return self.with_image(ToolResult("found", answer, sources, sku=sku), row)
@@ -344,32 +320,20 @@ class EnquiryTools:
         answer = f"{title}\n" + "\n".join(sections) + "\n" + origin + ALLERGEN_CAVEAT
         return self.with_image(ToolResult("found", answer, sources, sku=sku), row)
 
-    def storage_conflict(self, row: dict[str, Any], answer: str, sources: list[str]) -> tuple[str, list[str]]:
-        """Add a storage conflict to a plain product answer when the product name, the verified label
-        storage line and the catalog do not agree. Nothing is added when they agree."""
+    def storage_from_label(self, row: dict[str, Any], answer: str, sources: list[str]) -> tuple[str, list[str]]:
+        """Client ruling, 17 Nov (C11): the catalog storage column is unreliable and the label is right.
+        A plain product answer shows the verified label storage line in its place and cites the photo.
+        With no verified label line the catalog value stays."""
         try:
             lookup = self.facts.lookup(row["sku"], "storage")
         except SourceError:
             return answer + "\nI couldn't check the label storage line right now.", sources
         if not lookup.facts:
             return answer, sources
-        label_values = [f.value for f in lookup.facts]
-        name = row["product_name"]
-        name_kind = storage_kind(name) if re.search(r"frozen|chilled|refrigerat", name, re.I) else ""
-        catalog = [(row["sku"], row["storage_type"])] + [
-            (t["sku"], t["storage_type"]) for t in row.get("twins", [])]
-        kinds = {storage_kind(v) for v in label_values} | {storage_kind(c) for _, c in catalog}
-        if name_kind:
-            kinds.add(name_kind)
-        if len(kinds) <= 1:
-            return answer, sources
-        lines = ([f"- Product name: {name_kind}"] if name_kind else [])
-        lines += [f"- Label: {f.raw or f.value}" for f in lookup.facts]
-        lines += [f"- Catalog {csku}: {storage_kind(c)}" for csku, c in catalog]
-        answer += ("\nSources disagree on storage:\n" + "\n".join(lines) +
-                   "\nWe cannot confirm which is right. Please check the pack or contact customer support.")
-        _, _, cited = render_lookup(name, "Storage", lookup, "storage")
-        return answer, sources + [s for s in cited if s not in sources]
+        shown = "; ".join(f"{fact.raw or fact.value} (batch {fact.batch})" for fact in lookup.facts)
+        answer = answer.replace(f"Catalog storage: {row['storage_type']}; ", f"Storage (from the label): {shown}; ")
+        _, _, cited = render_lookup(row["product_name"], "Storage", lookup, "storage")
+        return answer, sources + [src for src in cited if src not in sources]
 
     def label_summary(self, row: dict[str, Any], batch: str = "") -> ToolResult:
         """A general label question: every verified label fact for the product, one block per field."""
