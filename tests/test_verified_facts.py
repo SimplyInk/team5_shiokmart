@@ -317,6 +317,36 @@ class RoutingTests(unittest.TestCase):
         self.assertIn("SGD 5.90", result.answer)
 
 
+class BatchCaveatTests(unittest.TestCase):
+    """Client, 17 Nov (C10): a date is for the batch in the photo; the customer's pack may be another batch."""
+
+    def row(self) -> dict:
+        return {"sku": "SM-1001", "product_name": "Laksa", "brand": "Shiok", "unit_price": Decimal("6.22"),
+                "net_weight_g": 340, "storage_type": "ambient", "status": "ACTIVE"}
+
+    def tools(self) -> EnquiryTools:
+        lookup = LabelLookup([fact(batch="A3579", value="2027-06-30", raw="06/2027",
+                                   photo="label_SM-1001.jpg", decision_id=5)])
+        return EnquiryTools(CommerceRepository(), LocalSources(), FakeFacts(lookup))
+
+    def test_a_best_before_answer_says_the_date_is_for_the_batch_in_the_photo(self):
+        result = self.tools().label_fact(self.row(), "expiry")
+        self.assertIn("06/2027", result.answer)
+        self.assertIn("batch in our label photo", result.answer)
+        self.assertIn("pack you received", result.answer)
+
+    def test_other_label_answers_do_not_carry_the_date_caveat(self):
+        result = self.tools().label_fact(self.row(), "halal")
+        self.assertNotIn("batch in our label photo", result.answer)
+
+    def test_a_stock_answer_says_the_expiry_is_the_nearest_batch(self):
+        tools = EnquiryTools(CommerceRepository(), LocalSources(), FakeFacts(LabelLookup()))
+        result = tools.stock_fact({**self.row(), "sku": "SM-1001"})
+        self.assertIn("Nearest batch expiry", result.answer)
+        self.assertIn("nearest batch", result.answer.split("Nearest batch expiry")[1])
+        self.assertIn("pack you received", result.answer)
+
+
 class RawDisplayTests(unittest.TestCase):
     def test_render_lookup_shows_raw_text_except_halal(self):
         _, storage_ans, _ = render_lookup(

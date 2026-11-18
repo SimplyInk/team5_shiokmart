@@ -144,6 +144,12 @@ LABEL_CATEGORY = {"halal": "halal", "expiry": "best_before", "ingredients": "ing
 # batch (client, 17 Nov: "please check the pack you received, as batches change").
 ALLERGEN_CAVEAT = ("Please check the pack you received, as batches change. "
                    "An allergen that is not listed here may still be present.")
+# Client, 17 Nov (C10): a product often has two or three batches on the shelf and a new batch never gets a
+# new code, so a date is for the batch in our photo (or the warehouse's nearest batch), not necessarily the pack.
+BATCH_CAVEAT = ("This date is for the batch in our label photo. Your pack may be from a different batch, "
+                "so please check the date on the pack you received.")
+STOCK_BATCH_CAVEAT = ("The expiry shown is for the warehouse's nearest batch. Your pack may be from a different "
+                      "batch, so please check the date on the pack you received.")
 # Topics a general "label" question answers with, in the order shown to the customer.
 LABEL_SUMMARY_TOPICS = ("halal", "expiry", "ingredients", "storage", "allergens", "net_weight")
 
@@ -277,6 +283,8 @@ class EnquiryTools:
         outcome, answer, sources = render_lookup(title, name, lookup, category)
         if outcome != "found":
             return self.with_image(ToolResult(outcome, answer, sources, sku=sku), row)
+        if topic == "expiry":
+            answer += "\n" + BATCH_CAVEAT
         if topic.startswith("allergens"):
             answer += "\n" + ALLERGEN_CAVEAT
         return self.with_image(ToolResult("found", answer, sources, sku=sku), row)
@@ -363,6 +371,8 @@ class EnquiryTools:
                     f"Legacy twin {twin['sku']} holds separate 3PL stock: QOH {trec['qoh']} units "
                     f"at {trec['unit_weight_g']} g (expiry {trec['expiry_nearest_batch_raw'] or 'not recorded'})."
                 )
+        if rec["expiry_nearest_batch_raw"]:
+            lines.append(STOCK_BATCH_CAVEAT)
         outcome = "undetermined" if (rec["has_qc_hold"] or rec["has_damaged"]) else "found"
         return ToolResult(outcome, "\n".join(lines), sources, sku=row["sku"])
 

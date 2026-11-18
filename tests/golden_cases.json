@@ -1207,5 +1207,20 @@
       "Please provide the order ID",
       "CS will process it to your original payment method"
     ]
+  },
+  {
+    "id": "T097",
+    "description": "expiry-answer-says-batch-in-photo",
+    "type": "trap",
+    "query": "When does SM-1001 expire?",
+    "must_contain": [
+      "Best before",
+      "06/2027",
+      "batch in our label photo",
+      "pack you received"
+    ],
+    "must_not_contain": [
+      "manual review"
+    ]
   }
 ]
