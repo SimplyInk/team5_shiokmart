@@ -40,7 +40,7 @@ Wrap `EnquiryTools` (`shiokmart/tools.py`), `CommerceRepository` (`shiokmart/dat
 | Tool | Pydantic Arguments | Backing Source | Notes |
 |---|---|---|---|
 | `search_products` | `query: str` (max 160 chars) | `shiokmart.catalog` | Add typo/plural tolerance or in-memory/fuzzy matching across the 70 products; returns candidate SKUs only, never guesses. |
-| `get_product` | `sku: str` (`SMX?-\d{3,4}`) | `shiokmart.catalog` | Price, weight, catalog storage, status, and `SMX`/`SM` twin disclosures. |
+| `get_product` | `sku: str` (`SMX?-\d{3,4}`) | `shiokmart.catalog` | Price, weight, label storage (when verified), status, and the `SMX-` alias note (an `SMX-` code is answered as its `SM-` twin). |
 | `get_label_fact` | `sku: str`, `category: str`, `batch: str = ""` | MySQL `verified_facts` (`fact` / `gap`) | Reads Stage 4 verified label facts only; preserves ambiguous-date and conflict disclosures. |
 | `get_stock` | `sku: str` | 3PL Excel snapshot | Reports QOH, QC hold, damaged flags, and snapshot date read from the file. |
 | `get_reviews` | `sku: str`, `topic: str = ""` | `product_reviews.jsonl` | Returned with `"customer opinion"` framing; never treated as a safety source. |

@@ -76,7 +76,7 @@ Stage 5 reads only what stage 4 publishes. It never reads the photos, the store,
 
 **Rules that stage 4 enforces** (stage4-spec.md, sections 2 to 6):
 - A field with no human decision, or marked unclear, produces no fact. It produces a gap.
-- Ambiguous dates produce a gap, not a guessed date.
+- Ambiguous dates produce a gap, not a guessed date. (The stored gap keeps the printed text; the chatbot then reads it day first, as the client ruled on 17 Nov. See the answer table below.)
 - Two photos that disagree for the same key produce two gaps, not a winner.
 - Every fact keeps its photo file and decision ID, so an answer can cite them.
 
@@ -88,7 +88,7 @@ Stage 5 reads only what stage 4 publishes. It never reads the photos, the store,
 
 For one customer message, the path is:
 
-1. **Guardrails first.** `input_guard()` refuses or hands off unsafe requests before any tool runs (for example medical emergencies, allergy words such as "allergy", "allergic", "allergen", "sesame", "peanut", "shellfish", "nut-free" and "gluten-free", symptoms after eating, bundle SKUs, and requests the policy does not allow). See `shiokmart/guardrails.py`.
+1. **Guardrails first.** `input_guard()` refuses or hands off unsafe requests before any tool runs (for example medical emergencies, reports of a reaction and symptoms after eating (plain allergen questions are answered from the label, see below), bundle SKUs, and requests the policy does not allow). See `shiokmart/guardrails.py`.
 2. **Routing in code.** `route()` in `shiokmart/backend.py` picks the intent with regular expressions. The LLM does not choose tools. Label questions go to `product_enquiry_tool` in `shiokmart/tools.py`.
 3. **Product resolution.** The SKU or product name is matched against the catalogue in SQL (`shiokmart` database, read-only account). A batch code (one letter and four digits) narrows the answer to that batch.
 4. **Label lookup.** `label_fact()` and `label_summary()` call `VerifiedFactsReader.lookup(sku, category)` in `shiokmart/verified_facts.py`. It returns the facts and gaps for that SKU and category, with no writes.
@@ -110,15 +110,17 @@ These rules are required. They are what the judges will test.
 | No fact and no gap for that SKU and category | "No verified label facts for X" | The catalogue row, if used |
 | Lookup fails (MySQL down, timeout) | "I'm unable to check the verified label facts right now." | None. Never a value |
 | Batch given | Answer for that batch only. If the batch is unknown, say so | As above |
-| Date ambiguous (for example `12/01/27`) | Both readings, and that day and month order is unclear | Photo file |
-| Sources disagree (for example storage text and product name) | Say they disagree, and say which source is trusted and why | Both sources |
-| Allergy or allergen word the guard blocks ("allergy", "allergen", "allergic", "sesame", "peanut", "shellfish", "nut-free", "gluten-free") | Handed to staff by code, not answered. Says no handoff was submitted and gives the customer-support contact | None |
+| Date ambiguous in the stored data (for example `12/01/27`) | One date, read day first (12 Jan 2027), with what the label printed (client ruling, 17 Nov). A two-number date with a four-digit year is month and year | Photo file |
+| Storage: the product name or the catalogue disagrees with the label (SM-1014) | Answer from the label only, with no disagreement block (client ruling, 17 Nov: the catalogue storage column is unreliable) | Photo file and decision ID |
+| Other sources disagree (for example the courier file and the orders table) | Say they disagree, and say which source is trusted and why | Both sources |
+| A plain allergen question ("does it contain shellfish?", "I have a shellfish allergy, can I eat SM-1003?"): only expected allergy words plus a product name or SKU | Answered from the label: the Ingredients and Allergen lines as printed, the photo and batch named, and "please check the pack you received, as batches change" (client ruling, 17 Nov) | Photo file and decision ID |
+| An unexpected word in an allergy message, a complaint, a bundle, a search by allergen, or a label with no readable allergen fact | Handed to staff by code, or the customer is asked to name a product. Says no handoff was submitted and gives the support contact (support@shiokmart.sg or WhatsApp, Monday to Saturday 09:00 to 18:00) | None |
 | Symptoms after eating ("I got a rash after eating SM-1001") | Handed to staff by code, not answered. Same handoff text | None |
 | Contains, traces or guarantee wording with no blocked word ("does SM-1041 contain nuts?", "guarantee SM-1041 is free from traces of nuts") | The label's contains and may-contain lists for the SKU, from verified facts, with the `ALLERGEN_CAVEAT` text | Photo file, decision ID |
-| Allergy safety judgement ("is it safe for me?") | Handed to staff by code, not answered. Says no handoff was submitted and gives the customer-support contact | None |
+| Allergy safety judgement ("is it safe for me?") | Answered from the label as above, plus a note that the app cannot confirm it suits the customer or guarantee it is free of an allergen, with the support contact | Photo file and decision ID |
 | Allergy refund or complaint ("an allergy refund please") | Handed to staff by code. Management contact given. No refund is promised | None |
 
-**Caution on every allergen answer.** Every allergen answer from the label ends with `ALLERGEN_CAVEAT` (`shiokmart/tools.py:105`, appended at `:278` and `:302`). The earlier `ALLERGY_CLAIM_CAUTION` in `shiokmart/guardrails.py` and the `allergy_claim_request()` check were removed in PR #37, so guarantee wording has no separate answer path. Where the photo exists, the answer also offers the label image to the customer (planned, see section 10).
+**Caution on every allergen answer.** Every allergen answer from the label ends with `ALLERGEN_CAVEAT` (`shiokmart/tools.py`). The earlier `ALLERGY_CLAIM_CAUTION` in `shiokmart/guardrails.py` and the `allergy_claim_request()` check were removed in PR #37, so guarantee wording has no separate answer path. Where the photo exists, the answer also offers the label image to the customer (planned, see section 10).
 
 **Citation standard.** A label citation has two forms:
 - *Stored and checked in code:* the photo file name, relative to the photo folder, plus the decision ID and date, for example `label_SM-1009.jpg · decision 52 · 2026-11-12`. The full path is `data/images/product_labels/label_SM-1009.jpg` (`PRODUCT_LABEL_DIR` in `.env`). The reviewer's name is never shown.
@@ -138,9 +140,9 @@ These rules are required. They are what the judges will test.
 - a halal question with a verified MUIS mark, and one where the label says nothing;
 - each allergen type, and a batch-specific allergen question;
 - an expired date, and an ambiguous date;
-- a storage conflict (SM-1014 is the known example);
+- storage for SM-1014 (the name says frozen, the label says refrigerated, so the answer follows the label);
 - a lookup failure with MySQL stopped;
-- two refusals: an allergy safety judgement, and a request for a bundle SKU.
+- two refusals: a report of a reaction (handed to management the same day), and a request for a bundle SKU.
 
 The team should measure the current pass rate against this list before the demo. The count of cases is not evidence of coverage.
 
@@ -182,8 +184,8 @@ Not specified yet. The questions the spec must answer when the team has bandwidt
 
 1. **Golden wording (current expectations, pending team sign-off).** From `tests/golden_cases.json`:
    - **Halal:** the answer must contain `non-halal` (any spacing or case, so `NON HALAL` also matches) and cite the photo. Example: T003, `Is SM-1010 halal?`. A halal answer must not say "probably halal" (T003, T008). A missing halal statement must say "no halal mark or statement" (T007). "Not certified" must be said as "the label says not certified" (T008).
-   - **Date:** an ambiguous date must show both readings and say that the order is unclear: `12/01/27`, `1 Dec`, `12 Jan`, `order is unclear` (T001). The same applies to `11/12/26` with `11 Dec 2026` and `12 Nov 2026` (T009).
-   - **Storage:** a storage conflict must say the sources disagree (T004), and name each source: `product name: frozen` against the label's `refrigerated` (T033, T002). A plain storage question for a named product states the label storage (T010).
+   - **Date:** an ambiguous date is read day first and shows what the label printed: `12/01/27`, `12 Jan 2027` (T001); `11/12/26`, `11 Dec 2026` (T009). Neither answer may show the other reading or say the date is unclear.
+   - **Storage:** storage comes from the label only. SM-1014 answers `Keep refrigerated 0-4°C` with no `disagree` block and no `Catalog storage` line (T002, T010, T033), and the product summary shows `Storage (from the label)` (T093). SMX-612 answers as SM-1025 (T004, T051).
    - **Reviews never override the label:** a review claim must not appear as a fact (T023, must not contain `reviewers say`).
    - Team to confirm these exact phrases before the demo.
 2. **Internal Mode: decided, unchanged.** It stays as an open toggle, as the team agreed earlier. Anyone can switch it on. This spec does not change it.

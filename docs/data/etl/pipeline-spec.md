@@ -43,7 +43,7 @@ Rule IDs are provisional. Counts are from the audit notes (team handoff log) and
 | SQL-02 | SM-/SMX- pairs with the same name (6 pairs, e.g. SM-1010 / SMX-971) | Write `sku_alias` candidates, status `candidate`. Keep both codes. |
 | SQL-03 | Bundle SKUs `BND-*` in order lines, none in the catalogue (429 lines, 3 codes) | Keep the code. Flag for client. |
 | SQL-04 | Refunds above order total plus shipping (29) | Surface, do not cap (CFO request). |
-| SQL-05 | Partial-refund orders whose refund is REJECTED or PENDING (126 and 122 of 631) | Report the conflict. Do not pick one status. |
+| SQL-05 | Partial-refund orders whose refund is REJECTED or PENDING (126 and 122 of 631) | The refund record is authoritative (client, 17 Nov). The customer sees its status and date; the mismatch goes on the staff list. |
 | SQL-06 | No foreign keys, unique or check constraints in the dump | Report. All joins are logical. |
 | SQL-07 | Order customer name and phone | Mask. Never copied to any store. |
 | SQL-08 | `SMX-` lines with NULL `net_weight_g` | Report. Net weight for those SKUs comes from the matched `SM-` code only once confirmed. |

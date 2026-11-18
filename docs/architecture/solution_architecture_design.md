@@ -57,7 +57,7 @@ CS Assist UI is a customer-facing chatbot built with a **Streamlit frontend** an
 
 The three enquiry areas have different sources of truth. Product answers use the Catalog table, with product labels and reviews subject to confirmation. Order delivery status uses the courier CSV when a matching record exists, falling back to the orders table when it does not. Refund status comes from the refunds table; eligibility depends on refund policy and the specified order and courier delivery statuses.
 
-Halal and allergy enquiries are marked for human routing as TBC. Bundle enquiries, product label pre-loading, and use of positive reviews are also unresolved. The source conversation ends mid-sentence at refund requirement 3.6; its remainder must be recovered before the refund design can be considered complete.
+Halal enquiries are marked for human routing as TBC (allergy: answered from the label, resolved 17 Nov). Bundle enquiries, product label pre-loading, and use of positive reviews are also unresolved. The source conversation ends mid-sentence at refund requirement 3.6; its remainder must be recovered before the refund design can be considered complete.
 
 ## 2. Scope
 
@@ -128,8 +128,8 @@ The MVP consists of three independent enquiry capabilities exposed through the s
 - LangGraph identifies product intent and extracts the product name; request clarification if no usable name is provided.
 - `product_enquiry_tool` searches the Catalog and returns one or more candidate products with the relevant fields.
 - Ask the customer to confirm the candidate product name before proceeding with product-specific answers.
-- If duplicate SKUs are found, refer to `SM-`; `SMX-` is the old product. Ask for further clarification if the rule does not leave one unambiguous current product.
-- After confirmation, answer follow-up questions only from returned source data. Route Halal/allergy or bundle enquiries to a human only once the TBC routing decision is approved.
+- An `SMX-` code is an alias of its `SM-` twin (client ruling, 17 Nov): same product, and the `SM-` price and label are correct. If a name matches several different `SM-` products, ask the customer which one.
+- After confirmation, answer follow-up questions only from returned source data. Bundle enquiries go to a human. Allergy questions are answered from the label; only reports of a reaction go to a human (client rulings, 17 Nov). Halal routing is still to be confirmed.
 - Product label pre-load and positive-review content remain disabled until their TBC decisions are resolved.
 
 **Data**
@@ -164,7 +164,7 @@ The MVP consists of three independent enquiry capabilities exposed through the s
 - Retrieve refund status from the refunds table; refund status must be reported based on this table.
 - Cross-check delivery status in the courier CSV and orders table.
 - Apply the stated eligibility condition: only `orders.status = 'DELIVERED'` and courier `delivery_status` equal to `DELIVERED` or `LOST_CLAIM` allow a refund, subject to the refund policy.
-- If necessary data is missing or the two statuses conflict, return an `undetermined` tool outcome until the conflict rule is approved. Do not claim a refund was submitted or paid; no transaction function is specified.
+- If necessary data is missing or the two statuses conflict, return an `undetermined` tool outcome. (Resolved 17 Nov, ruling 4: the refund record is authoritative; see `data/client_rulings_17nov.md`.) Do not claim a refund was submitted or paid; no transaction function is specified.
 - The source requirement 3.6 is truncated and must be recovered before refund logic is finalized.
 
 **Data**
@@ -197,9 +197,9 @@ The data files indicate a June 2026 courier manifest and review records. The req
 2. The orchestrator identifies product enquiry intent and extracts the product name.
 3. The lookup service searches the Catalog and returns candidate product records.
 4. The UI asks the customer to confirm the matched product name before proceeding.
-5. If the product name maps to duplicate SKUs, apply the stated rule: refer to `SM-` (`SMX-` is the old product). The exact selection behavior when more than one current `SM-` SKU remains is unspecified.
+5. An `SMX-` code resolves to its `SM-` twin and is answered with the `SM-` price and label, with a note that the codes are the same product. If the name matches more than one `SM-` product, the customer is asked to pick by SKU.
 6. After confirmation, retrieve relevant product information from the Catalog and answer the customer’s follow-up based on that source data.
-7. Route Halal and allergy enquiries to a human if the TBC routing decision is confirmed. Until confirmed, do not imply this route is finalized.
+7. Route Halal enquiries to a human if the TBC routing decision is confirmed. Allergy: answer from the label; reports of a reaction go to a human (resolved 17 Nov, ruling 5).
 8. Route bundle product enquiries to a human if the TBC decision is confirmed.
 9. Product label pre-loading and adding valid positive reviews to the product introduction are optional only after their TBC decisions are resolved.
 
@@ -232,19 +232,19 @@ The data files indicate a June 2026 courier manifest and review records. The req
 | Area | Rule stated in requirements | Design implication |
 |---|---|---|
 | Product matching | Customer product name is matched to the data source and customer is asked to confirm the product name. | Keep matching separate from final answer generation; require confirmation before detailed product response. |
-| Duplicate product SKUs | Refer to `SM-`; `SMX-` is the old product. | Treat `SMX-` as legacy where this duplicate-SKU rule applies. Define how to disambiguate multiple `SM-` candidates. |
+| Duplicate product SKUs | An `SMX-` code is an alias of its `SM-` twin (client, 17 Nov). | Implemented: the `SM-` row and label answer, with a same-product note. Several `SM-` matches by name ask the customer to pick by SKU. |
 | Product answers | Further product answers are based on source data. | No unsupported claims or model-only product facts. |
 | Order delivery status | Courier CSV status takes precedence; if no CSV match, check orders table. | Implement this precedence deterministically. A CSV match with an empty/invalid status needs an explicit exception policy. |
 | Courier coverage | CSV has June orders only. | Absence may mean out of coverage, not necessarily missing shipment; confirm expected fallback behavior remains orders-table status. |
 | Order/refund status | For order status `REFUND` or `PARTIAL_REFUND`, check refunds table. | Retrieve refund record/status before responding to these order statuses. |
 | Refund status | Based on refunds table. | Do not infer refund status from orders or courier data. |
 | Refund eligibility | Based on refund policy; only order status `DELIVERED` and courier status `DELIVERED` or `LOST_CLAIM` allow refund. | Both stated status conditions must be satisfied, subject to policy. Other cases are not eligible under the stated condition unless policy or clarified rules say otherwise. |
-| Human routing | Halal and allergy enquiries; bundle product enquiries are listed as human routes, each TBC. | Final routing policy and fallback behavior require confirmation. |
+| Human routing | Halal enquiries and bundle product enquiries are human routes (halal TBC). Allergy is answered from the label; only reports go to a human (ruling 5). | Final routing policy and fallback behavior require confirmation. |
 
 ### Status conflict handling
 
 - **Order enquiry:** A courier CSV match overrides a different delivery status in `orders`. If no CSV match exists, use the orders table status as the stated fallback.
-- **Refund enquiry:** Requirements require a cross-check against both sources and separately state the eligibility condition on both order status and courier status. They do not say which source to use when the two statuses conflict, nor whether a missing courier record prevents eligibility. Do not silently resolve this conflict in code or customer messaging; obtain a product decision. Until then, treat eligibility as undetermined when the required evidence is missing or conflicting, and route for human review if an approved route exists.
+- **Refund enquiry:** Requirements require a cross-check against both sources and separately state the eligibility condition on both order status and courier status. They do not say which source to use when the two statuses conflict, nor whether a missing courier record prevents eligibility. (Resolved 17 Nov, ruling 4: the refund record is authoritative and the courier file is only the handover.) Before that ruling, treat eligibility as undetermined when the required evidence is missing or conflicting, and route for human review if an approved route exists.
 
 ## 8. Security and PII protection
 
@@ -271,7 +271,7 @@ No human routing rule is fully confirmed in the supplied text; the mentioned cas
 ### Candidate routing triggers requiring confirmation
 
 - Halal-related product enquiries.
-- Allergy-related product enquiries.
+- ~~Allergy-related product enquiries.~~ Resolved 17 Nov: answered from the label; only reports of a reaction go to a person.
 - Bundle product enquiries.
 - Refund eligibility that cannot be determined because of missing or conflicting source data (recommended operational fallback; requires approval).
 - Unmatched or ambiguous product/order identifiers after clarification attempts (recommended operational fallback; requires approval).
@@ -312,10 +312,10 @@ These are working assumptions for design discussion, not confirmed requirements:
 - What is the full Catalog schema, authoritative product identifier, and search/matching strategy?
 - Which fields may be shown to customers, and how are stale or discontinued products handled?
 - For duplicate SKUs, when multiple `SM-` records match, how should the assistant choose or ask for confirmation?
-- Is `SMX-` always excluded as an old product, or can it be shown when no current `SM-` match exists?
+- ~~Is `SMX-` always excluded as an old product?~~ Resolved (client, 17 Nov): an `SMX-` code is an alias of its `SM-` twin and is answered as that product.
 - Are product label images to be pre-loaded? If yes, where are they stored and what should the UI do with them?
 - May valid positive reviews be included in introductions? Define “valid,” “positive,” eligibility filters, attribution, freshness, moderation, and whether review text can be quoted or paraphrased.
-- Confirm whether Halal and allergy questions must always route to a human, and define detection/fallback behavior.
+- Confirm whether Halal questions must always route to a human, and define detection/fallback behavior. (Allergy resolved 17 Nov, ruling 5.)
 - Confirm whether bundle product enquiries must route to a human and define what counts as a bundle.
 
 ### Order and refund behavior
@@ -378,7 +378,7 @@ flowchart TD
     CONF --> UI
     UI -->|Confirmation| PT
     PT --> PR{Human route applies?}
-    PR -->|Halal / allergy / bundle<br/>TBC| H[Human Handoff]
+    PR -->|Halal / bundle / allergy report<br/>TBC| H[Human Handoff]
     PR -->|No| RESP[Grounded Response Node]
 
     OT --> ORD[(Orders Table)]

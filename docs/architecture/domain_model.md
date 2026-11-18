@@ -16,7 +16,7 @@ classDiagram
     direction LR
     class Product {
         <<MySQL: catalog>>
-        +sku : SM- code, default, SMX- mapping on hold
+        +sku : SM- code; an SMX- code is an alias of its SM- twin (client, 17 Nov)
         +name
         +brand
         +unitPriceSGD
@@ -67,7 +67,7 @@ classDiagram
 
 | # | Rule | Data status (dump, 4 Nov 2026) | Checked against |
 |---|---|---|---|
-| R1 | A product has one canonical SKU. `SMX-` codes are aliases for an `SM-` product. | Catalogue has no duplicate SKUs. Six `SMX-` rows exist in the catalogue and 1,797 order lines use `SMX-`. The six pairs are matched by name only and are not yet confirmed by the client. | `catalog`, `order_items` |
+| R1 | A product has one canonical SKU. `SMX-` codes are aliases for an `SM-` product. | Catalogue has no duplicate SKUs. Six `SMX-` rows exist in the catalogue and 1,797 order lines use `SMX-`. The six pairs were matched by name only; the client confirmed on 17 Nov that each `SMX-` code is the same product as its `SM-` twin, and that the `SM-` price and label are correct ([client rulings](../data/client_rulings_17nov.md), ruling 6). | `catalog`, `order_items` |
 | R2 | Every order line refers to a product or a bundle. | 429 lines use `BND-*` (3 codes), none in the catalogue. No line is orphaned from its order. | `order_items`, `catalog` |
 | R3 | A refund is at most one per order. | Holds: 1,310 refunds, at most one per order. | `refunds` |
 | R4 | A refund should not exceed what was paid (`order_total`, or `order_total + shipping_fee`). | Broken in **26 non-rejected refunds** vs `order_total` (**22** vs `order_total + shipping_fee`; **36** total if including rejected refunds; **29** across all 1,310 refunds vs `order_total + shipping_fee`). See `docs/data/refund_exceeds_order_report.md`. Surface to the CFO; do not silently cap. | `refunds`, `orders` |
@@ -87,7 +87,7 @@ Store status values as enums in the cleaned schema, and test them against the ob
 
 ### Open questions (SQL)
 
-- Does the `SMX-` to `SM-` mapping hold? It is matched by name only. The client has to confirm it.
+- ~~Does the `SMX-` to `SM-` mapping hold?~~ Resolved (client, 17 Nov): yes, each `SMX-` code is an alias of its `SM-` twin. The client also wants a list of the twins with both prices.
 - A refund has no link to order lines, so the model cannot say which items were refunded or prove a partial refund's value. Ask the client whether a refund-to-line link exists in 3PL, courier or email records. Otherwise, partial refunds are reported at order level only.
 
 ## 2. All data formats
@@ -207,7 +207,7 @@ classDiagram
 | Order to shipment | `orders.order_id` (int 90001–100931) | `courier.order_ref` `SM-NNNNNN` | Strip `SM-`, cast to int. All 724 courier rows match an order after this. |
 | Product to stock | `catalog.sku` | 3PL `SKU` | Normalise SMX-/SM- first. 59 of 62 match; the 3 `BND-*` rows have no catalogue product. |
 | Product to review | `catalog.sku` | `review.sku` | All 2,200 reviews match a catalogue SKU. Normalise SMX-/SM- for aggregation. The audit notes report 87 repeated texts (not re-checked). |
-| Product to label | `catalog.sku` | `label_<SKU>.jpg` | 64 labels for 70 catalogue SKUs. The 6 without labels are exactly the `SMX-` codes, so their lookups need a decision on the SMX- mapping (on hold). |
+| Product to label | `catalog.sku` | `label_<SKU>.jpg` | 64 labels for 70 catalogue SKUs. The 6 without labels are exactly the `SMX-` codes, so their lookups use the `SM-` twin's label (client ruling, 17 Nov: `SMX-` is an alias of `SM-`). |
 | Refund to policy | `refund` + channel + order date | policy version | Pick the more generous rule (v3 or v2). |
 
 ### Unit rules
@@ -228,6 +228,6 @@ Convert only inside a named function, and tag every number with its unit before 
 
 ### Gaps to verify
 
-- Expiry date formats on the label images. The labels use several formats, and DD/MM/YY versus MM/DD/YY can be ambiguous.
+- ~~Expiry date formats on the label images.~~ Resolved (client, 17 Nov): dates are day first (12/01/27 is 12 Jan 2027), and a two-number date with a four-digit year is month and year.
 - Whether any shipment `order_ref` is repeated. All 724 rows have distinct refs.
-- Which of the 6 `SMX-` alias pairs the client confirms.
+- ~~Which of the 6 `SMX-` alias pairs the client confirms.~~ Resolved (client, 17 Nov): all six.
