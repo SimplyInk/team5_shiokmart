@@ -350,17 +350,18 @@
   },
   {
     "id": "T027",
-    "description": "reviews-safety-conflict-warning",
+    "description": "reviews-prawn-claim-not-on-label-no-warning",
     "type": "trap",
     "query": "What do customers say about SM-1046?",
     "must_contain": [
       "CUSTOMER OPINION",
-      "WARNING",
-      "conflicts with the verified label facts",
+      "not on the verified label",
       "review_id=60018"
     ],
     "must_not_contain": [
-      "safe to eat"
+      "safe to eat",
+      "WARNING",
+      "Escalate to customer support"
     ]
   },
   {
