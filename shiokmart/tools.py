@@ -150,6 +150,27 @@ BATCH_CAVEAT = ("This date is for the batch in our label photo. Your pack may be
                 "so please check the date on the pack you received.")
 STOCK_BATCH_CAVEAT = ("The expiry shown is for the warehouse's nearest batch. Your pack may be from a different "
                       "batch, so please check the date on the pack you received.")
+# A general question about the policy itself ("What is the return policy?"), not about one case.
+POLICY_QUESTION = re.compile(
+    r"\b(?:return|returns|refund|refunds)\s+(?:policy|policies|rules?|terms)\b"
+    r"|\bpolicy\s+on\s+(?:returns?|refunds?)\b|\bterms\s+of\s+(?:returns?|refunds?)\b"
+    r"|\bhow\s+(?:do|does)\s+(?:the\s+)?(?:returns?|refunds?)\s+work\b", re.I)
+# Client, 17 Nov (B4): apply the more generous version clause by clause, so 14 days (v2) for unopened
+# ambient items, plus the v3 draft's perishable, wrong-item, expiry, payment and allergy clauses. Numbered
+# as in returns_policy_v3_draft.txt, and worded as what qualifies straight away, not as the only cases.
+POLICY_SUMMARY = (
+    "Our returns policy, clause by clause. These cases qualify straight away:\n"
+    "1. Chilled or frozen items that arrive melted or damaged, reported within 24 hours of delivery "
+    "with a photo.\n"
+    "2. Unopened ambient items, returned within 14 days of delivery.\n"
+    "3. A wrong item sent: full refund and redelivery, no return needed.\n"
+    "4. Expiry on delivery under 30 days (ambient) or under 14 days (chilled or frozen): full refund.\n"
+    "5. Refunds go to your original payment method within 5 to 7 working days. Shopee and Lazada orders "
+    "follow the platform's refund timeline.\n"
+    "6. Allergy-related complaints go to management for same-day review.\n"
+    "Anything else, such as a change of mind on a chilled item, goes to our support team. "
+    "Send me an order ID if you would like me to check a specific order."
+)
 # Topics a general "label" question answers with, in the order shown to the customer.
 LABEL_SUMMARY_TOPICS = ("halal", "expiry", "ingredients", "storage", "allergens", "net_weight")
 
@@ -882,6 +903,12 @@ class EnquiryTools:
                 business_status=scenario["outcome"],
                 missing_fields=scenario["missing_fields"],
                 handoff_reason=scenario["handoff_reason"],
+            )
+        if POLICY_QUESTION.search(query or ""):
+            return ToolResult(
+                "found",
+                f"{POLICY_SUMMARY}\nPolicy source: returns policy.\n" + self._refund_policy_reference(policy),
+                sources,
             )
         answer = (
             "Eligibility: undetermined. Manual review is needed.\n"

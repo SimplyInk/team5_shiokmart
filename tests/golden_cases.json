@@ -1250,5 +1250,40 @@
       "qualifies under clause 1",
       "order ID"
     ]
+  },
+  {
+    "id": "T102",
+    "description": "return-policy-question-gets-clause-summary",
+    "type": "normal",
+    "query": "What is the return policy?",
+    "must_contain": [
+      "clause by clause",
+      "14 days",
+      "24 hours",
+      "wrong item",
+      "30 days",
+      "5 to 7 working days",
+      "returns policy"
+    ],
+    "must_not_contain": [
+      "Eligibility: undetermined",
+      "manual review",
+      "has been approved"
+    ]
+  },
+  {
+    "id": "T103",
+    "description": "how-do-refunds-work-gets-clause-summary",
+    "type": "normal",
+    "query": "How do refunds work?",
+    "must_contain": [
+      "clause by clause",
+      "original payment method",
+      "5 to 7 working days"
+    ],
+    "must_not_contain": [
+      "Eligibility: undetermined",
+      "manual review"
+    ]
   }
 ]

@@ -596,6 +596,50 @@ class SourceAndToolEvals(unittest.TestCase):
         res = local.reviews("SM-1034", query="prawn", limit=3, label_allergen_text=lambda sku: "prawn crackers")
         self.assertNotIn("WARNING", res["text"])
 
+    def test_policy_question_gets_the_clause_by_clause_summary(self):
+        """B4 (client, 17 Nov): a general policy question is answered, not sent for an order ID."""
+        from shiokmart.tools import hide_staff_notes
+        res = self.tools.refund_policy_tool(query="What is the return policy?")
+        self.assertEqual(res.outcome, "found")
+        for text in ("within 14 days of delivery", "within 24 hours", "wrong item", "under 30 days (ambient)",
+                     "under 14 days (chilled or frozen)", "5 to 7 working days", "Shopee and Lazada",
+                     "same-day review", "Policy source"):
+            self.assertIn(text, res.answer)
+        self.assertNotIn("Eligibility: undetermined", res.answer)
+        customer = hide_staff_notes(res.answer)
+        self.assertNotIn("draft", customer.lower())
+        self.assertNotIn("Staff note", customer)
+
+    def test_policy_summary_numbers_follow_the_policy_file(self):
+        """The summary is worded for customers, so a change to the policy file must break the build."""
+        from pathlib import Path
+        from shiokmart.tools import POLICY_SUMMARY
+        file_text = Path(settings.policy_file).read_text(encoding="utf-8")
+        for in_file, in_summary in (("24h", "24 hours"), ("30 days", "30 days"), (">= 14 days", "14 days"),
+                                    ("5-7 working days", "5 to 7 working days"), ("Shopee/Lazada", "Shopee and Lazada")):
+            self.assertIn(in_file, file_text)
+            self.assertIn(in_summary, POLICY_SUMMARY)
+        # Clause numbers match the policy file: 1 is perishable, 2 is ambient.
+        self.assertRegex(file_text, r"1\. Perishable")
+        self.assertRegex(file_text, r"2\. Ambient")
+        self.assertRegex(POLICY_SUMMARY, r"1\. Chilled or frozen")
+        self.assertRegex(POLICY_SUMMARY, r"2\. Unopened ambient")
+
+    def test_other_phrasings_of_a_policy_question_get_the_summary(self):
+        for text in ("What's the policy on returns?", "What are the terms of return?",
+                     "how does the return work", "returns policy please"):
+            self.assertEqual(self.tools.refund_policy_tool(query=text).outcome, "found", text)
+
+    def test_a_refund_request_that_is_not_a_policy_question_is_still_undetermined(self):
+        res = self.tools.refund_policy_tool(query="I want a refund")
+        self.assertEqual(res.outcome, "undetermined")
+        self.assertNotIn("clause by clause", res.answer)
+
+    def test_a_specific_case_is_not_replaced_by_the_policy_summary(self):
+        res = self.tools.refund_policy_tool(query="What is the return policy for melted ice cream?")
+        self.assertIn("clause 1", res.answer)
+        self.assertNotIn("clause by clause", res.answer)
+
     def test_b11_clear_cases_qualify_under_clause_and_channel(self):
         # Clause 3: wrong item on APP -> 5 to 7 working days
         res_wrong = self.tools.refund_enquiry_tool(100208, query="I received the wrong item")
