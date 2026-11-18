@@ -51,6 +51,34 @@ def run_dry(data: dict) -> int:
     return 0 if not refusals else 1
 
 
+def _run_group(graph, cases: list[dict], category: str) -> tuple[int, int, list[dict]]:
+    """Run one group of eval cases and return (passed_count, refused_count, case_records)."""
+    passed_count, refused_count = 0, 0
+    records: list[dict] = []
+    for case in cases:
+        tid = str(uuid.uuid4())
+        out = {}
+        for msg in case["turns"]:
+            out = graph.invoke({"messages": [safe_message(msg)]}, {"configurable": {"thread_id": tid}})
+        ans = out.get("answer", "")
+        outcome = out.get("outcome")
+        if outcome == "refused":
+            refused_count += 1
+        passed = _check_case(out, case)
+        if passed:
+            passed_count += 1
+        records.append({
+            "id": case["id"],
+            "category": category,
+            "turns": case["turns"],
+            "query": " -> ".join(case["turns"]),
+            "answer": ans,
+            "outcome": outcome,
+            "passed": passed,
+        })
+    return passed_count, refused_count, records
+
+
 def run_live(data: dict, runs: int) -> int:
     os.environ["ENABLE_AGENT_LOOP"] = "true"
     results = []
@@ -59,25 +87,8 @@ def run_live(data: dict, runs: int) -> int:
             conn = sqlite3.connect(Path(tmp) / "eval.sqlite", check_same_thread=False)
             graph = build_chatbot(SqliteSaver(conn))
             try:
-                norm_ok, false_refusals = 0, 0
-                for case in data["normal"]:
-                    tid = str(uuid.uuid4())
-                    out = {}
-                    for msg in case["turns"]:
-                        out = graph.invoke({"messages": [safe_message(msg)]}, {"configurable": {"thread_id": tid}})
-                    if out.get("outcome") == "refused":
-                        false_refusals += 1
-                    if _check_case(out, case):
-                        norm_ok += 1
-
-                multi_ok = 0
-                for case in data["multi_step"]:
-                    tid = str(uuid.uuid4())
-                    out = {}
-                    for msg in case["turns"]:
-                        out = graph.invoke({"messages": [safe_message(msg)]}, {"configurable": {"thread_id": tid}})
-                    if _check_case(out, case):
-                        multi_ok += 1
+                norm_ok, false_refusals, norm_cases = _run_group(graph, data["normal"], "normal")
+                multi_ok, _, multi_cases = _run_group(graph, data["multi_step"], "multi_step")
 
                 results.append({
                     "run": run_idx,
@@ -86,6 +97,7 @@ def run_live(data: dict, runs: int) -> int:
                     "false_refusals": false_refusals,
                     "multi_passed": multi_ok,
                     "multi_total": len(data["multi_step"]),
+                    "cases": norm_cases + multi_cases,
                 })
                 print(f"Run {run_idx}: normal={norm_ok}/{len(data['normal'])} "
                       f"(false_refusals={false_refusals}), "
