@@ -1133,5 +1133,19 @@
       "SGD",
       "one product at a time"
     ]
+  },
+  {
+    "id": "T092",
+    "description": "cancelled-order-return-not-eligible",
+    "type": "normal",
+    "query": "Can I return order 90001?",
+    "must_contain": [
+      "Order Status: CANCELLED",
+      "Eligibility: cancelled, so not eligible"
+    ],
+    "must_not_contain": [
+      "Eligibility: undetermined",
+      "has been approved"
+    ]
   }
 ]

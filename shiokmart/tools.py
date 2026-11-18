@@ -1028,7 +1028,26 @@ class EnquiryTools:
         reason = ""
         outcome = "undetermined"
         courier_status_display = ', '.join(sorted(statuses)) if statuses else "Not found"
-        
+
+        # A cancelled order with no courier record saying otherwise has no delivered
+        # item to return. A courier row that contradicts it still goes to manual review below.
+        if status == "CANCELLED" and statuses <= {"CANCELLED"}:
+            answer = (
+                f"Order {order_id}\n"
+                f"Order Status: {status}\n"
+                f"Courier Status: {courier_status_display}\n"
+                f"Refund Status: None. {text}\n"
+                f"Eligibility: cancelled, so not eligible\n\n"
+                f"The order record shows CANCELLED, so there is no delivered item to return.\n"
+                f"No refund has been initiated by this read-only app.\n"
+                f"Contact support at support@shiokmart.sg or on WhatsApp if you believe this is wrong. "
+                f"Policy source: returns policy.\n\n"
+            )
+            if not status_only:
+                answer += self._refund_policy_reference(policy)
+            return ToolResult("ineligible", answer, sources, business_status="ineligible",
+                              order_id=order_id)
+
         if not courier:
             reason = "Courier delivery evidence is missing; order date is not proof of delivery date."
         elif len(statuses) != 1:
