@@ -191,7 +191,7 @@ def answer_more_topics(services: EnquiryTools, state: ChatState, first: ToolResu
 
 
 def answer_more_products(services: EnquiryTools, state: ChatState, first: ToolResult,
-                         skus: list[str]) -> ToolResult:
+                         skus: list[str], first_query: str = "") -> ToolResult:
     """A question naming several products gets one answer block per product, in the order named.
 
     Each further product is asked the same question as the first (same label topic, same extra
@@ -199,7 +199,10 @@ def answer_more_products(services: EnquiryTools, state: ChatState, first: ToolRe
     outcome is "undetermined" because the reply is only partly an answer."""
     text = str(state["messages"][-1].content)
     followups = state.get("followup_topics", [])
-    answers, sources, outcome = [first.answer], list(first.sources), first.outcome
+    # The first product is named too when it cannot be found, so the others are still answered.
+    answers = [first.answer if first.sku or not first_query else f"{first_query}: {first.answer}"]
+    sources, outcome = list(first.sources), first.outcome
+    any_found = first.outcome == "found"
     seen = {first.sku}
     for sku in skus:
         try:
@@ -213,8 +216,11 @@ def answer_more_products(services: EnquiryTools, state: ChatState, first: ToolRe
         seen.add(extra.sku)
         answers.append(extra.answer if extra.sku else f"{sku}: {extra.answer}")
         sources += [src for src in extra.sources if src not in sources]
+        any_found = any_found or extra.outcome == "found"
         if extra.outcome != "found" and outcome == "found":
             outcome = "undetermined"
+    if outcome != "found" and any_found:  # only part of the question could be answered
+        outcome = "undetermined"
     return replace(first, answer="\n\n".join(answers), outcome=outcome, sources=sources)
 
 
@@ -535,7 +541,8 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
                 query = state["product_query"]
                 customer_text = str(state["messages"][-1].content)
                 extra_skus = list(state.get("more_products", []))
-                if not state.get("customer_confirmation") and re.fullmatch(r"SMX?-\d{3,4}", query):
+                if (not state.get("customer_confirmation") and not extra_skus
+                        and re.fullmatch(r"SMX?-\d{3,4}", query)):
                     other_query = product_query(customer_text, strip_sku=True)
                     if other_query:
                         matched_rows = services.repository.products(other_query)
@@ -582,8 +589,8 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
         followups = state.get("followup_topics", [])
         if intent == "product" and followups and result.sku and result.outcome in {"found", "undetermined"}:
             result = answer_more_topics(services, state, result, followups)
-        if intent == "product" and extra_skus and result.sku:
-            result = answer_more_products(services, state, result, extra_skus)
+        if intent == "product" and extra_skus and result.outcome != "ambiguous":
+            result = answer_more_products(services, state, result, extra_skus, state.get("product_query", ""))
         if (intent == "product" and state.get("allergy_note")
                 and result.outcome in {"found", "undetermined"}):
             result = replace(result, answer=f"{result.answer}\n\n{SUITABILITY_NOTE}")

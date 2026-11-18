@@ -419,6 +419,19 @@ class ConversationEvals(unittest.TestCase):
         self.assertIn("SM-1001", result["answer"])
         self.assertIn("SM-9999: No catalog match", result["answer"])
 
+    def test_d1c_first_product_not_found_does_not_drop_the_others(self):
+        result = self.turn("What is the price of SM-9999 and SM-1001?")
+        self.assertEqual(result["outcome"], "undetermined")
+        self.assertIn("SM-9999: No catalog match", result["answer"])
+        self.assertIn("Demo Snack (SM-1001)", result["answer"])
+
+    def test_d1c_three_skus_plus_a_name_stay_within_the_cap(self):
+        for number, name in (("1002", "Pineapple Tart"), ("1003", "Demo 1003"), ("1014", "Durian Mochi")):
+            self.repo.product_rows.append({**self.repo.product_rows[0], "sku": f"SM-{number}", "product_name": name})
+        result = self.turn("Price of SM-1001, SM-1002, SM-1003 and durian mochi?")
+        self.assertIn("(SM-1003)", result["answer"])
+        self.assertNotIn("(SM-1014)", result["answer"])
+
     def test_d1c_at_most_three_products_are_answered(self):
         for number in ("1002", "1003", "1004"):
             self.repo.product_rows.append({**self.repo.product_rows[0], "sku": f"SM-{number}",
