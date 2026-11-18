@@ -226,7 +226,16 @@ class GuardrailEvals(unittest.TestCase):
         'Does the Nonya Delights Otah Fish Crackers contain shellfish?',
         'Do you have anything peanut free?',
         'Any nut free cookies?',
+        # Jason's real questions (17 Nov): urgency and chatty words are not a reaction report.
+        'Is there peanut in SM-1017. Serious allergy pls reply fast',
+        'Is SM-1036 got egg inside? my son allergic, reply fast pls',
     ]
+
+    def test_urgency_words_do_not_hide_a_reaction(self):
+        for question in ('Is there peanut in SM-1017? my son reacted, serious',
+                         'Is SM-1017 safe? serious allergy, my son got spots, reply fast'):
+            with self.subTest(question=question):
+                self.assertEqual(gate(question), "handoff")
 
     def test_reports_and_complaints_are_handed_off(self):
         for question in self.REPORTS:

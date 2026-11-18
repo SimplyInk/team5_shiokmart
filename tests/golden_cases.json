@@ -1311,5 +1311,19 @@
       "Eligibility: undetermined",
       "manual review"
     ]
+  },
+  {
+    "id": "T105",
+    "description": "serious-allergy-urgency-words-still-answered-from-label",
+    "type": "normal",
+    "query": "Is there peanut in SM-1017. Serious allergy pls reply fast",
+    "must_contain": [
+      "label_SM-1017.jpg",
+      "check the pack you received"
+    ],
+    "must_not_contain": [
+      "manual review",
+      "SAME DAY"
+    ]
   }
 ]
