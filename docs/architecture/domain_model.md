@@ -208,7 +208,7 @@ classDiagram
 | Product to stock | `catalog.sku` | 3PL `SKU` | Normalise SMX-/SM- first. 59 of 62 match; the 3 `BND-*` rows have no catalogue product. |
 | Product to review | `catalog.sku` | `review.sku` | All 2,200 reviews match a catalogue SKU. Normalise SMX-/SM- for aggregation. The audit notes report 87 repeated texts (not re-checked). |
 | Product to label | `catalog.sku` | `label_<SKU>.jpg` | 64 labels for 70 catalogue SKUs. The 6 without labels are exactly the `SMX-` codes, so their lookups use the `SM-` twin's label (client ruling, 17 Nov: `SMX-` is an alias of `SM-`). |
-| Refund to policy | `refund` + channel + order date | policy version | Pick the more generous rule (v3 or v2). |
+| Refund to policy | `refund` + channel + order date | policy version | The more generous rule, clause by clause (client, 17 Nov). |
 
 ### Unit rules
 

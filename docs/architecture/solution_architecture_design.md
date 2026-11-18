@@ -57,7 +57,7 @@ CS Assist UI is a customer-facing chatbot built with a **Streamlit frontend** an
 
 The three enquiry areas have different sources of truth. Product answers use the Catalog table, with product labels and reviews subject to confirmation. Order delivery status uses the courier CSV when a matching record exists, falling back to the orders table when it does not. Refund status comes from the refunds table; eligibility depends on refund policy and the specified order and courier delivery statuses.
 
-Halal enquiries are marked for human routing as TBC (allergy: answered from the label, resolved 17 Nov). Bundle enquiries, product label pre-loading, and use of positive reviews are also unresolved. The source conversation ends mid-sentence at refund requirement 3.6; its remainder must be recovered before the refund design can be considered complete.
+Halal enquiries are marked for human routing as TBC (allergy: answered from the label, resolved 17 Nov). Bundle enquiries go to a human (resolved 17 Nov, ruling 1). Product label pre-loading and use of positive reviews are also unresolved. The source conversation ends mid-sentence at refund requirement 3.6; its remainder must be recovered before the refund design can be considered complete.
 
 ## 2. Scope
 
@@ -163,7 +163,7 @@ The MVP consists of three independent enquiry capabilities exposed through the s
 - LangGraph extracts the order ID and calls `refund_enquiry_tool`.
 - Retrieve refund status from the refunds table; refund status must be reported based on this table.
 - Cross-check delivery status in the courier CSV and orders table.
-- Apply the stated eligibility condition: only `orders.status = 'DELIVERED'` and courier `delivery_status` equal to `DELIVERED` or `LOST_CLAIM` allow a refund, subject to the refund policy.
+- Apply the stated eligibility condition: only `orders.status = 'DELIVERED'` and courier `delivery_status` equal to `DELIVERED` or `LOST_CLAIM` allow a refund, subject to the refund policy. (Ruling 3: the courier file is only the handover; replacing this gate with the delivery estimate is open, B5.)
 - If necessary data is missing or the two statuses conflict, return an `undetermined` tool outcome. (Resolved 17 Nov, ruling 4: the refund record is authoritative; see `data/client_rulings_17nov.md`.) Do not claim a refund was submitted or paid; no transaction function is specified.
 - The source requirement 3.6 is truncated and must be recovered before refund logic is finalized.
 
@@ -200,7 +200,7 @@ The data files indicate a June 2026 courier manifest and review records. The req
 5. An `SMX-` code resolves to its `SM-` twin and is answered with the `SM-` price and label, with a note that the codes are the same product. If the name matches more than one `SM-` product, the customer is asked to pick by SKU.
 6. After confirmation, retrieve relevant product information from the Catalog and answer the customer’s follow-up based on that source data.
 7. Route Halal enquiries to a human if the TBC routing decision is confirmed. Allergy: answer from the label; reports of a reaction go to a human (resolved 17 Nov, ruling 5).
-8. Route bundle product enquiries to a human if the TBC decision is confirmed.
+8. Route bundle product enquiries to a human (resolved 17 Nov, ruling 1).
 9. Product label pre-loading and adding valid positive reviews to the product introduction are optional only after their TBC decisions are resolved.
 
 **Grounding rule:** The answer must be based on source information. If the Catalog does not contain the requested fact, say that it is not available in the source and use the approved clarification or handoff path.
@@ -244,7 +244,7 @@ The data files indicate a June 2026 courier manifest and review records. The req
 ### Status conflict handling
 
 - **Order enquiry:** A courier CSV match overrides a different delivery status in `orders`. If no CSV match exists, use the orders table status as the stated fallback.
-- **Refund enquiry:** Requirements require a cross-check against both sources and separately state the eligibility condition on both order status and courier status. They do not say which source to use when the two statuses conflict, nor whether a missing courier record prevents eligibility. (Resolved 17 Nov, ruling 4: the refund record is authoritative and the courier file is only the handover.) Before that ruling, treat eligibility as undetermined when the required evidence is missing or conflicting, and route for human review if an approved route exists.
+- **Refund enquiry:** Requirements require a cross-check against both sources and separately state the eligibility condition on both order status and courier status. They do not say which source to use when the two statuses conflict, nor whether a missing courier record prevents eligibility. (Resolved 17 Nov, ruling 4: the refund record is authoritative and the courier file is only the handover.) Today the app still treats eligibility as undetermined when the required courier evidence is missing (open: B5). Missing or conflicting evidence goes to a person.
 
 ## 8. Security and PII protection
 

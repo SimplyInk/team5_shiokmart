@@ -8,7 +8,7 @@ If you read only three things:
 
 - [data/client_rulings_17nov.md](data/client_rulings_17nov.md): the client's nine rulings, what the app does now, and where each is built. This wins where an older doc disagrees.
 - [data/source-rules.md](data/source-rules.md): what each data source means and how the app treats it.
-- [data/pdpa_note.md](data/pdpa_note.md): what personal data exists and how the app handles it (arrives with the PDPA change).
+- [data/pdpa_note.md](data/pdpa_note.md): what personal data exists and how the app handles it.
 
 Then:
 

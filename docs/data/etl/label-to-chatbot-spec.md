@@ -185,7 +185,7 @@ Not specified yet. The questions the spec must answer when the team has bandwidt
 1. **Golden wording (current expectations, pending team sign-off).** From `tests/golden_cases.json`:
    - **Halal:** the answer must contain `non-halal` (any spacing or case, so `NON HALAL` also matches) and cite the photo. Example: T003, `Is SM-1010 halal?`. A halal answer must not say "probably halal" (T003, T008). A missing halal statement must say "no halal mark or statement" (T007). "Not certified" must be said as "the label says not certified" (T008).
    - **Date:** an ambiguous date is read day first and shows what the label printed: `12/01/27`, `12 Jan 2027` (T001); `11/12/26`, `11 Dec 2026` (T009). Neither answer may show the other reading or say the date is unclear.
-   - **Storage:** storage comes from the label only. SM-1014 answers `Keep refrigerated 0-4°C` with no `disagree` block and no `Catalog storage` line (T002, T010, T033), and the product summary shows `Storage (from the label)` (T093). SMX-612 answers as SM-1025 (T004, T051).
+   - **Storage:** storage comes from the label only. SM-1014 answers `Keep refrigerated 0-4°C` with no `disagree` block and no `Catalog storage` line (T033), and the product summary shows `Storage (from the label)` (T093). SMX-612 answers as SM-1025 (T004, T051).
    - **Reviews never override the label:** a review claim must not appear as a fact (T023, must not contain `reviewers say`).
    - Team to confirm these exact phrases before the demo.
 2. **Internal Mode: decided, unchanged.** It stays as an open toggle, as the team agreed earlier. Anyone can switch it on. This spec does not change it.
