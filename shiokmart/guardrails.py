@@ -87,7 +87,8 @@ HANDOFF_SYMPTOM = "If anyone is unwell, please get medical help first. " + HANDO
 # Added to a label answer when the customer asks whether a product is safe for them (A4).
 SUITABILITY_NOTE = (
     "I can't confirm this product suits your allergy or guarantee it is free of an allergen. "
-    "If you are unsure, contact support at support@shiokmart.sg or on WhatsApp."
+    "If you are unsure, contact support at support@shiokmart.sg or on WhatsApp, "
+    "Monday to Saturday, 9am to 6pm, closed on public holidays."
 )
 BUNDLE = re.compile(r"\b(bundle\w*|bnd-\w+)\b", re.I)
 DELIVERED_NOT_RECEIVED = re.compile(

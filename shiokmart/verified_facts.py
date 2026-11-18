@@ -171,6 +171,105 @@ def _shown_value(category: str, value: str) -> str:
     return value if value else "not stated on the label"
 
 
+# The label lines an allergy answer quotes, in the order they are shown.
+ALLERGEN_LINES = (("ingredients", "Ingredients"), ("allergens_contains", "Contains"),
+                  ("allergens_may_contain", "May contain"))
+
+
+# Allergen terms that mean shellfish on a label or in a question. Kept here until the controlled
+# vocabulary (stage 4 allergen_list) is in the database; see .ai/handoff notes.
+SHELLFISH_TERMS = re.compile(r"\b(?:shellfish|crustaceans?|prawns?|shrimps?|crabs?|lobsters?)\b", re.I)
+
+
+def _asked_shellfish(asked: str) -> bool:
+    return bool(SHELLFISH_TERMS.search(asked or ""))
+
+
+def group_allergen_answers(products: list[tuple[str, str, dict[str, LabelLookup]]],
+                           asked: str = "") -> tuple[str, list[str]]:
+    """Answer one plain allergy question for several products, without repeating identical label lines.
+
+    `products` is (sku, name, {category: lookup}) for each product that matched. Products whose printed
+    lines are identical (every category, character for character) share one block; the batch and photo
+    are listed per product. A product with a gap or a different line is never merged with another, so
+    grouping cannot hide a difference that matters for an allergy. Pure: no database, no model.
+    """
+    def printed(lookup: LabelLookup) -> tuple[str, ...] | None:
+        if lookup.gaps or not lookup.facts:
+            return None
+        return tuple(f.raw or f.value for f in lookup.facts)
+
+    groups: dict[tuple, list[tuple[str, str, dict[str, LabelLookup]]]] = {}
+    unanswered: list[str] = []
+    sources: list[str] = []
+    for sku, name, lookups in products:
+        signature = tuple(printed(lookups.get(cat, LabelLookup(gaps=[LabelGap("", "no label", "")])))
+                          for cat, _ in ALLERGEN_LINES)
+        if any(part is None for part in signature):
+            unanswered.append(f"- {name} ({sku}): no verified label facts for one of these lines. Please ask our staff.")
+            continue
+        groups.setdefault(signature, []).append((sku, name, lookups))
+
+    lead = _direct_answer(products, asked)
+    blocks: list[str] = [lead] if lead else []
+    for signature, members in groups.items():
+        lines = ["These products have the same label lines:"] if len(members) > 1 else []
+        for (cat, label), values in zip(ALLERGEN_LINES, signature):
+            shown = "; ".join(values) if values else "none listed"
+            lines.append(f"{label}: {shown}")
+        lines.append("")
+        for sku, name, lookups in members:
+            batches = ", ".join(sorted({f.batch for cat, _ in ALLERGEN_LINES for f in lookups[cat].facts}))
+            photos = sorted({f.photo_file for cat, _ in ALLERGEN_LINES for f in lookups[cat].facts})
+            lines.append(f"- {name} ({sku}), batch {batches}, read from {', '.join(photos)}")
+            sources += [_citation(f) for cat, _ in ALLERGEN_LINES for f in lookups[cat].facts]
+        blocks.append("\n".join(lines))
+    if unanswered:
+        blocks.append("\n".join(unanswered))
+    return "\n\n".join(blocks), list(dict.fromkeys(sources))
+
+
+def _printed(lookup: LabelLookup) -> str:
+    return "; ".join(f.raw or f.value for f in lookup.facts)
+
+
+def _direct_answer(products: list[tuple[str, str, dict[str, LabelLookup]]], asked: str) -> str:
+    """The first lines of the reply: the answer to the question, from the label only (founder reply, point 5)."""
+    if not products:
+        return ""
+    lines: list[str] = []
+    if _asked_shellfish(asked):
+        contains = [(sku, name) for sku, name, lk in products
+                    if SHELLFISH_TERMS.search(_printed(lk.get("allergens_contains", LabelLookup())))]
+        may = [(sku, name) for sku, name, lk in products
+               if SHELLFISH_TERMS.search(_printed(lk.get("allergens_may_contain", LabelLookup())))]
+        unreadable = [name for sku, name, lk in products
+                      if any(not lk.get(c, LabelLookup()).facts for c, _ in ALLERGEN_LINES)]
+        if contains:
+            lines.append("The label lists shellfish or prawn under Contains for: "
+                         + ", ".join(f"{n} ({k})" for k, n in contains) + ".")
+        elif may:
+            lines.append("The label lists shellfish or prawn only under May contain for: "
+                         + ", ".join(f"{n} ({k})" for k, n in may) + ".")
+        else:
+            lines.append("None of these labels lists shellfish or prawn under Contains or May contain.")
+        if unreadable:
+            lines.append("Some labels could not be read in full: " + ", ".join(unreadable) + ".")
+    else:
+        contains = {_printed(lk.get("allergens_contains", LabelLookup())) for _, _, lk in products}
+        if len(contains) == 1 and "" not in contains:
+            lines.append(f"The label lists {next(iter(contains))} under Contains.")
+    # An ingredient given only as "spices" does not say what it contains; say so instead of guessing.
+    spices = any(re.search(r"\bspices?\b", _printed(lk.get("ingredients", LabelLookup())), re.I)
+                 and not re.search(r"\b(?:shrimp|prawn|crustacean|shellfish)\b",
+                                   _printed(lk.get("ingredients", LabelLookup())), re.I)
+                 for _, _, lk in products)
+    if spices and _asked_shellfish(asked):
+        lines.append("An ingredient is listed only as 'spices' and is not broken down on the label, "
+                     "so the label does not tell me whether those spices contain shellfish or prawn.")
+    return " ".join(lines)
+
+
 def _citation(fact: LabelFact) -> str:
     """Cite the photo and the decision. The reviewer's name is left out on purpose."""
     if fact.decision_id is None:

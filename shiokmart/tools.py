@@ -10,7 +10,8 @@ from typing import Any
 from shiokmart.config import settings
 from shiokmart.data import CommerceRepository, LocalSources, SourceError
 from shiokmart.guardrails import output_guard, SUPPORT_CONTACT
-from shiokmart.verified_facts import VerifiedFactsReader, filter_lookup, render_lookup
+from shiokmart.verified_facts import (ALLERGEN_LINES, VerifiedFactsReader, filter_lookup,
+                                      group_allergen_answers, render_lookup)
 
 ORDER_STATUSES = {"DELIVERED", "CANCELLED", "REFUND", "REFUNDED", "PARTIAL_REFUND",
                   "PENDING", "SHIPPED", "PROCESSING"}
@@ -276,10 +277,10 @@ class EnquiryTools:
     def product_enquiry_tool(self, query: str, confirmed: bool = False,
                              read_label: str | bool = "", customer_text: str = "") -> ToolResult:
         """Product enquiry. Catalog lookup, or verified label facts when a label topic is asked."""
-        return self._product_enquiry(query, confirmed, read_label)
+        return self._product_enquiry(query, confirmed, read_label, customer_text)
 
     def _product_enquiry(self, query: str, confirmed: bool = False,
-                         read_label: str | bool = "") -> ToolResult:
+                         read_label: str | bool = "", customer_text: str = "") -> ToolResult:
         """Catalog lookup. Several matches -> ask the customer to pick a SKU.
         One match -> answer from catalog, or from the verified label if a label fact was asked."""
         products = self.repository.products(query)
@@ -300,6 +301,15 @@ class EnquiryTools:
                               ["shiokmart.catalog"])
         candidates = [{"sku": row["sku"], "name": output_guard(row["product_name"])}
                       for row in products]
+        if len(products) > 1 and read_label == "allergens":
+            # A plain allergy question that matches several products: give every product's label lines at
+            # once, with identical lines shown once (founder reply, 17 Nov, point 5). No pick list.
+            grouped = [(row["sku"], output_guard(row["product_name"]),
+                        {cat: self.facts.lookup(row["sku"], cat) for cat, _ in ALLERGEN_LINES})
+                       for row in products]
+            answer, cited = group_allergen_answers(grouped, asked=customer_text or query)
+            # No candidates: every match is already answered, so the app shows no Confirm buttons.
+            return ToolResult("found", answer + "\n\n" + ALLERGEN_CAVEAT, cited)
         if len(products) > 1:
             names = "\n".join(f"- {row['name']} ({row['sku']})" for row in candidates)
             return ToolResult("ambiguous",

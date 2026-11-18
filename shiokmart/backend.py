@@ -255,6 +255,8 @@ def product_query(text: str, strip_sku: bool = False) -> str:
         if sku:
             return sku[0].upper()
     text = re.sub(r"\b(what|that|it|there|where|how|who)['\u2019]s\b", r"\1", text, flags=re.I)
+    # A weight ("340g") and a storage word ("frozen") are not in the catalog name; the search needs the name only.
+    text = re.sub(r"\b\d+(?:\.\d+)?\s?(?:g|kg|ml|l)\b", " ", text, flags=re.I)
     cleaned = re.sub(
         r"\b(?:please|can|could|you|tell|me|about|show|find|product|products|"
         r"and|so|also|then|but|in|any|have|many|pls|wat|status|today|available|sgd|kg|g|"
@@ -262,7 +264,10 @@ def product_query(text: str, strip_sku: bool = False) -> str:
         r"ingredients?|weight|storage|for|information|on|buy|its|it|this|that|"
         r"when|expiry|expires?|expired|best|before|halal|muis|certified|store|should|i|"
         r"vegans?|vegetarians?|suitable|"
-        r"stock|warehouse|inventory|qoh|reviews?|ratings?|complaints?|customers?|say|do)\b", " ", text, flags=re.I
+        r"stock|warehouse|inventory|qoh|reviews?|ratings?|complaints?|customers?|say|do|"
+        r"thinking|order|ordering|party|next|month|ah|lah|sia|if|get|one|check|properly|got|to|date|"
+        r"frozen|chilled|refrigerated|or|just|checking|"
+        r"kid|son|my|allergic|allergy)\b", " ", text, flags=re.I
     )
     return " ".join(re.findall(r"[\w'-]+(?:\.[\w'-]+)*", cleaned))[:160]
 
@@ -276,6 +281,11 @@ REFUND_CUES = re.compile(
     re.I,
 )
 ORDER_CUES = re.compile(r"\b(order\w*|deliver\w*|courier|shipment|tracking|consignment)\b", re.I)
+# "order" used as a verb about buying ("thinking to order", "if I order", "ordering the"): a product question, not
+# an order enquiry, when no order or consignment ID is given (TC-SM-P-003).
+PRE_PURCHASE_ORDER = re.compile(
+    r"\b(?:to|will|want\s+to|going\s+to|if\s+i|i\s*'?ll|i\s+may|ordering)\s+order\b|"
+    r"\border(?:ing)?\s+(?:the|a|an|some|from)\b", re.I)
 
 
 def has_in_scope_cue(text: str) -> bool:
@@ -362,6 +372,9 @@ def route(state: ChatState, catalog_lookup: Callable[[str], list[dict[str, Any]]
                 "answer": "Please provide one order ID or one consignment number at a time."}
     is_refund = bool(REFUND_CUES.search(text)) or bool(ARRIVED_DAMAGED.search(text))
     is_order = bool(ORDER_CUES.search(text))
+    if is_order and not order_matches and not consignments and PRE_PURCHASE_ORDER.search(text) \
+            and (label_topics(text) or SKU_IN_TEXT.search(text)) and not REFUND_CUES.search(text):
+        is_order = False  # a product question that happens to contain the word "order"
     if is_refund or is_order or order_matches or consignments:
         intent = "refund" if is_refund or (
             not is_order and not consignments and state.get("intent") == "refund"
@@ -706,6 +719,10 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
     def next_step(state: ChatState) -> str:
         if state.get("answer"):
             return "respond"
+        # A plain allergy question about a product is answered from the label by code, in both modes
+        # (founder reply, 17 Nov, point 5). The agent and the LLM never write allergy answers.
+        if state.get("read_label") == "allergens" and state.get("intent") == "product" and state.get("product_query"):
+            return "retrieve"
         if agent_loop_enabled() and not state.get("customer_confirmation"):
             return "agent"
         if (enabled() and state.get("intent") == "product"

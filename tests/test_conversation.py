@@ -67,10 +67,9 @@ class ConversationEvals(unittest.TestCase):
                           ("SM-1012", "Nonya Delights Otah Fish Crackers")):
             self.repo.product_rows.append({**self.repo.product_rows[0], "sku": sku, "product_name": name})
         listed = self.turn("I have a shellfish allergy, can I eat otah fish cracker?")
-        self.assertEqual(listed["outcome"], "ambiguous")
-        answer = self.turn("SM-1012")["answer"]
-        self.assertIn("Contains:", answer)
-        self.assertIn("can't confirm", answer)
+        self.assertEqual(listed["outcome"], "found")  # founder reply, point 5: label lines for every match
+        self.assertIn("Contains:", listed["answer"])
+        self.assertIn("can't confirm", listed["answer"])
 
     def test_allergens_come_first_in_a_compound_question(self):
         answer = self.turn("Is SM-1001 halal and does it contain peanuts?")["answer"]
@@ -115,7 +114,7 @@ class ConversationEvals(unittest.TestCase):
         for sku, name in (("SM-1003", "Shiok Snacks Otah Fish Crackers"),
                           ("SM-1012", "Nonya Delights Otah Fish Crackers")):
             self.repo.product_rows.append({**self.repo.product_rows[0], "sku": sku, "product_name": name})
-        self.assertEqual(self.turn("I have a shellfish allergy, can I eat otah fish cracker?")["outcome"], "ambiguous")
+        self.assertEqual(self.turn("I have a shellfish allergy, can I eat otah fish cracker?")["outcome"], "found")
         answer = self.turn("What is the price of SM-1012?")["answer"]
         self.assertNotIn("can't confirm", answer)
 
