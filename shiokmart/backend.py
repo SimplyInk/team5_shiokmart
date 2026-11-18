@@ -292,6 +292,25 @@ def has_in_scope_cue(text: str) -> bool:
     )
 
 
+# Words a customer adds to an allergy question that are not part of a product name.
+ALLERGY_FILLER = frozenset({
+    "pls", "please", "plz", "got", "anot", "only", "one", "check", "properly", "sia", "lah", "leh", "ah",
+    "my", "kid", "son", "daughter", "me", "i", "im", "safe", "allergic", "allergy", "have", "has", "does",
+    "do", "is", "in", "it", "the", "a", "contain", "contains",
+})
+
+
+def _guard_handoff_category(answer: str) -> str:
+    """Staff reason for a hand-off from input_guard: symptom (reaction), bundle, or complaint."""
+    if answer.startswith("If anyone is unwell"):
+        return "symptom"
+    if answer.startswith("Bundle enquiries"):
+        return "bundle"
+    if answer.startswith("Delivered-but-not-received"):
+        return "delivery"
+    return "complaint"
+
+
 def route(state: ChatState, catalog_lookup: Callable[[str], list[dict[str, Any]]] | None = None) -> dict[str, Any]:
     """Decide what the customer is asking, in plain code (regex), before any lookup.
     Order: guardrails -> order/refund -> date enquiry -> multi-SKU -> product pick -> follow-up -> product name."""
@@ -308,17 +327,21 @@ def route(state: ChatState, catalog_lookup: Callable[[str], list[dict[str, Any]]
     if blocked:
         outcome, answer = blocked
         return {**common, "answer": answer, "outcome": outcome,
-                "handoff_reason": answer if outcome == "handoff" else ""}
+                "handoff_reason": answer if outcome == "handoff" else "",
+                "handoff_category": _guard_handoff_category(answer) if outcome == "handoff" else ""}
     if not text:
         return {**common, "outcome": "clarification", "answer": "Please enter an enquiry."}
     # 1b. An allergy question is answered from the label only when every word is expected
     # vocabulary and the rest is a product name. Anything else is a person telling us something,
     # and goes to staff (A4, review of #44).
     kind = allergy_question(text)
-    residual = allergy_residual(text) if kind else []
+    # Filler words ("pls", "got", "properly") are not part of a product name. Removing them lets a plain
+    # question reach the label answer (founder reply, 17 Nov, point 5); reactions and bundles never get here.
+    residual = [w for w in allergy_residual(text) if w not in ALLERGY_FILLER] if kind else []
     sku_given = SKU_IN_TEXT.search(text)
     if kind:
-        handoff = {**common, "answer": HANDOFF_COMPLAINT, "outcome": "handoff", "handoff_reason": HANDOFF_COMPLAINT}
+        handoff = {**common, "answer": HANDOFF_COMPLAINT, "outcome": "handoff", "handoff_reason": HANDOFF_COMPLAINT,
+                   "intent": "allergy", "handoff_category": "allergy_unclear"}
         if residual and sku_given:
             return handoff
         if (FREE_SEARCH.search(text) and SEARCH_WORDS.search(text) and not sku_given

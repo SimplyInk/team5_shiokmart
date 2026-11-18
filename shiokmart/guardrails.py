@@ -141,7 +141,7 @@ _ALLERGEN = (r"(?:peanuts?|nuts?|tree\s+nuts?|shellfish|crustaceans?|sesame|glut
              r"fish|prawns?|shrimps?|crabs?|lobsters?|dairy|lactose)")
 _ALLERGEN_LIST = rf"{_ALLERGEN}(?:\s*(?:,|and|or)\s*{_ALLERGEN})*"
 ALLERGEN_ASKED = re.compile(
-    rf"\b(?:contains?|containing|have|has|with|allergic\s+to|allergy\s+to|free\s+from|traces?\s+of|any|(?:is|are)\s+there)"
+    rf"\b(?:contains?|containing|have|has|got|with|allergic\s+to|allergy\s+to|free\s+from|traces?\s+of|any|(?:is|are)\s+there)"
     rf"\s+(?:an?\s+)?{_ALLERGEN_LIST}\b|\b{_ALLERGEN_LIST}[- ]?(?:allerg\w*|intoleran\w*|free)\b", re.I
 )
 SKU_IN_TEXT = re.compile(r"\bSMX?-\d{3,4}\b", re.I)
