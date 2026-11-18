@@ -59,7 +59,8 @@ class ChatState(TypedDict, total=False):
 
 # Which fact a customer is asking about, found by keyword. First match wins.
 LABEL_TOPICS = (("halal", r"halal|muis|certified"), ("expiry", r"expiry|expire"),
-                ("ingredients", r"ingredient"), ("storage", r"\bstor(?:e|age)\b"),
+                ("ingredients", r"ingredient"), ("storage", r"\bstor(?:e|age)\b|\bhow\s+(?:to|do\s+i|should\s+i|can\s+i)\s+keep\b|"
+                            r"\b(?:frozen|chilled|refrigerated|ambient)\s+or\s+(?:frozen|chilled|refrigerated|ambient)\b"),
                 ("stock", r"\bstock\b|warehouse|inventory|\bqoh\b|on\s+hand"),
                 ("reviews", r"\breviews?\b|ratings?|complaints?|customers?\s+say"),
                 ("allergens", r"\bcontains?\b|\ballergens?\b|\ballergy\b|may\s+contain|traces?\b|"

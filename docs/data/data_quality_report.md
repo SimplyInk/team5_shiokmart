@@ -4,11 +4,11 @@ What was wrong with the client's data, and what we did about it. Figures recheck
 
 | Source | What was wrong | What we did |
 |---|---|---|
-| **Labels** (64 photos) | Best-before dates use three formats; 8 can be read two ways (`12/01/27` is 12 Jan or 1 Dec). | Kept as printed. If both parts are 12 or less, the answer shows both readings and does not pick one. |
+| **Labels** (64 photos) | Best-before dates use three formats; 8 can be read two ways (`12/01/27` is 12 Jan or 1 Dec). | Read day first, as the client ruled on 17 Nov (`12/01/27` is 12 Jan 2027). The answer gives the date, shows what the label printed, and cites the photo. |
 | | 7 labels say "NON HALAL" in the allergen line; for 6 (e.g. SM-1010) it is the only halal wording. | Those 6 are stored as NON HALAL (SM-1005 has its own NOT CERTIFIED HALAL line). |
-| | SM-1014 is named "frozen" but its label says "Keep refrigerated 0-4°C". | Show both and cite the label. Do not pick one. |
+| | SM-1014 is named "frozen" but its label says "Keep refrigerated 0-4°C". | Storage comes from the label (client ruling, 17 Nov): the answer gives the label line and cites the photo. The catalog storage column is not shown as storage. |
 | | AI reading errors (batch `D8092` for `D8902`, a wrong SKU). | Corrected from the photos. Only rows a person checked are used. |
-| **Catalog** | 6 `SMX-` SKUs repeat an `SM-` product at another price, with no label (SMX-612 SGD 11.74, SM-1025 SGD 13.04). | An SMX answer uses its own row and notes the label is the twin's, matched by name only ([source-rules.md](source-rules.md)). |
+| **Catalog** | 6 `SMX-` SKUs repeat an `SM-` product at another price, with no label (SMX-612 SGD 11.74, SM-1025 SGD 13.04). | An `SMX-` code is the same product as its `SM-` twin (client ruling, 17 Nov: the `SMX-` price is a stale promotion). The answer uses the `SM-` price and label and says so. It never mentions a price difference ([source-rules.md](source-rules.md)). |
 | | 429 order lines for 3 bundle SKUs (`BND-*`) missing from the catalog. | The app cannot say what a bundle contains and refers the customer to a person. |
 | **Orders and refunds** | 26 refunds (not rejected) exceed the order total, by SGD 124.84 in all (36 with rejected ones, 22 if shipping may be refunded). | Customers see status and amount only. Staff mode shows the finding ([report](refund_exceeds_order_report.md)). |
 | | 516 of 1,310 refunds on refunded orders are not approved (126 `PARTIAL_REFUND` orders have a `REJECTED` refund). | Flag the conflict, do not pick one ([domain model](../architecture/domain_model.md) R8). Bot flag in progress. |
