@@ -1222,5 +1222,33 @@
     "must_not_contain": [
       "manual review"
     ]
+  },
+  {
+    "id": "T098",
+    "description": "perishable-arrived-melted-with-photo-qualifies-clause-1-no-order-id-asked",
+    "type": "normal",
+    "query": "My chilled item arrived yesterday and melted, I have a photo",
+    "must_contain": [
+      "qualifies under clause 1"
+    ],
+    "must_not_contain": [
+      "order ID",
+      "has been approved"
+    ]
+  },
+  {
+    "id": "T099",
+    "description": "perishable-arrived-melted-no-photo-asks-for-photo-not-order-id",
+    "type": "normal",
+    "query": "My chilled item arrived yesterday and melted",
+    "must_contain": [
+      "clause 1",
+      "Please share a photo",
+      "contact customer support"
+    ],
+    "must_not_contain": [
+      "qualifies under clause 1",
+      "order ID"
+    ]
   }
 ]

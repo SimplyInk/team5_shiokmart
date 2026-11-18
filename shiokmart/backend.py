@@ -152,6 +152,13 @@ def sanitize_trace_payload(payload: object, key: str = "") -> object:
 
 
 DATE_ENQUIRY = re.compile(r"\b(?:last|this|past)\s+(?:month|week|year)|yesterday\b", re.I)
+# An item that arrived melted or damaged is a refund claim under returns-policy clause 1 (Jason, 17 Nov),
+# not a date-based order lookup, even when the customer says "yesterday".
+ARRIVED_DAMAGED = re.compile(
+    r"\b(?:arrived|delivered|received|came)\b.*\b(?:melt\w*|thaw\w*|spoil\w*|damag\w*|rotten)\b"
+    r"|\b(?:melt\w*|thaw\w*|spoil\w*|damag\w*|rotten)\b.*\b(?:arrived|delivered|received|came)\b",
+    re.I,
+)
 
 
 def split_notes(text: str) -> tuple[str, list[str]]:
@@ -313,7 +320,7 @@ def route(state: ChatState, catalog_lookup: Callable[[str], list[dict[str, Any]]
             text,
             re.I,
         )
-    )
+    ) or bool(ARRIVED_DAMAGED.search(text))
     is_order = bool(re.search(r"\b(order\w*|deliver\w*|courier|shipment|tracking|consignment)\b", text, re.I))
     if is_refund or is_order or order_matches or consignments:
         intent = "refund" if is_refund or (
