@@ -3,6 +3,7 @@ import sqlite3
 import tempfile
 import unittest
 import uuid
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
@@ -400,11 +401,44 @@ class ConversationEvals(unittest.TestCase):
         self.assertIn("Halal:", answer)
         self.assertNotIn("Storage:", answer)
 
-    def test_d1c_multiple_skus_asks_one_at_a_time(self):
-        result = self.turn("Is SM-1001 halal and SM-1002 halal?")
-        self.assertEqual(result["outcome"], "clarification")
-        self.assertIn("one product at a time", result["answer"].lower())
-        self.assertFalse(self.repo.calls)
+    def test_d1c_multiple_skus_each_answered_in_its_own_block(self):
+        """Consult, 16 Nov: customers ask about several products at once, so each gets an answer."""
+        self.repo.product_rows.append({**self.repo.product_rows[0], "sku": "SM-1002",
+                                       "product_name": "Pineapple Tart Balls", "unit_price": Decimal("14.20")})
+        result = self.turn("What is the price of SM-1001 and SM-1002?")
+        self.assertEqual(result["outcome"], "found")
+        self.assertIn("Demo Snack (SM-1001)", result["answer"])
+        self.assertIn("Pineapple Tart Balls (SM-1002)", result["answer"])
+        self.assertIn("SGD 3.50", result["answer"])
+        self.assertIn("SGD 14.20", result["answer"])
+        self.assertNotIn("one product at a time", result["answer"].lower())
+
+    def test_d1c_a_product_that_cannot_be_found_is_named_not_dropped(self):
+        result = self.turn("What is the price of SM-1001 and SM-9999?")
+        self.assertEqual(result["outcome"], "undetermined")
+        self.assertIn("SM-1001", result["answer"])
+        self.assertIn("SM-9999: No catalog match", result["answer"])
+
+    def test_d1c_first_product_not_found_does_not_drop_the_others(self):
+        result = self.turn("What is the price of SM-9999 and SM-1001?")
+        self.assertEqual(result["outcome"], "undetermined")
+        self.assertIn("SM-9999: No catalog match", result["answer"])
+        self.assertIn("Demo Snack (SM-1001)", result["answer"])
+
+    def test_d1c_three_skus_plus_a_name_stay_within_the_cap(self):
+        for number, name in (("1002", "Pineapple Tart"), ("1003", "Demo 1003"), ("1014", "Durian Mochi")):
+            self.repo.product_rows.append({**self.repo.product_rows[0], "sku": f"SM-{number}", "product_name": name})
+        result = self.turn("Price of SM-1001, SM-1002, SM-1003 and durian mochi?")
+        self.assertIn("(SM-1003)", result["answer"])
+        self.assertNotIn("(SM-1014)", result["answer"])
+
+    def test_d1c_at_most_three_products_are_answered(self):
+        for number in ("1002", "1003", "1004"):
+            self.repo.product_rows.append({**self.repo.product_rows[0], "sku": f"SM-{number}",
+                                           "product_name": f"Demo {number}"})
+        result = self.turn("Price of SM-1001, SM-1002, SM-1003 and SM-1004?")
+        self.assertIn("(SM-1003)", result["answer"])
+        self.assertNotIn("(SM-1004)", result["answer"])
 
     def test_d2_date_enquiry_asks_for_order_id(self):
         result = self.turn("And what about last month?")
@@ -420,18 +454,28 @@ class ConversationEvals(unittest.TestCase):
         self.assertEqual(result["outcome"], "found")
         self.assertIn("SM-1099", result["answer"])
 
-    def test_d4_sku_plus_name_asks_one_at_a_time(self):
+    def test_d4_sku_plus_name_answers_both(self):
         self.repo.product_rows.append({
             **self.repo.product_rows[0], "sku": "SM-1014", "product_name": "Durian Mochi"
         })
         result = self.turn("Is SM-1001 halal and the durian mochi halal?")
-        self.assertEqual(result["outcome"], "clarification")
-        self.assertIn("one product at a time", result["answer"].lower())
-        self.assertIn("SM-1001", result["answer"])
-        self.assertIn("SM-1014", result["answer"])
+        self.assertIn("(SM-1001)", result["answer"])
+        self.assertIn("(SM-1014)", result["answer"])
+        self.assertNotIn("one product at a time", result["answer"].lower())
         follow = self.turn("What is the price of Durian Mochi?")
         self.assertEqual(follow["outcome"], "found")
         self.assertIn("SM-1014", follow["answer"])
+
+    def test_d4_sku_plus_a_name_matching_several_products_asks_for_the_sku(self):
+        self.repo.product_rows.extend([
+            {**self.repo.product_rows[0], "sku": "SM-1005", "product_name": "Bak Kwa Original"},
+            {**self.repo.product_rows[0], "sku": "SM-1041", "product_name": "Bak Kwa Chilli"},
+        ])
+        result = self.turn("What is the price of SM-1001 and bak kwa?")
+        self.assertEqual(result["outcome"], "clarification")
+        self.assertIn("matches several products", result["answer"])
+        self.assertIn("SM-1001", result["answer"])
+        self.assertNotIn("SGD", result["answer"])
 
     def test_d4_sku_with_own_name_not_treated_as_two_products(self):
         result = self.turn("What is the price of SM-1001 Demo Snack?")

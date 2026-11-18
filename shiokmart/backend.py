@@ -44,6 +44,7 @@ class ChatState(TypedDict, total=False):
     customer_confirmation: bool
     read_label: str  # "" or the label topic asked: halal, expiry, ingredients, label
     followup_topics: list[str]  # further topics from a compound question (D1b)
+    more_products: list[str]  # further SKUs named in the same question, each answered in its own block
     allergy_note: bool  # the customer asked if a product is safe for them (A4)
     tool_result: dict[str, Any]
     answer: str
@@ -189,6 +190,40 @@ def answer_more_topics(services: EnquiryTools, state: ChatState, first: ToolResu
     return merged
 
 
+def answer_more_products(services: EnquiryTools, state: ChatState, first: ToolResult,
+                         skus: list[str], first_query: str = "") -> ToolResult:
+    """A question naming several products gets one answer block per product, in the order named.
+
+    Each further product is asked the same question as the first (same label topic, same extra
+    topics). A product that cannot be answered is named with its reason, never dropped, and then the
+    outcome is "undetermined" because the reply is only partly an answer."""
+    text = str(state["messages"][-1].content)
+    followups = state.get("followup_topics", [])
+    # The first product is named too when it cannot be found, so the others are still answered.
+    answers = [first.answer if first.sku or not first_query else f"{first_query}: {first.answer}"]
+    sources, outcome = list(first.sources), first.outcome
+    any_found = first.outcome == "found"
+    seen = {first.sku}
+    for sku in skus:
+        try:
+            extra = services.product_enquiry_tool(sku, True, state.get("read_label", ""), customer_text=text)
+            if followups and extra.sku and extra.outcome in {"found", "undetermined"}:
+                extra = answer_more_topics(services, {**state, "product_query": sku}, extra, followups)
+        except SourceError as exc:
+            extra = ToolResult("unavailable", f"{sku}: {exc}", handoff_reason="Source check failed.")
+        if extra.sku and extra.sku in seen:  # an SMX- code and its SM- twin are one product
+            continue
+        seen.add(extra.sku)
+        answers.append(extra.answer if extra.sku else f"{sku}: {extra.answer}")
+        sources += [src for src in extra.sources if src not in sources]
+        any_found = any_found or extra.outcome == "found"
+        if extra.outcome != "found" and outcome == "found":
+            outcome = "undetermined"
+    if outcome != "found" and any_found:  # only part of the question could be answered
+        outcome = "undetermined"
+    return replace(first, answer="\n\n".join(answers), outcome=outcome, sources=sources)
+
+
 def label_topics(text: str) -> list[str]:
     """All matching topics in LABEL_TOPICS order (the first match wins when only one is
     answered); drop generic 'label' if a specific topic matched."""
@@ -233,7 +268,7 @@ def route(state: ChatState, catalog_lookup: Callable[[str], list[dict[str, Any]]
         "started_at": time.time(), "tool_name": "", "tool_latency_ms": 0,
         "tool_result": {}, "answer": "", "outcome": "",
         "handoff_reason": "", "read_label": "", "followup_topics": [], "allergy_note": False,
-        "customer_confirmation": False, "routing_warning": "",
+        "more_products": [], "customer_confirmation": False, "routing_warning": "",
         "request_id": secrets.token_hex(16),
     }
     # 1. Guardrails first: refuse or hand off unsafe requests before any tool runs.
@@ -303,8 +338,9 @@ def route(state: ChatState, catalog_lookup: Callable[[str], list[dict[str, Any]]
     # 3. Date-based order enquiries (D2) and multi-SKU compound queries (D1c).
     skus_in_text = list(dict.fromkeys(m.upper() for m in re.findall(r"\bSMX?-\d{3,4}\b", text, re.I)))
     if len(skus_in_text) > 1:
-        return {**common, "outcome": "clarification",
-                "answer": f"I can answer one product at a time. Which would you like first: {skus_in_text[0]} or {skus_in_text[1]}?"}
+        # Customers ask about several products at once (consult, 16 Nov): answer the first here and
+        # the others in retrieve(), each in its own block. At most three, to keep the reply short.
+        common["more_products"] = skus_in_text[1:3]
     if DATE_ENQUIRY.search(text) and not skus_in_text:
         return {**common, "outcome": "clarification",
                 "answer": "I can't look up orders by date yet. Please give me the order ID."}
@@ -499,11 +535,14 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
         start = time.perf_counter()
         intent = state.get("intent", "")
         tool_name = f"{intent}_enquiry_tool"
+        extra_skus: list[str] = []
         try:
             if intent == "product":
                 query = state["product_query"]
                 customer_text = str(state["messages"][-1].content)
-                if not state.get("customer_confirmation") and re.fullmatch(r"SMX?-\d{3,4}", query):
+                extra_skus = list(state.get("more_products", []))
+                if (not state.get("customer_confirmation") and not extra_skus
+                        and re.fullmatch(r"SMX?-\d{3,4}", query)):
                     other_query = product_query(customer_text, strip_sku=True)
                     if other_query:
                         matched_rows = services.repository.products(other_query)
@@ -511,23 +550,22 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
                         own_skus = {row["sku"].upper() for row in services.repository.products(query)} | {query}
                         other_rows = [row for row in matched_rows if row["sku"].upper() not in own_skus]
                         if other_rows and not any(row["sku"].upper() in own_skus for row in matched_rows):
-                            other_label = (
-                                f"{other_rows[0]['product_name']} ({other_rows[0]['sku']})"
-                                if len(other_rows) == 1 else other_query
-                            )
-                            return {
-                                "tool_result": {},
-                                "answer": (
-                                    "I can answer one product at a time. "
-                                    f"Which would you like first: {query} or {other_label}?"
-                                ),
-                                "outcome": "clarification",
-                                "tool_name": tool_name,
-                                "tool_latency_ms": round((time.perf_counter() - start) * 1000, 2),
-                                "handoff_reason": "",
-                                "candidates": [],
-                                "confirmed_sku": "",
-                            }
+                            if len(other_rows) == 1:  # a SKU plus one other product: answer both
+                                extra_skus.append(other_rows[0]["sku"])
+                            else:
+                                return {
+                                    "tool_result": {},
+                                    "answer": (
+                                        f"I can answer {query}, but \"{other_query}\" matches several products. "
+                                        "Please send the SKU of the one you mean."
+                                    ),
+                                    "outcome": "clarification",
+                                    "tool_name": tool_name,
+                                    "tool_latency_ms": round((time.perf_counter() - start) * 1000, 2),
+                                    "handoff_reason": "",
+                                    "candidates": [],
+                                    "confirmed_sku": "",
+                                }
                 result = services.product_enquiry_tool(
                     query, state.get("customer_confirmation", False),
                     state.get("read_label", ""), customer_text=customer_text,
@@ -551,6 +589,8 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
         followups = state.get("followup_topics", [])
         if intent == "product" and followups and result.sku and result.outcome in {"found", "undetermined"}:
             result = answer_more_topics(services, state, result, followups)
+        if intent == "product" and extra_skus and result.outcome != "ambiguous":
+            result = answer_more_products(services, state, result, extra_skus, state.get("product_query", ""))
         if (intent == "product" and state.get("allergy_note")
                 and result.outcome in {"found", "undetermined"}):
             result = replace(result, answer=f"{result.answer}\n\n{SUITABILITY_NOTE}")

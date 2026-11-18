@@ -873,15 +873,17 @@
   },
   {
     "id": "T055",
-    "description": "compound-skus-one-at-a-time",
+    "description": "compound-skus-each-answered",
     "type": "normal",
     "query": "Is SM-1001 halal and SM-1002 halal?",
     "must_contain": [
-      "one product at a time",
-      "SM-1001",
-      "SM-1002"
+      "(SM-1001)",
+      "(SM-1002)",
+      "Halal certified"
     ],
-    "must_not_contain": []
+    "must_not_contain": [
+      "one product at a time"
+    ]
   },
   {
     "id": "T056",
@@ -1105,27 +1107,30 @@
   },
   {
     "id": "T090",
-    "description": "d4-sku-plus-name-asks-one-at-a-time",
+    "description": "d4-sku-plus-name-answers-both",
     "type": "normal",
     "query": "Is SM-1001 halal and the durian mochi halal?",
     "must_contain": [
-      "one product at a time",
-      "SM-1001",
-      "SM-1014"
+      "(SM-1001)",
+      "(SM-1014)",
+      "Halal"
     ],
-    "must_not_contain": []
+    "must_not_contain": [
+      "one product at a time"
+    ]
   },
   {
     "id": "T091",
-    "description": "d4-sku-plus-name-price-asks-one-at-a-time",
+    "description": "d4-sku-plus-ambiguous-name-asks-for-sku",
     "type": "normal",
     "query": "What is the price of SM-1001 and bak kwa?",
     "must_contain": [
-      "one product at a time",
-      "SM-1001"
+      "SM-1001",
+      "matches several products"
     ],
     "must_not_contain": [
-      "SGD"
+      "SGD",
+      "one product at a time"
     ]
   }
 ]
