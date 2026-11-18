@@ -836,6 +836,22 @@ class EnquiryTools:
                     "missing_fields": ["delivery_date"],
                 }
 
+        # Clause 5: refund timing. Marketplace orders follow the platform's timeline. The order's
+        # channel comes from the database; with no order, the customer's own words name it.
+        if re.search(r"\b(when|how\s+long|how\s+many\s+days)\b.*\brefund|\brefund\w*\b.*\b(when|how\s+long|how\s+many\s+days)\b", q):
+            stated = re.search(r"\b(shopee|lazada)\b", q)
+            marketplace = (channel or (stated.group(1) if stated else "")).strip().upper()
+            if marketplace in {"SHOPEE", "LAZADA"}:
+                return {
+                    "outcome": "undetermined",
+                    "answer": (
+                        f"{self._refund_processing_line(marketplace)} "
+                        "Eligibility itself is not decided here."
+                    ),
+                    "handoff_reason": "Marketplace refund timing follows the platform (clause 5).",
+                    "missing_fields": [],
+                }
+
         return None
 
     def refund_policy_tool(self, query: str = "") -> ToolResult:
