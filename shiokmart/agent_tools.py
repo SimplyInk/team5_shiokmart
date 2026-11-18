@@ -55,7 +55,8 @@ class GetOrderArgs(BaseModel):
 
 
 class GetRefundRecordsArgs(BaseModel):
-    order_id: int = Field(..., ge=1, le=2147483647, description="Numeric order ID.")
+    order_id: int | None = Field(default=None, ge=1, le=2147483647, description="Numeric order ID.")
+    refund_id: int | None = Field(default=None, ge=1, le=2147483647, description="Numeric refund ID.")
     query: str = Field(default="", max_length=300, description="Customer complaint or refund question text.")
 
 
@@ -179,10 +180,15 @@ def build_agent_tools(services: EnquiryTools) -> tuple[list[BaseTool], list[dict
             return _record_error("get_order", str(exc))
 
     @tool(args_schema=GetRefundRecordsArgs)
-    def get_refund_records(order_id: int, query: str = "") -> str:
-        """Get refund records and deterministic 3-layer eligibility status for an order_id."""
+    def get_refund_records(order_id: int | None = None, refund_id: int | None = None, query: str = "") -> str:
+        """Get refund records and deterministic 3-layer eligibility status by order_id or refund_id."""
+        if order_id is None and refund_id is None:
+            return _record_error("get_refund_records", "Provide either order_id or refund_id.")
         try:
-            res = services.refund_enquiry_tool(order_id, status_only=False, query=query)
+            if order_id is None and refund_id is not None:
+                res = services.refund_by_id_tool(refund_id, query=query)
+            else:
+                res = services.refund_enquiry_tool(order_id, status_only=False, query=query, refund_id=refund_id)
             return _record("get_refund_records", res)
         except SourceError as exc:
             return _record_error("get_refund_records", str(exc))

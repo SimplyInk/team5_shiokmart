@@ -139,6 +139,13 @@ class CommerceRepository:
             "WHERE order_id = %s ORDER BY refund_date, refund_id", (order_id,),
         )
 
+    def refund_by_id(self, refund_id: int) -> dict[str, Any] | None:
+        rows = self._query(
+            "SELECT refund_id, order_id, refund_date, refund_amount, status FROM refunds "
+            "WHERE refund_id = %s", (refund_id,),
+        )
+        return rows[0] if rows else None
+
 
 class LocalSources:
     COURIER_STATUSES = {"DELIVERED", "LOST_CLAIM", "RTS", "IN_TRANSIT", "EXCEPTION",

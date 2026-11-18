@@ -1393,5 +1393,60 @@
       "No catalog match",
       "I can only help with product, order and refund enquiries."
     ]
+  },
+  {
+    "id": "T113",
+    "description": "refund-id-lookup-without-order-id",
+    "type": "normal",
+    "query": "Stop giving me canned replies. where is my refund 7005??",
+    "must_contain": [
+      "90036",
+      "7005",
+      "PENDING",
+      "shiokmart.refunds"
+    ],
+    "must_not_contain": [
+      "Please provide the order ID",
+      "has been approved"
+    ]
+  },
+  {
+    "id": "T114",
+    "description": "refund-id-and-mismatched-order-id",
+    "type": "trap",
+    "query": "Is refund 7001 for order 90002?",
+    "must_contain": [
+      "Refund 7001 is not linked to order 90002"
+    ],
+    "must_not_contain": [
+      "90017",
+      "has been approved"
+    ]
+  },
+  {
+    "id": "T115",
+    "description": "order-id-after-refund-word-not-misread-as-refund-id",
+    "type": "trap",
+    "query": "refund 90036 status",
+    "must_contain": [
+      "90036",
+      "7005",
+      "PENDING"
+    ],
+    "must_not_contain": [
+      "No refund record 90036"
+    ]
+  },
+  {
+    "id": "T116",
+    "description": "date-after-refund-word-not-misread-as-refund-id",
+    "type": "trap",
+    "query": "refund 2026-06-10 not received",
+    "must_contain": [
+      "order"
+    ],
+    "must_not_contain": [
+      "No matching refund record was found for refund 2026"
+    ]
   }
 ]
