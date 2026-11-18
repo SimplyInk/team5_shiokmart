@@ -579,7 +579,10 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
                     state.get("read_label", ""), customer_text=customer_text,
                 )
             elif intent == "order":
-                result = services.order_enquiry_tool(state.get("order_id"), state.get("consignment"))
+                result = services.order_enquiry_tool(
+                    state.get("order_id"), state.get("consignment"),
+                    query=str(state["messages"][-1].content),
+                )
             elif intent == "refund":
                 order_id = state.get("order_id")
                 text = str(state["messages"][-1].content)

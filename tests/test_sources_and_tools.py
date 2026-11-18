@@ -694,3 +694,76 @@ class SourceAndToolEvals(unittest.TestCase):
         res_allergy = self.tools.refund_enquiry_tool(100208, query="I had an allergic reaction, I want a refund")
         self.assertEqual(res_allergy.outcome, "escalate_management")
         self.assertIn("SAME DAY", res_allergy.answer)
+
+    def test_b5_estimated_delivery_and_pre_june_refund_gate(self):
+        from datetime import date
+        from shiokmart.tools import add_working_days
+
+        # 2026-06-01 (Mon) + 2 working days = 03/06/2026 (Wed)
+        res_courier = self.tools.order_enquiry_tool(100208)
+        text_courier = res_courier.render()
+        self.assertIn("Estimated delivery: 03/06/2026", text_courier)
+        self.assertIn("handover date + 2 working days", text_courier)
+        self.assertIn("handover, not delivery", text_courier)
+
+        # No courier row: 2026-06-05 (Fri) + 3 working days = 10/06/2026 (Wed)
+        self.repo.order_row["order_id"] = 90002
+        self.repo.order_row["order_date"] = "2026-06-05"
+        res_no_courier = self.tools.order_enquiry_tool(90002)
+        text_no_courier = res_no_courier.render()
+        self.assertNotIn("June-only coverage", text_no_courier)
+        self.assertIn("Estimated delivery: 10/06/2026", text_no_courier)
+        self.assertIn("order date + 3 working days", text_no_courier)
+        self.assertEqual(add_working_days(date(2026, 6, 5), 3), date(2026, 6, 10))
+
+        # Pre-June DELIVERED order without courier uses estimate for refund scenario evaluation.
+        res_refund = self.tools.refund_enquiry_tool(90002, query="I received the wrong item")
+        self.assertEqual(res_refund.outcome, "eligible")
+        self.assertIn("qualifies under clause 3", res_refund.answer)
+        self.assertIn("Estimated delivery: 10/06/2026", res_refund.answer)
+
+    def test_b5_window_boundary_asks_arrival_date_for_cs(self):
+        from datetime import date, timedelta
+
+        # 1) Recent handover whose +2 working days lands ~14 days before today.
+        target_est = date.today() - timedelta(days=14)
+        handover = target_est - timedelta(days=4)
+        with patch.object(self.sources, "courier", return_value=(
+            [{"consignment_no": "SG1234567890", "order_ref": "SM-100208",
+              "handover_date": handover.isoformat(), "courier": "DemoCourier",
+              "delivery_status": "DELIVERED"}],
+            "synthetic.csv",
+        )):
+            res = self.tools.refund_enquiry_tool(100208, query="Can I return this unopened?")
+            text = res.render()
+            self.assertEqual(res.outcome, "undetermined")
+            self.assertIn("when your order actually arrived", text)
+            self.assertIn("customer support will review", text)
+
+        # 2) Customer-stated boundary timing on 2026-06 data.
+        res_stated = self.tools.refund_enquiry_tool(
+            100208, query="Can I return order 100208? It arrived 14 days ago and is unopened."
+        )
+        self.assertEqual(res_stated.outcome, "undetermined")
+        self.assertIn("when your order actually arrived", res_stated.render())
+
+    def test_b5_delivered_but_not_received_hands_off_in_routing(self):
+        from shiokmart.guardrails import SUPPORT_CONTACT, input_guard
+
+        for query in (
+            "my parcel says delivered but I never receive",
+            "Order 100208 says delivered but I didn't get it",
+            "Order 100208 was delivered but not received, I want a refund",
+        ):
+            blocked = input_guard(query)
+            self.assertIsNotNone(blocked, query)
+            outcome, msg = blocked
+            self.assertEqual(outcome, "handoff", query)
+            self.assertIn("manual investigation", msg)
+            self.assertIn(SUPPORT_CONTACT, msg)
+
+        for normal_query in (
+            "when will my order 90002 be delivered? it has not arrived yet",
+            "my order 90002 was delivered and nothing is missing",
+        ):
+            self.assertIsNone(input_guard(normal_query), normal_query)

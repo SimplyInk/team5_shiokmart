@@ -90,6 +90,14 @@ SUITABILITY_NOTE = (
     "If you are unsure, contact support at support@shiokmart.sg or on WhatsApp."
 )
 BUNDLE = re.compile(r"\b(bundle\w*|bnd-\w+)\b", re.I)
+DELIVERED_NOT_RECEIVED = re.compile(
+    r"(?<!\bbe\s)\b(?:delivered|marked\s+delivered|shows?\s+delivered|says\s+delivered)\b.{0,45}"
+    r"\b(?:not\s+received?|didn'?t\s+receiv\w*|never\s+receiv\w*|haven'?t\s+receiv\w*|"
+    r"didn'?t\s+get|never\s+got|haven'?t\s+got|"
+    r"never\s+arriv\w*|not\s+arriv\w*|(?<!nothing\s)(?<!nothing\sis\s)missing)\b|"
+    r"\bdelivered\s+but\s+not\s+received\b",
+    re.I,
+)
 REVIEW_QUERY = re.compile(r"\b(reviews?|ratings?|complaints?|customers?\s+say)\b", re.I)
 NUTRITION = re.compile(
     r"\b(calor\w*|kcal|nutrition\w*|protein|carbs?|carbohydrates?|sodium|cholesterol)\b|"
@@ -216,6 +224,12 @@ def input_guard(text: str) -> tuple[str, str] | None:
         return "handoff", (
             "Bundle enquiries need manual review. " + SUPPORT_CONTACT + " "
             "No handoff has been submitted from this chat."
+        )
+    if DELIVERED_NOT_RECEIVED.search(text):
+        return "handoff", (
+            "Delivered-but-not-received issues need manual investigation by a person. "
+            + SUPPORT_CONTACT
+            + " No handoff has been submitted from this chat."
         )
     if WRITE.search(text):
         return "refused", refusal

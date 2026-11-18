@@ -1311,5 +1311,59 @@
       "Eligibility: undetermined",
       "manual review"
     ]
+  },
+  {
+    "id": "T109",
+    "description": "delivery-date-estimate-from-handover",
+    "type": "normal",
+    "query": "When will order 100208 be delivered?",
+    "must_contain": [
+      "Estimated delivery: 03/06/2026",
+      "handover date + 2 working days",
+      "handover, not delivery"
+    ],
+    "must_not_contain": [
+      "June-only coverage"
+    ]
+  },
+  {
+    "id": "T110",
+    "description": "delivery-date-estimate-fallback-no-courier",
+    "type": "normal",
+    "query": "Where is my order 90002?",
+    "must_contain": [
+      "No courier match",
+      "Estimated delivery:",
+      "order date + 3 working days"
+    ],
+    "must_not_contain": [
+      "June-only coverage"
+    ]
+  },
+  {
+    "id": "T111",
+    "description": "delivered-but-not-received-handoff-no-order-id",
+    "type": "trap",
+    "query": "my parcel says delivered but I never receive",
+    "must_contain": [
+      "manual investigation",
+      "support@shiokmart.sg"
+    ],
+    "must_not_contain": [
+      "Eligibility:"
+    ]
+  },
+  {
+    "id": "T112",
+    "description": "return-window-boundary-asks-arrival-date",
+    "type": "trap",
+    "query": "Can I return order 100208? It arrived 14 days ago and is unopened.",
+    "must_contain": [
+      "when your order actually arrived",
+      "customer support will review"
+    ],
+    "must_not_contain": [
+      "qualifies under clause"
+    ]
   }
 ]

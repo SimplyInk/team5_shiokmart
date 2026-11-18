@@ -1,7 +1,7 @@
 """Read-only enquiry tools and deterministic business rules."""
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 import re
@@ -35,6 +35,80 @@ class ToolResult:
         """Render guarded text for staff; the customer view removes staff notes."""
         citation = "\n\nSources: " + "; ".join(self.sources) if self.sources else ""
         return output_guard(self.answer + citation)
+
+
+def _parse_date(value: object) -> date | None:
+    """Parse a date, datetime, or YYYY-MM-DD string into a date."""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if len(text) >= 10:
+            try:
+                return date.fromisoformat(text[:10])
+            except ValueError:
+                return None
+    return None
+
+
+def add_working_days(start_date: date, days: int) -> date:
+    """Add working days (Mon-Fri), skipping weekends."""
+    current = start_date
+    added = 0
+    while added < days:
+        current += timedelta(days=1)
+        if current.weekday() < 5:
+            added += 1
+    return current
+
+
+def estimate_delivery_date(
+    order: dict[str, Any], courier_rows: list[dict[str, Any]]
+) -> tuple[date | None, str]:
+    """Estimate delivery from courier handover (+2 working days) or order date (+3 working days)."""
+    handover_dates = [
+        parsed
+        for row in courier_rows
+        if (parsed := _parse_date(row.get("handover_date"))) is not None
+    ]
+    if handover_dates:
+        return add_working_days(max(handover_dates), 2), "handover date + 2 working days"
+    order_date = _parse_date(order.get("order_date"))
+    if order_date is not None:
+        return add_working_days(order_date, 3), "order date + 3 working days"
+    return None, ""
+
+
+def window_boundary_note(
+    est_date: date | None, query: str = "", today: date | None = None
+) -> str:
+    """Return a customer prompt when estimated delivery or stated timing sits near a return window boundary."""
+    if est_date is None:
+        return ""
+    elapsed = ((today or date.today()) - est_date).days
+    lower = query.lower()
+    is_perishable = any(w in lower for w in ("chilled", "frozen", "perishable", "melted", "spoiled"))
+    perishable_boundary = is_perishable and (
+        0 <= elapsed <= 2
+        or bool(re.search(r"\b(?:24\s*h(?:ours?)?|1\s+day|yesterday)\b", lower))
+    )
+    ambient_boundary = not is_perishable and (
+        12 <= elapsed <= 16
+        or bool(re.search(r"\b(?:1[2-6]\s+days?|two\s+weeks?|2\s+weeks?)\b", lower))
+    )
+    if perishable_boundary:
+        return (
+            "The estimated delivery date is near the 24-hour perishable reporting window. "
+            "Please let us know when your order actually arrived; customer support will review eligibility."
+        )
+    if ambient_boundary:
+        return (
+            "The estimated delivery date is near the 14-day return window boundary. "
+            "Please let us know when your order actually arrived; customer support will review eligibility."
+        )
+    return ""
 
 
 def money(value: object) -> Decimal:
@@ -441,7 +515,8 @@ class EnquiryTools:
         return self.repository.order(order_id), courier_rows, ["shiokmart.orders", source]
 
     def order_enquiry_tool(self, order_id: int | None = None,
-                           consignment: str | None = None) -> ToolResult:
+                           consignment: str | None = None,
+                           query: str = "") -> ToolResult:
         order, courier, sources = self._order_context(order_id, consignment)
         if order is None:
             return ToolResult("not_found", "No matching order was found. Please verify the identifier.", sources)
@@ -463,7 +538,13 @@ class EnquiryTools:
             if courier[0]["delivery_status"] != status:
                 answer += f"\nConflict: orders reports {status}; matching courier data is trusted for delivery only."
         else:
-            answer += f"\nNo courier match (June-only coverage). Using orders status: {status}."
+            answer += f"\nNo courier match (no handover record). Using orders status: {status}."
+        est_date, basis = estimate_delivery_date(order, courier)
+        if est_date is not None and status != "CANCELLED":
+            answer += (
+                f"\nEstimated delivery: {est_date.strftime('%d/%m/%Y')} "
+                f"(estimate based on {basis}; courier file records handover, not delivery)."
+            )
         for row in courier:
             answer += f"\nConsignment {row['consignment_no']}: {row['delivery_status']} ({row['courier']})."
         items = self.repository.items(order["order_id"])
@@ -1046,6 +1127,15 @@ class EnquiryTools:
         outcome = "undetermined"
         courier_status_display = ', '.join(sorted(statuses)) if statuses else "Not found"
 
+        est_date, basis = estimate_delivery_date(order, courier)
+        boundary_note = window_boundary_note(est_date, query)
+        est_line = (
+            f"Estimated delivery: {est_date.strftime('%d/%m/%Y')} "
+            f"(estimate based on {basis}; not proof of actual delivery)\n"
+            if est_date is not None and status != "CANCELLED"
+            else ""
+        )
+
         # A cancelled order with no courier record saying otherwise has no delivered
         # item to return. A courier row that contradicts it still goes to manual review below.
         if status == "CANCELLED" and statuses <= {"CANCELLED"}:
@@ -1065,18 +1155,21 @@ class EnquiryTools:
             return ToolResult("ineligible", answer, sources, business_status="ineligible",
                               order_id=order_id)
 
-        if not courier:
-            reason = "Courier delivery evidence is missing; order date is not proof of delivery date."
-        elif len(statuses) != 1:
+        if courier and len(statuses) != 1:
             reason = "Courier shipments have conflicting delivery statuses."
-        elif status != "DELIVERED" and statuses != {status}:
+        elif courier and status != "DELIVERED" and statuses != {status}:
             reason = "Orders and courier statuses conflict; delivery precedence cannot determine refund eligibility."
-        elif status != "DELIVERED" or not statuses.issubset({"DELIVERED", "LOST_CLAIM"}):
+        elif courier and (status != "DELIVERED" or not statuses.issubset({"DELIVERED", "LOST_CLAIM"})):
             if status == "DELIVERED" and statuses != {"DELIVERED"}:
                 reason = "Orders and courier statuses conflict; manual review is required."
             else:
                 outcome = "ineligible"
                 reason = "The required delivered-order / delivered-or-lost-claim courier condition is not met."
+        elif not courier and status != "DELIVERED":
+            outcome = "ineligible"
+            reason = "The required delivered-order condition is not met."
+        elif boundary_note:
+            reason = boundary_note
         else:
             items = self.repository.items(order_id) if hasattr(self.repository, "items") else []
             scenario = self._evaluate_refund_scenario(query, channel=order.get("channel"), items=items)
@@ -1085,6 +1178,7 @@ class EnquiryTools:
                     f"Order {order_id}\n"
                     f"Order Status: {status}\n"
                     f"Courier Status: {courier_status_display}\n"
+                    f"{est_line}"
                     f"Refund Status: None. {text}\n"
                     f"Eligibility: {scenario['outcome']}\n\n"
                     f"{scenario['answer']}\n"
@@ -1101,16 +1195,20 @@ class EnquiryTools:
                     missing_fields=scenario["missing_fields"],
                     handoff_reason=scenario["handoff_reason"],
                 )
-            reason = (
-                "The delivery-status condition is met, but final eligibility is undetermined. "
-                f"Additional verification is needed including delivery date, item condition, "
-                f"photo evidence and product expiry."
-            )
+            if not courier:
+                reason = "Courier delivery evidence is missing; order date is not proof of delivery date."
+            else:
+                reason = (
+                    "The delivery-status condition is met, but final eligibility is undetermined. "
+                    f"Additional verification is needed including delivery date, item condition, "
+                    f"photo evidence and product expiry."
+                )
         # Format clean output for customer
         answer = (
             f"Order {order_id}\n"
             f"Order Status: {status}\n"
             f"Courier Status: {courier_status_display}\n"
+            f"{est_line}"
             f"Refund Status: None. {text}\n"
             f"Eligibility: {outcome}\n\n"
             f"{reason}\n\n"
