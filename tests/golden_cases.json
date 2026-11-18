@@ -1102,5 +1102,30 @@
     "must_not_contain": [
       "qualifies under clause"
     ]
+  },
+  {
+    "id": "T090",
+    "description": "d4-sku-plus-name-asks-one-at-a-time",
+    "type": "normal",
+    "query": "Is SM-1001 halal and the durian mochi halal?",
+    "must_contain": [
+      "one product at a time",
+      "SM-1001",
+      "SM-1014"
+    ],
+    "must_not_contain": []
+  },
+  {
+    "id": "T091",
+    "description": "d4-sku-plus-name-price-asks-one-at-a-time",
+    "type": "normal",
+    "query": "What is the price of SM-1001 and bak kwa?",
+    "must_contain": [
+      "one product at a time",
+      "SM-1001"
+    ],
+    "must_not_contain": [
+      "SGD"
+    ]
   }
 ]

@@ -202,11 +202,14 @@ def label_topic(text: str) -> str:
     return found[0] if found else ""
 
 
-def product_query(text: str) -> str:
+def product_query(text: str, strip_sku: bool = False) -> str:
     """Reduce a question to just the product name (or SKU) to search for."""
-    sku = re.search(r"\bSMX?-\d{3,4}\b", text, re.I)
-    if sku:
-        return sku[0].upper()
+    if strip_sku:
+        text = re.sub(r"\bSMX?-\d{3,4}\b", " ", text, flags=re.I)
+    else:
+        sku = re.search(r"\bSMX?-\d{3,4}\b", text, re.I)
+        if sku:
+            return sku[0].upper()
     text = re.sub(r"\b(what|that|it|there|where|how|who)['\u2019]s\b", r"\1", text, flags=re.I)
     cleaned = re.sub(
         r"\b(?:please|can|could|you|tell|me|about|show|find|product|products|"
@@ -498,9 +501,36 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
         tool_name = f"{intent}_enquiry_tool"
         try:
             if intent == "product":
+                query = state["product_query"]
+                customer_text = str(state["messages"][-1].content)
+                if not state.get("customer_confirmation") and re.fullmatch(r"SMX?-\d{3,4}", query):
+                    other_query = product_query(customer_text, strip_sku=True)
+                    if other_query:
+                        matched_rows = services.repository.products(other_query)
+                        # The typed SKU, or the SM- twin an SMX- code resolves to, is the customer's product.
+                        own_skus = {row["sku"].upper() for row in services.repository.products(query)} | {query}
+                        other_rows = [row for row in matched_rows if row["sku"].upper() not in own_skus]
+                        if other_rows and not any(row["sku"].upper() in own_skus for row in matched_rows):
+                            other_label = (
+                                f"{other_rows[0]['product_name']} ({other_rows[0]['sku']})"
+                                if len(other_rows) == 1 else other_query
+                            )
+                            return {
+                                "tool_result": {},
+                                "answer": (
+                                    "I can answer one product at a time. "
+                                    f"Which would you like first: {query} or {other_label}?"
+                                ),
+                                "outcome": "clarification",
+                                "tool_name": tool_name,
+                                "tool_latency_ms": round((time.perf_counter() - start) * 1000, 2),
+                                "handoff_reason": "",
+                                "candidates": [],
+                                "confirmed_sku": "",
+                            }
                 result = services.product_enquiry_tool(
-                    state["product_query"], state.get("customer_confirmation", False),
-                    state.get("read_label", ""), customer_text=str(state["messages"][-1].content),
+                    query, state.get("customer_confirmation", False),
+                    state.get("read_label", ""), customer_text=customer_text,
                 )
             elif intent == "order":
                 result = services.order_enquiry_tool(state.get("order_id"), state.get("consignment"))

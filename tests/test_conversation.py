@@ -419,3 +419,39 @@ class ConversationEvals(unittest.TestCase):
         result = self.turn("What is the price of milo 1.5kg?")
         self.assertEqual(result["outcome"], "found")
         self.assertIn("SM-1099", result["answer"])
+
+    def test_d4_sku_plus_name_asks_one_at_a_time(self):
+        self.repo.product_rows.append({
+            **self.repo.product_rows[0], "sku": "SM-1014", "product_name": "Durian Mochi"
+        })
+        result = self.turn("Is SM-1001 halal and the durian mochi halal?")
+        self.assertEqual(result["outcome"], "clarification")
+        self.assertIn("one product at a time", result["answer"].lower())
+        self.assertIn("SM-1001", result["answer"])
+        self.assertIn("SM-1014", result["answer"])
+        follow = self.turn("What is the price of Durian Mochi?")
+        self.assertEqual(follow["outcome"], "found")
+        self.assertIn("SM-1014", follow["answer"])
+
+    def test_d4_sku_with_own_name_not_treated_as_two_products(self):
+        result = self.turn("What is the price of SM-1001 Demo Snack?")
+        self.assertEqual(result["outcome"], "found")
+        self.assertIn("SGD 3.50", result["answer"])
+
+    def test_d4_sku_with_own_name_and_twin_not_treated_as_two_products(self):
+        self.repo.product_rows.extend([
+            {**self.repo.product_rows[0], "sku": "SMX-612", "product_name": "Granola Bar"},
+            {**self.repo.product_rows[0], "sku": "SM-1025", "product_name": "Granola Crisp"},
+        ])
+        result = self.turn("How much is SMX-612 granola?")
+        self.assertEqual(result["outcome"], "found")
+        self.assertIn("SMX-612", result["answer"])
+
+    def test_d4_smx_alias_with_its_own_name_not_treated_as_two_products(self):
+        """Since C8 an SMX- code resolves to its SM- twin, so the twin's name is the customer's own product."""
+        self.repo.product_rows.append({**self.repo.product_rows[0], "sku": "SM-1025",
+                                       "product_name": "Granola Crisp", "alias_of": "SMX-612"})
+        result = self.turn("How much is SMX-612 Granola Crisp?")
+        self.assertEqual(result["outcome"], "found")
+        self.assertIn("SM-1025", result["answer"])
+        self.assertIn("SMX-612 is the same product as SM-1025", result["answer"])
