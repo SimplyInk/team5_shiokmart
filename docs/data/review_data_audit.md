@@ -20,7 +20,7 @@ File: `data/docs/reviews/product_reviews.jsonl`. Checked 5 Nov 2026. Counts come
 
 - 2,030 rows use `SM-` and 170 use `SMX-` (three-digit codes).
 - All 70 distinct SKUs match the catalogue. None is a bundle (`BND-*`), and no review refers to one.
-- The `SMX-` to `SM-` mapping is on hold (see `domain_model.md`). Reviews are kept under their raw SKU until it is confirmed.
+- The `SMX-` to `SM-` mapping is confirmed (client, 17 Nov: an `SMX-` code is an alias of its `SM-` twin; see `domain_model.md`). Reviews are still kept under their raw SKU.
 
 ## Duplicates
 

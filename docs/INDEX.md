@@ -4,6 +4,14 @@ Where things are. Each folder has a README with more detail. Archived material i
 
 ## Start here
 
+If you read only three things:
+
+- [data/client_rulings_17nov.md](data/client_rulings_17nov.md): the client's nine rulings, what the app does now, and where each is built. This wins where an older doc disagrees.
+- [data/source-rules.md](data/source-rules.md): what each data source means and how the app treats it.
+- [data/pdpa_note.md](data/pdpa_note.md): what personal data exists and how the app handles it.
+
+Then:
+
 - [process/SETUP.md](process/SETUP.md): one-time machine setup, then starting the app and the setup checklist.
 - [process/LABEL_RUNBOOK.md](process/LABEL_RUNBOOK.md): running the product label pipeline (first build, stages 1 to 4, review page, checks).
 - [process/LOAD_STORE.md](process/LOAD_STORE.md): loading the team's reviewed label store instead of building it.
