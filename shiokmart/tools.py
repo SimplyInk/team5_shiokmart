@@ -326,6 +326,13 @@ class EnquiryTools:
             return self.stock_fact(row)
         if topic == "reviews":
             return self.reviews_fact(row, query)
+        if topic == "dietary":
+            answer = (
+                f"{row['product_name']} ({row['sku']})\n"
+                "Vegan or vegetarian suitability is not stated on the product label. "
+                "Please check the ingredients list or contact customer support."
+            )
+            return self.with_image(ToolResult("undetermined", answer, ["shiokmart.catalog"], sku=row["sku"]), row)
         answer = (
             f"{row['product_name']} ({row['sku']})\n"
             f"Brand: {row['brand']}\nPrice: SGD {money(row['unit_price']):.2f}\n"

@@ -82,9 +82,9 @@ def parse_intent(message: str, call_id: str) -> tuple[ParsedIntent, str]:
              "Intents: product, order, refund, unsupported. Never invent an identifier. "
              # Without this line the model refused label questions as "unsupported".
              # Symptom reports and nutrition questions never get here: code guardrails stop them first.
-             "Questions about a product's price, weight, storage, expiry, halal status, "
-             "ingredients, allergens (including whether it contains a given ingredient) or label "
-             "are product questions. "
+             "Questions about a product's price, weight, storage, expiry, best-before, halal status, "
+             "stock, reviews, vegetarian or vegan suitability, ingredients, "
+             "allergens (including whether it contains a given ingredient) or label are product questions. "
              "Return only the product name in product_query, not the question words. "
              "Never answer the question or make business decisions."),
             ("human", redact(message)),

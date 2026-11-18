@@ -58,7 +58,7 @@ class ChatState(TypedDict, total=False):
 
 
 # Which fact a customer is asking about, found by keyword. First match wins.
-LABEL_TOPICS = (("halal", r"halal|muis|certified"), ("expiry", r"expiry|expire"),
+LABEL_TOPICS = (("halal", r"halal|muis|certified"), ("expiry", r"expiry|expire|best\s*before"),
                 ("ingredients", r"ingredient"), ("storage", r"\bstor(?:e|age)\b|\bhow\s+(?:to|do\s+i|should\s+i|can\s+i)\s+keep\b|"
                             r"\b(?:frozen|chilled|refrigerated|ambient)\s+or\s+(?:frozen|chilled|refrigerated|ambient)\b"),
                 ("stock", r"\bstock\b|warehouse|inventory|\bqoh\b|on\s+hand"),
@@ -66,6 +66,7 @@ LABEL_TOPICS = (("halal", r"halal|muis|certified"), ("expiry", r"expiry|expire")
                 ("allergens", r"\bcontains?\b|\ballergens?\b|\ballergy\b|may\s+contain|traces?\b|"
                               r"\bnut[- ]free\b|\bgluten[- ]free\b|\bfree\s+from\b|\bguarant\w*|"
                               r"\bpeanuts?\b|\bsesame\b|\bshellfish\b|\bgluten\b"),
+                ("dietary", r"\bvegans?\b|\bvegetarians?\b"),
                 ("net_weight", r"net\s+weight|\bweight\b|\bgrams?\b"),
                 ("price", r"\b(?:price|cost|how\s+much)\b"),
                 ("label", r"label"))
@@ -259,13 +260,36 @@ def product_query(text: str, strip_sku: bool = False) -> str:
         r"and|so|also|then|but|in|any|have|many|pls|wat|status|today|available|sgd|kg|g|"
         r"price|cost|how|much|does|what|is|are|the|of|a|an|label|"
         r"ingredients?|weight|storage|for|information|on|buy|its|it|this|that|"
-        r"when|expiry|expires?|expired|halal|muis|certified|store|should|i|"
+        r"when|expiry|expires?|expired|best|before|halal|muis|certified|store|should|i|"
+        r"vegans?|vegetarians?|suitable|"
         r"stock|warehouse|inventory|qoh|reviews?|ratings?|complaints?|customers?|say|do)\b", " ", text, flags=re.I
     )
     return " ".join(re.findall(r"[\w'-]+(?:\.[\w'-]+)*", cleaned))[:160]
 
 
 REFUND_STATUS_QUESTION = re.compile(r"\brefund\s+status\b|\bstatus\s+of\s+(?:my\s+|the\s+)?refund\b", re.I)
+ORDER_ID_RE = re.compile(r"(?<![\w-])(?:SM-)?(\d{5,10})(?!\w)", re.I)
+CONSIGNMENT_RE = re.compile(r"\bSG\d{10}\b", re.I)
+REFUND_CUES = re.compile(
+    r"\b(refund\w*|return\w*|eligib\w*|wrong\s+(?:item|product)|incorrect\s+(?:item|product)|not\s+what\s+i\s+ordered)\b"
+    r"|received\s+.+\s+(?:instead|but\s+i\s+ordered)",
+    re.I,
+)
+ORDER_CUES = re.compile(r"\b(order\w*|deliver\w*|courier|shipment|tracking|consignment)\b", re.I)
+
+
+def has_in_scope_cue(text: str) -> bool:
+    """Return True if the message has a SKU, order/consignment ID, or product/order/refund keyword."""
+    return bool(
+        SKU_IN_TEXT.search(text)
+        or ORDER_ID_RE.search(text)
+        or CONSIGNMENT_RE.search(text)
+        or label_topics(text)
+        or REFUND_CUES.search(text)
+        or ARRIVED_DAMAGED.search(text)
+        or ORDER_CUES.search(text)
+        or re.search(r"\b(?:product|products|item|items)\b", text, re.I)
+    )
 
 
 def route(state: ChatState, catalog_lookup: Callable[[str], list[dict[str, Any]]] | None = None) -> dict[str, Any]:
@@ -308,20 +332,13 @@ def route(state: ChatState, catalog_lookup: Callable[[str], list[dict[str, Any]]
             if found is not None and not found:
                 return handoff  # the extra words are not a product name
     # 2. Order / refund enquiries: needs exactly one order ID or consignment number.
-    order_matches = re.findall(r"(?<![\w-])(?:SM-)?(\d{5,10})(?!\w)", text, re.I)
-    consignments = re.findall(r"\bSG\d{10}\b", text, re.I)
+    order_matches = ORDER_ID_RE.findall(text)
+    consignments = CONSIGNMENT_RE.findall(text)
     if len(set(order_matches)) > 1 or len(set(consignments)) > 1 or (order_matches and consignments):
         return {**common, "outcome": "clarification",
                 "answer": "Please provide one order ID or one consignment number at a time."}
-    is_refund = bool(
-        re.search(
-            r"\b(refund\w*|return\w*|eligib\w*|wrong\s+(?:item|product)|incorrect\s+(?:item|product)|not\s+what\s+i\s+ordered)\b"
-            r"|received\s+.+\s+(?:instead|but\s+i\s+ordered)",
-            text,
-            re.I,
-        )
-    ) or bool(ARRIVED_DAMAGED.search(text))
-    is_order = bool(re.search(r"\b(order\w*|deliver\w*|courier|shipment|tracking|consignment)\b", text, re.I))
+    is_refund = bool(REFUND_CUES.search(text)) or bool(ARRIVED_DAMAGED.search(text))
+    is_order = bool(ORDER_CUES.search(text))
     if is_refund or is_order or order_matches or consignments:
         intent = "refund" if is_refund or (
             not is_order and not consignments and state.get("intent") == "refund"
@@ -518,6 +535,9 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
         if parsed.consignment and parsed.consignment not in text.upper():
             return {"routing_warning": "The model suggested an unsupported consignment; local routing was used."}
         if parsed.intent == "unsupported":
+            if has_in_scope_cue(text):
+                # input_guard let this through and it has an in-scope cue; fall back to local routing.
+                return {"routing_warning": warning}
             return {"answer": "I can only help with product, order and refund enquiries.",
                     "outcome": "refused", "routing_warning": warning}
         if parsed.intent == "product":

@@ -1365,5 +1365,33 @@
     "must_not_contain": [
       "qualifies under clause"
     ]
+  },
+  {
+    "id": "T107",
+    "description": "e7-best-before-routes-to-expiry",
+    "type": "normal",
+    "query": "What is the best before date for SM-1020?",
+    "must_contain": [
+      "SM-1020",
+      "Best before:"
+    ],
+    "must_not_contain": [
+      "No catalog match",
+      "I can only help with product, order and refund enquiries."
+    ]
+  },
+  {
+    "id": "T108",
+    "description": "e7-vegan-dietary-honest-not-stated",
+    "type": "normal",
+    "query": "Is SM-1004 suitable for vegans?",
+    "must_contain": [
+      "SM-1004",
+      "not stated"
+    ],
+    "must_not_contain": [
+      "No catalog match",
+      "I can only help with product, order and refund enquiries."
+    ]
   }
 ]
