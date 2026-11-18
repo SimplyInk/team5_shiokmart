@@ -313,6 +313,21 @@ class GuardrailEvals(unittest.TestCase):
     def test_phone_masking(self):
         self.assertEqual(redact("Phone +65 8123 4567"), "Phone ****4567")
 
+    def test_nric_and_fin_masking_for_every_prefix_letter(self):
+        """Singapore NRIC (S, T) and FIN (F, G, M): letter, seven digits, letter. Keep the last 3 digits and the letter."""
+        self.assertEqual(redact("my NRIC is S1234567A"), "my NRIC is *****567A")
+        self.assertEqual(redact("T0123456B"), "*****456B")
+        self.assertEqual(redact("G7654321K and F1234567N and M9876543X"), "*****321K and *****567N and *****543X")
+        self.assertEqual(redact("lowercase s1234567a"), "lowercase *****567a")
+
+    def test_nric_masking_leaves_ids_that_look_a_little_like_one(self):
+        for text in ("SM-1001 batch A3579 order 100208", "SG1234567890", "S12345678A", "S123456A",
+                     "XS1234567A", "SMX-612 and BND-CNY-01", "decision 4 on 2026-11-14"):
+            self.assertEqual(redact(text), text, text)
+
+    def test_nric_and_phone_in_one_message_are_both_masked(self):
+        self.assertEqual(redact("+65 8123 4567 and S1234567A"), "****4567 and *****567A")
+
     def test_output_transaction_guard(self):
         self.assertNotIn("has been paid", output_guard("Your refund has been paid"))
 

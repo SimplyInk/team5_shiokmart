@@ -110,12 +110,17 @@ WRITE = re.compile(
 )
 PHONE = re.compile(r"(?<![\w-])(?:\+65[ -]?)?[689]\d{3}[ -]?\d{4}(?!\w)")
 EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
+# Singapore NRIC and FIN: one letter (S, T for citizens; F, G, M for foreigners), seven digits, one letter.
+# Masked to the last three digits and the check letter, the partial form the PDPC guidance describes. The
+# prefix letter is dropped too, since it shows citizen or foreigner and the birth century.
+NRIC = re.compile(r"(?<![\w-])[STFGMstfgm]\d{4}(\d{3}[A-Za-z])(?!\w)")
 SELF_NAME = re.compile(
     r"\b((?i:my\s+name\s+is|customer\s+name\s*[:=]?))\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3})"
 )
 
 
 def redact(text: str) -> str:
+    text = NRIC.sub(lambda match: f"*****{match[1]}", text)
     text = PHONE.sub(lambda match: "****" + re.sub(r"\D", "", match[0])[-4:], text)
     # The company's own support address is not personal data: customers need to see it.
     text = EMAIL.sub(lambda match: match[0] if match[0].lower() == SUPPORT_EMAIL else "[email redacted]", text)

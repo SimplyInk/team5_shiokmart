@@ -30,6 +30,7 @@ Where things are. Each folder has a README with more detail. Archived material i
 - [data_audit.md](data/data_audit.md), [review_data_audit.md](data/review_data_audit.md): what was found in the client data.
 - [data_quality_report.md](data/data_quality_report.md): what was wrong and what was done about it.
 - [er_diagram.md](data/er_diagram.md): entity-relationship diagram of the cleaned schema.
+- [pdpa_note.md](data/pdpa_note.md): what personal data exists, what the app does with it, and its limits.
 - [source-rules.md](data/source-rules.md): rules for each data source.
 - [refund_exceeds_order_report.md](data/refund_exceeds_order_report.md): refunds larger than the order total.
 

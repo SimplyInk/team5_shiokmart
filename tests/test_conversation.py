@@ -190,6 +190,11 @@ class ConversationEvals(unittest.TestCase):
         result = self.turn("My phone is 81234567")
         self.assertNotIn("81234567", str(result["messages"]))
 
+    def test_persisted_nric_redacted(self):
+        result = self.turn("My NRIC is S1234567A, what is the price of SM-1001?")
+        self.assertNotIn("S1234567A", str(result["messages"]))
+        self.assertIn("*****567A", str(result["messages"]))
+
     def test_trace_written_for_refusal(self):
         self.turn("Cancel order 100208")
         self.trace_mock.assert_called_once()
