@@ -85,12 +85,6 @@ HANDOFF_COMPLAINT = (
     "No handoff has been submitted from this chat."
 )
 HANDOFF_SYMPTOM = "If anyone is unwell, please get medical help first. " + HANDOFF_COMPLAINT
-# Added to a label answer when the customer asks whether a product is safe for them (A4).
-SUITABILITY_NOTE = (
-    "I can't confirm this product suits your allergy or guarantee it is free of an allergen. "
-    "If you are unsure, contact support at support@shiokmart.sg or on WhatsApp, "
-    "Monday to Saturday, 9am to 6pm, closed on public holidays."
-)
 # A bundle is a bundle to a customer: "gift box", "gift set" and "hamper" mean the same (founder reply, point 1).
 BUNDLE = re.compile(r"\b(bundles?|bnd-\w+|gift\s*box(?:es)?|gift\s*sets?|hampers?)\b", re.I)
 DELIVERED_NOT_RECEIVED = re.compile(

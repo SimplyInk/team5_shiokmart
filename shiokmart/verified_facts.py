@@ -255,10 +255,12 @@ def _direct_answer(products: list[tuple[str, str, dict[str, LabelLookup]]], aske
         if contains:
             lines.append(f"The label lists {term} under Contains for: "
                          + ", ".join(f"{n} ({k})" for k, n in contains) + ".")
-        elif may:
+        # A product listed only under May contain is still shown, even when another product has Contains.
+        may_only = [(k, n) for k, n in may if k not in {c for c, _ in contains}]
+        if may_only:
             lines.append(f"The label lists {term} only under May contain for: "
-                         + ", ".join(f"{n} ({k})" for k, n in may) + ".")
-        else:
+                         + ", ".join(f"{n} ({k})" for k, n in may_only) + ".")
+        if not contains and not may:
             lines.append(f"None of these labels lists {term} under Contains or May contain.")
         if unreadable:
             lines.append("Some labels could not be read in full: " + ", ".join(unreadable) + ".")

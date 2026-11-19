@@ -65,3 +65,9 @@ class ReactionStaysHandedOver(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HandoffCategoryIsInChatState(unittest.TestCase):
+    def test_handoff_category_is_declared_so_it_survives_between_nodes(self):
+        from shiokmart.backend import ChatState
+        self.assertIn("handoff_category", ChatState.__annotations__)

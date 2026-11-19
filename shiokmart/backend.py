@@ -49,6 +49,7 @@ class ChatState(TypedDict, total=False):
     followup_topics: list[str]  # further topics from a compound question (D1b)
     more_products: list[str]  # further SKUs named in the same question, each answered in its own block
     allergy_note: bool  # the customer asked if a product is safe for them (A4)
+    handoff_category: str  # staff reason for a hand-off: allergy_unclear, symptom, complaint, bundle, delivery
     tool_result: dict[str, Any]
     answer: str
     outcome: str
@@ -537,6 +538,7 @@ def record_trace(config: RunnableConfig, state: ChatState) -> None:
             "sources": tool_result.get("sources", []),
             "missing_fields": tool_result.get("missing_fields", []),
             "handoff_reason": state.get("handoff_reason", ""),
+            "handoff_category": state.get("handoff_category", ""),
             "order_id": tool_result.get("order_id"),
             "customer_name": tool_result.get("customer_name"),
             "customer_phone": tool_result.get("customer_phone"),

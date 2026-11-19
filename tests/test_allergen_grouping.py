@@ -158,3 +158,13 @@ class ChatterIsNotProductName(unittest.TestCase):
     def test_a_product_word_is_kept_in_the_search(self):
         from shiokmart.backend import product_query
         self.assertEqual(product_query("what is the expiry date of the granola"), "granola")
+
+
+class MayContainIsShownWithAContainsProduct(unittest.TestCase):
+    def test_a_may_contain_product_is_not_dropped_when_another_product_has_contains(self):
+        text, _ = group_allergen_answers([
+            _product("SM-9020", "Otah Contains", "E1001", "label_SM-9020.jpg", "prawn"),
+            _product("SM-9021", "Otah May", "E1002", "label_SM-9021.jpg", "fish", may="shrimp and sesame."),
+        ], asked="is there shrimp in it?")
+        self.assertIn("Otah Contains (SM-9020)", text.split("\n")[0])
+        self.assertIn("only under May contain for: Otah May (SM-9021)", text.split("\n")[0])
