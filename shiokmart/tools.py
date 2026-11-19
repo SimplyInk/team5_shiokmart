@@ -1055,7 +1055,20 @@ class EnquiryTools:
             + "\n".join(STAFF_BLOCK_INDENT + clause for clause in clauses)
         )
 
-    def refund_enquiry_tool(self, order_id: int, status_only: bool = False, query: str = "") -> ToolResult:
+    def refund_by_id_tool(self, refund_id: int, query: str = "") -> ToolResult:
+        """Look up a refund record by refund_id and delegate to refund_enquiry_tool."""
+        row = self.repository.refund_by_id(refund_id)
+        if row is None:
+            return ToolResult(
+                "not_found",
+                f"No matching refund record was found for refund {refund_id}. Please verify the refund ID.",
+                ["shiokmart.refunds"],
+            )
+        return self.refund_enquiry_tool(int(row["order_id"]), status_only=True, query=query)
+
+    def refund_enquiry_tool(
+        self, order_id: int, status_only: bool = False, query: str = "", refund_id: int | None = None
+    ) -> ToolResult:
         """Show refund records and why eligibility is or is not decided. It never
         approves a refund: the policy is a draft, so the answer stays "undetermined".
         An order that already has refund records gets each record's status and amount
@@ -1065,6 +1078,15 @@ class EnquiryTools:
         Complaint wording cannot bypass delivery checks or establish missing evidence.
         Policy clauses and reconciliation notes remain available to the staff view.
         """
+        if refund_id is not None:
+            ref_row = self.repository.refund_by_id(refund_id)
+            if ref_row is None or int(ref_row["order_id"]) != order_id:
+                return ToolResult(
+                    "clarification",
+                    f"Refund {refund_id} is not linked to order {order_id}. Please verify the order ID and refund ID.",
+                    ["shiokmart.refunds"],
+                    order_id=order_id,
+                )
         order = self.repository.order(order_id)
         refunds = self.repository.refunds(order_id) if order else []
         if order and refunds:

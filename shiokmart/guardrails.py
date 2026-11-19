@@ -53,6 +53,7 @@ ALLERGEN_WORD = re.compile(r"\ballergens?\b", re.I)
 COMPLAINT = re.compile(
     r"\b(refunds?|money\s+back|complain\w*|compensat\w*|sue|lawyer|legal|escalat\w*|report|mislabel\w*|"
     r"misleading|unacceptable|negligen\w*|(?:did\s*n.?t|did\s+not|does\s*n.?t|no)\s+(?:warn|list|say|state|mention)\w*|"
+    r"(?:allergen\s+info|info|information|label|website)\s+(?:is|was)\s+(?:wrong|incorrect|inaccurate|false|missing)|"
     r"not\s+(?:listed|stated|declared|on\s+the\s+label))\b", re.I
 )
 # Past-tense eating or a reaction being described: someone may be unwell, whatever words follow.
@@ -153,15 +154,18 @@ SKU_IN_TEXT = re.compile(r"\bSMX?-\d{3,4}\b", re.I)
 ALLOWED_WORDS = frozenset("""
 a an the is are was be been am it its this that these those there here of in on for to with without from
 about any some as at by or and if whether what which how who do does did can could may might will would
-should have has having not no ok okay please tell show check confirm give let me know eat
+should have has having not no ok okay please pls plz thx ty tell show check confirm give let me know eat
 i my we us our you your he she they him her his their them someone anyone everyone people person kid kids
 child children son daughter baby toddler husband wife partner mum mom dad friend nephew niece
 allergy allergies allergic allergen allergens intolerance intolerant celiac coeliac celiacs coeliacs
 free contain contains containing trace traces safe suitable guarantee
+serious seriously severe pls plz reply respond answer fast quick quickly urgent urgently asap soon got inside properly carefully thoroughly correctly kindly again double
 so wonder wondering curious ask asking want like need know thanks thank hello hi just really
 good morning afternoon evening hey quick question questions at all oil vegetarian vegetarians vegan vegans
 also plus price prices cost much expiry expire expires expiration best before date halal muis certified
 storage store stock weight reviews review ratings rating ingredients ingredient label labels product products
+frozen chilled ambient refrigerated
+properly carefully ah lah lor leh meh sia mah wei btw actually quickly
 """.split())
 
 

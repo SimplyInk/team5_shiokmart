@@ -54,7 +54,17 @@ class FakeRepository(CommerceRepository):
 
     def refunds(self, order_id):
         self.calls.append(("refunds", order_id))
-        return self.refund_rows
+        return [
+            r for r in self.refund_rows
+            if "order_id" not in r or int(r["order_id"]) == int(order_id)
+        ]
+
+    def refund_by_id(self, refund_id):
+        self.calls.append(("refund_by_id", refund_id))
+        for row in self.refund_rows:
+            if int(row["refund_id"]) == int(refund_id):
+                return row
+        return None
 
 
 def sources_in(folder: Path, status: str = "DELIVERED") -> LocalSources:
