@@ -190,12 +190,13 @@ def report() -> str:
         "| Date (UTC) | Member | Script | Labels | Input tokens | Output tokens | Est. cost (US$) | Running total (US$) | Note |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
-    for r in sorted(rows, key=lambda r: r["ts"]):
+    # Rows with ts null (the chatbot's llm_calls has no timestamp) sort first and show "no date".
+    for r in sorted(rows, key=lambda r: r["ts"] or ""):
         cost = Decimal(r["est_cost_usd"])
         total += cost
         cost_cell = f"{cost} (est.)" if r.get("estimated") else str(cost)
         lines.append(
-            f"| {r['ts'][:10]} | {r['member']} | `{r['script']}` | {r['labels']} | "
+            f"| {(r['ts'] or 'no date')[:10]} | {r['member']} | `{r['script']}` | {r['labels']} | "
             f"{'not saved' if r['input_tokens'] is None else r['input_tokens']} | "
             f"{'not saved' if r['output_tokens'] is None else r['output_tokens']} | "
             f"{cost_cell} | {total} | {r.get('note', '')} |"

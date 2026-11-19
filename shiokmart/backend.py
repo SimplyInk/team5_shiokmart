@@ -37,6 +37,7 @@ class ChatState(TypedDict, total=False):
     messages: Annotated[list[BaseMessage], add_messages]
     intent: str
     order_id: int | None
+    refund_id: int | None
     consignment: str | None
     product_query: str
     confirmed_sku: str
@@ -58,7 +59,7 @@ class ChatState(TypedDict, total=False):
 
 
 # Which fact a customer is asking about, found by keyword. First match wins.
-LABEL_TOPICS = (("halal", r"halal|muis|certified"), ("expiry", r"expiry|expire"),
+LABEL_TOPICS = (("halal", r"halal|muis|certified"), ("expiry", r"expiry|expire|best\s*before"),
                 ("ingredients", r"ingredient"), ("storage", r"\bstor(?:e|age)\b|\bhow\s+(?:to|do\s+i|should\s+i|can\s+i)\s+keep\b|"
                             r"\b(?:frozen|chilled|refrigerated|ambient)\s+or\s+(?:frozen|chilled|refrigerated|ambient)\b"),
                 ("stock", r"\bstock\b|warehouse|inventory|\bqoh\b|on\s+hand"),
@@ -66,6 +67,7 @@ LABEL_TOPICS = (("halal", r"halal|muis|certified"), ("expiry", r"expiry|expire")
                 ("allergens", r"\bcontains?\b|\ballergens?\b|\ballergy\b|may\s+contain|traces?\b|"
                               r"\bnut[- ]free\b|\bgluten[- ]free\b|\bfree\s+from\b|\bguarant\w*|"
                               r"\bpeanuts?\b|\bsesame\b|\bshellfish\b|\bgluten\b"),
+                ("dietary", r"\bvegans?\b|\bvegetarians?\b"),
                 ("net_weight", r"net\s+weight|\bweight\b|\bgrams?\b"),
                 ("price", r"\b(?:price|cost|how\s+much)\b"),
                 ("label", r"label"))
@@ -259,13 +261,37 @@ def product_query(text: str, strip_sku: bool = False) -> str:
         r"and|so|also|then|but|in|any|have|many|pls|wat|status|today|available|sgd|kg|g|"
         r"price|cost|how|much|does|what|is|are|the|of|a|an|label|"
         r"ingredients?|weight|storage|for|information|on|buy|its|it|this|that|"
-        r"when|expiry|expires?|expired|halal|muis|certified|store|should|i|"
+        r"when|expiry|expires?|expired|best|before|halal|muis|certified|store|should|i|"
+        r"vegans?|vegetarians?|suitable|"
         r"stock|warehouse|inventory|qoh|reviews?|ratings?|complaints?|customers?|say|do)\b", " ", text, flags=re.I
     )
     return " ".join(re.findall(r"[\w'-]+(?:\.[\w'-]+)*", cleaned))[:160]
 
 
 REFUND_STATUS_QUESTION = re.compile(r"\brefund\s+status\b|\bstatus\s+of\s+(?:my\s+|the\s+)?refund\b", re.I)
+ORDER_ID_RE = re.compile(r"(?<![\w-])(?:SM-)?(\d{5,10})(?!\w)", re.I)
+REFUND_ID_RE = re.compile(r"\brefund\s*(?:id|no\.?|number|#)?\s*:?\s*#?(\d{4,10})(?![\w-])", re.I)
+CONSIGNMENT_RE = re.compile(r"\bSG\d{10}\b", re.I)
+REFUND_CUES = re.compile(
+    r"\b(refund\w*|return\w*|eligib\w*|wrong\s+(?:item|product)|incorrect\s+(?:item|product)|not\s+what\s+i\s+ordered)\b"
+    r"|received\s+.+\s+(?:instead|but\s+i\s+ordered)",
+    re.I,
+)
+ORDER_CUES = re.compile(r"\b(order\w*|deliver\w*|courier|shipment|tracking|consignment)\b", re.I)
+
+
+def has_in_scope_cue(text: str) -> bool:
+    """Return True if the message has a SKU, order/consignment ID, or product/order/refund keyword."""
+    return bool(
+        SKU_IN_TEXT.search(text)
+        or ORDER_ID_RE.search(text)
+        or CONSIGNMENT_RE.search(text)
+        or label_topics(text)
+        or REFUND_CUES.search(text)
+        or ARRIVED_DAMAGED.search(text)
+        or ORDER_CUES.search(text)
+        or re.search(r"\b(?:product|products|item|items)\b", text, re.I)
+    )
 
 
 def route(state: ChatState, catalog_lookup: Callable[[str], list[dict[str, Any]]] | None = None) -> dict[str, Any]:
@@ -307,40 +333,37 @@ def route(state: ChatState, catalog_lookup: Callable[[str], list[dict[str, Any]]
                 found = None
             if found is not None and not found:
                 return handoff  # the extra words are not a product name
-    # 2. Order / refund enquiries: needs exactly one order ID or consignment number.
-    order_matches = re.findall(r"(?<![\w-])(?:SM-)?(\d{5,10})(?!\w)", text, re.I)
-    consignments = re.findall(r"\bSG\d{10}\b", text, re.I)
-    if len(set(order_matches)) > 1 or len(set(consignments)) > 1 or (order_matches and consignments):
+    # 2. Order / refund enquiries: needs one order ID, refund ID, or consignment number.
+    order_matches = ORDER_ID_RE.findall(text)
+    order_set = set(order_matches)
+    refund_matches = [m for m in dict.fromkeys(REFUND_ID_RE.findall(text)) if m not in order_set]
+    consignments = CONSIGNMENT_RE.findall(text)
+    if (len(order_set) > 1 or len(refund_matches) > 1 or len(set(consignments)) > 1
+            or (order_matches and consignments) or (refund_matches and consignments)):
         return {**common, "outcome": "clarification",
-                "answer": "Please provide one order ID or one consignment number at a time."}
-    is_refund = bool(
-        re.search(
-            r"\b(refund\w*|return\w*|eligib\w*|wrong\s+(?:item|product)|incorrect\s+(?:item|product)|not\s+what\s+i\s+ordered)\b"
-            r"|received\s+.+\s+(?:instead|but\s+i\s+ordered)",
-            text,
-            re.I,
-        )
-    ) or bool(ARRIVED_DAMAGED.search(text))
-    is_order = bool(re.search(r"\b(order\w*|deliver\w*|courier|shipment|tracking|consignment)\b", text, re.I))
+                "answer": "Please provide one order ID, refund ID, or consignment number at a time."}
+    is_refund = bool(REFUND_CUES.search(text)) or bool(ARRIVED_DAMAGED.search(text)) or bool(refund_matches)
+    is_order = bool(ORDER_CUES.search(text))
     if is_refund or is_order or order_matches or consignments:
         intent = "refund" if is_refund or (
             not is_order and not consignments and state.get("intent") == "refund"
         ) else "order"
-        order_id = int(order_matches[0]) if order_matches else state.get("order_id")
+        order_id = int(order_matches[0]) if order_matches else (None if refund_matches else state.get("order_id"))
+        refund_id = int(refund_matches[0]) if refund_matches else None
         consignment = consignments[0].upper() if consignments else None
         if consignment:
             order_id = None
-        if not order_id and not consignment:
+        if not order_id and not refund_id and not consignment:
             if intent == "refund" and not REFUND_STATUS_QUESTION.search(text):
-                return {**common, "intent": intent, "order_id": None,
+                return {**common, "intent": intent, "order_id": None, "refund_id": None,
                         "consignment": None, "candidates": [], "confirmed_sku": ""}
             return {**common, "intent": intent, "outcome": "clarification",
                     "candidates": [], "confirmed_sku": "",
-                    "answer": "Please provide the order ID or SG consignment number."}
+                    "answer": "Please provide the order ID, refund ID, or SG consignment number."}
         if intent == "refund" and consignment:
             return {**common, "intent": intent, "outcome": "clarification",
-                    "answer": "Refund enquiries require an order ID, not a consignment number."}
-        return {**common, "intent": intent, "order_id": order_id,
+                    "answer": "Refund enquiries require an order ID or refund ID, not a consignment number."}
+        return {**common, "intent": intent, "order_id": order_id, "refund_id": refund_id,
                 "consignment": consignment, "candidates": [], "confirmed_sku": ""}
 
     # 3. Date-based order enquiries (D2) and multi-SKU compound queries (D1c).
@@ -518,6 +541,9 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
         if parsed.consignment and parsed.consignment not in text.upper():
             return {"routing_warning": "The model suggested an unsupported consignment; local routing was used."}
         if parsed.intent == "unsupported":
+            if has_in_scope_cue(text):
+                # input_guard let this through and it has an in-scope cue; fall back to local routing.
+                return {"routing_warning": warning}
             return {"answer": "I can only help with product, order and refund enquiries.",
                     "outcome": "refused", "routing_warning": warning}
         if parsed.intent == "product":
@@ -526,18 +552,28 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
                         "routing_warning": warning}
             return {"intent": "product", "product_query": parsed.product_query,
                     "routing_warning": warning}
-        order_id = parsed.order_id or state.get("order_id")
-        if not order_id and not parsed.consignment:
-            if parsed.intent == "refund" and not REFUND_STATUS_QUESTION.search(text):
-                return {"intent": "refund", "order_id": None, "consignment": None,
+        order_set = set(ORDER_ID_RE.findall(text))
+        refund_matches = [m for m in dict.fromkeys(REFUND_ID_RE.findall(text)) if m not in order_set]
+        if len(refund_matches) > 1:
+            return {"intent": "refund",
+                    "answer": "Please provide one order ID, refund ID, or consignment number at a time.",
+                    "outcome": "clarification", "routing_warning": warning}
+        refund_id = int(refund_matches[0]) if refund_matches else None
+        order_id = parsed.order_id or (None if refund_id else state.get("order_id"))
+        if refund_id is not None and order_id == refund_id:
+            order_id = None
+        intent = "refund" if refund_id is not None else parsed.intent
+        if not order_id and not refund_id and not parsed.consignment:
+            if intent == "refund" and not REFUND_STATUS_QUESTION.search(text):
+                return {"intent": "refund", "order_id": None, "refund_id": None, "consignment": None,
                         "routing_warning": warning}
-            return {"intent": parsed.intent, "answer": "Please provide the order ID.",
+            return {"intent": intent, "answer": "Please provide the order ID or refund ID.",
                     "outcome": "clarification", "routing_warning": warning}
-        if parsed.intent == "refund" and parsed.consignment:
-            return {"intent": "refund", "answer": "Refund enquiries require an order ID.",
+        if intent == "refund" and parsed.consignment:
+            return {"intent": "refund", "answer": "Refund enquiries require an order ID or refund ID.",
                     "outcome": "clarification", "routing_warning": warning}
-        return {"intent": parsed.intent, "order_id": order_id, "consignment": parsed.consignment,
-                "routing_warning": warning}
+        return {"intent": intent, "order_id": order_id, "refund_id": refund_id,
+                "consignment": parsed.consignment, "routing_warning": warning}
 
     def retrieve(state: ChatState) -> dict[str, Any]:
         start = time.perf_counter()
@@ -579,17 +615,23 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
                     state.get("read_label", ""), customer_text=customer_text,
                 )
             elif intent == "order":
-                result = services.order_enquiry_tool(state.get("order_id"), state.get("consignment"))
+                result = services.order_enquiry_tool(
+                    state.get("order_id"), state.get("consignment"),
+                    query=str(state["messages"][-1].content),
+                )
             elif intent == "refund":
                 order_id = state.get("order_id")
+                refund_id = state.get("refund_id")
                 text = str(state["messages"][-1].content)
-                if order_id is None:
+                if order_id is None and refund_id is not None:
+                    result = services.refund_by_id_tool(refund_id, query=text)
+                elif order_id is None:
                     tool_name = "refund_policy_tool"
                     result = services.refund_policy_tool(query=text)
                 else:
                     result = services.refund_enquiry_tool(
                         order_id, status_only=bool(REFUND_STATUS_QUESTION.search(text)),
-                        query=text)
+                        query=text, refund_id=refund_id)
             else:
                 raise SourceError("Unsupported enquiry type.")
         except SourceError as exc:

@@ -504,3 +504,105 @@ class ConversationEvals(unittest.TestCase):
         self.assertEqual(result["outcome"], "found")
         self.assertIn("SM-1025", result["answer"])
         self.assertIn("SMX-612 is the same product as SM-1025", result["answer"])
+
+    def test_e7_normal_questions_not_refused_with_routing_off_and_on(self):
+        from shiokmart.intent import ParsedIntent
+
+        cases = [
+            ("hi is the fish skin halal? got pork or not",
+             ParsedIntent(intent="product", product_query="Demo Snack")),
+            ("the laksa noodles vegetarian? I see got shrimp??",
+             ParsedIntent(intent="product", product_query="Demo Snack")),
+            ("durian mochi arrived all melted and soft, can refund?",
+             ParsedIntent(intent="refund")),
+            ("my order says refunded but my card no money yet. how long",
+             ParsedIntent(intent="refund")),
+            ("why the app price cheaper than website for the same fish skin??",
+             ParsedIntent(intent="product", product_query="Demo Snack")),
+            ("is the ondeh ondeh mix suitable for vegans",
+             ParsedIntent(intent="product", product_query="Demo Snack")),
+            ("ordered on shopee, refund how? go shopee or ask you?",
+             ParsedIntent(intent="refund")),
+        ]
+        by_question = dict(cases)
+
+        def fake_parse(message, call_id):
+            return by_question[message], ""
+
+        for routing in ("false", "true"):
+            with patch.dict(os.environ, {"ENABLE_LLM_ROUTING": routing}), patch(
+                "shiokmart.backend.parse_intent", side_effect=fake_parse
+            ) as mock_parse:
+                for question, _ in cases:
+                    with self.subTest(routing=routing, question=question):
+                        self.config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+                        result = self.turn(question)
+                        self.assertNotIn(result["outcome"], {"refused", "handoff"})
+                expected_calls = 4 if routing == "true" else 0
+                self.assertEqual(mock_parse.call_count, expected_calls)
+
+    def test_e7_intent_prompt_includes_expanded_topics(self):
+        from shiokmart.intent import ParsedIntent, parse_intent
+
+        captured = {}
+
+        class FakeClassifier:
+            def invoke(self, messages):
+                captured["system"] = messages[0][1]
+                return {"parsed": ParsedIntent(intent="product", product_query="Demo Snack"), "raw": None}
+
+        class FakeLLM:
+            def with_structured_output(self, *args, **kwargs):
+                return FakeClassifier()
+
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "sk-test"}), patch(
+            "shiokmart.intent.reserve"
+        ), patch("shiokmart.intent.ChatOpenAI", return_value=FakeLLM()):
+            parse_intent("best before date for Demo Snack?", "call-1")
+
+        system_prompt = captured["system"].lower()
+        for phrase in ("best-before", "stock", "reviews", "vegetarian or vegan", "allergens"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, system_prompt)
+
+    def test_e7_unsupported_intent_falls_back_to_local_routing(self):
+        from shiokmart.intent import ParsedIntent
+
+        with patch.dict(os.environ, {"ENABLE_LLM_ROUTING": "true"}), patch(
+            "shiokmart.backend.parse_intent",
+            return_value=(ParsedIntent(intent="unsupported"), ""),
+        ):
+            for question in (
+                "why the app price cheaper than website for the same Demo Snack??",
+                "label says keep refrigerated for Demo Snack",
+            ):
+                with self.subTest(question=question):
+                    self.config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+                    result = self.turn(question)
+                    self.assertNotIn(result["outcome"], {"refused", "handoff"})
+                    self.assertNotIn("I can only help with product, order and refund enquiries.", result["answer"])
+
+    def test_e7_off_topic_message_still_refused_with_routing_on(self):
+        from shiokmart.intent import ParsedIntent
+
+        with patch.dict(os.environ, {"ENABLE_LLM_ROUTING": "true"}), patch(
+            "shiokmart.backend.parse_intent",
+            return_value=(ParsedIntent(intent="unsupported"), ""),
+        ):
+            for question in (
+                "What is the weather in Singapore today?",
+                "do you ship to Malaysia",
+            ):
+                with self.subTest(question=question):
+                    self.config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+                    result = self.turn(question)
+                    self.assertEqual(result["outcome"], "refused")
+                    self.assertIn("I can only help with product, order and refund enquiries.", result["answer"])
+
+    def test_e7_best_before_routes_to_expiry_and_vegan_is_honest(self):
+        best_before = self.turn("What is the best before date for SM-1001?")
+        self.assertIn("Best before:", best_before["answer"])
+
+        vegan = self.turn("Is Demo Snack suitable for vegans?")
+        self.assertEqual(vegan["outcome"], "undetermined")
+        self.assertIn("not stated", vegan["answer"].lower())

@@ -215,8 +215,9 @@ def _check_identifier_provenance(
     args: dict[str, Any],
     trusted_orders: set[int],
     trusted_consignments: set[str],
+    trusted_refunds: set[int] | None = None,
 ) -> str | None:
-    """Reject model-invented order IDs or consignments not grounded in user text or prior results."""
+    """Reject model-invented order IDs, refund IDs, or consignments not grounded in user text or prior results."""
     if tool_name not in {"get_order", "get_refund_records"}:
         return None
     raw_oid = args.get("order_id")
@@ -227,6 +228,14 @@ def _check_identifier_provenance(
             return "Invalid order ID."
         if oid not in trusted_orders:
             return f"Order ID {oid} was not provided by the customer."
+    raw_rid = args.get("refund_id")
+    if raw_rid is not None:
+        try:
+            rid = int(raw_rid)
+        except (TypeError, ValueError):
+            return "Invalid refund ID."
+        if trusted_refunds is not None and rid not in trusted_refunds:
+            return f"Refund ID {rid} was not provided by the customer."
     raw_cons = args.get("consignment")
     if raw_cons:
         cons = str(raw_cons).strip().upper()
@@ -270,6 +279,11 @@ def run_agent_turn(
     trusted_consignments: set[str] = {
         m.upper() for m in re.findall(r"\bSG\d{10}\b", user_text, re.I)
     }
+    trusted_refunds: set[int] = {
+        int(m)
+        for m in re.findall(r"\brefund\s*(?:id|no\.?|number|#)?\s*:?\s*#?(\d{4,10})(?![\w-])", user_text, re.I)
+        if int(m) not in trusted_orders
+    }
 
     messages: list[Any] = [SystemMessage(content=sys_content), HumanMessage(content=redact(user_text))]
     total_in, total_out = 0, 0
@@ -301,7 +315,9 @@ def run_agent_turn(
             requested_calls += len(tool_calls)
             for tc in tool_calls:
                 args = tc.get("args") if isinstance(tc.get("args"), dict) else {}
-                prov_err = _check_identifier_provenance(tc["name"], args, trusted_orders, trusted_consignments)
+                prov_err = _check_identifier_provenance(
+                    tc["name"], args, trusted_orders, trusted_consignments, trusted_refunds
+                )
                 if prov_err:
                     output = json.dumps({"outcome": "unavailable", "answer": prov_err, "sources": [], "candidates": []})
                 else:

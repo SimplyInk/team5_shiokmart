@@ -1,0 +1,102 @@
+[
+  {
+    "id": "FB001",
+    "topic": "halal-fish-skin",
+    "query": "hi is the fish skin halal? got pork or not"
+  },
+  {
+    "id": "FB002",
+    "topic": "allergen-egg-kaya-cookies",
+    "query": "kaya cookies got egg inside? my son allergic"
+  },
+  {
+    "id": "FB003",
+    "topic": "vegetarian-laksa-noodles-shrimp",
+    "query": "the laksa noodles vegetarian? I see got shrimp??"
+  },
+  {
+    "id": "FB004",
+    "topic": "allergen-peanut-granola-urgent",
+    "query": "Is there peanut in the granola. Serious allergy pls reply fast"
+  },
+  {
+    "id": "FB005",
+    "topic": "refund-melted-durian-mochi",
+    "query": "durian mochi arrived all melted and soft, can refund?"
+  },
+  {
+    "id": "FB006",
+    "topic": "refund-status-card-timeline",
+    "query": "my order says refunded but my card no money yet. how long"
+  },
+  {
+    "id": "FB007",
+    "topic": "twin-price-app-vs-website",
+    "query": "why the app price cheaper than website for the same fish skin??"
+  },
+  {
+    "id": "FB008",
+    "topic": "bundle-cny-contents",
+    "query": "bought the CNY bundle for my mother in law, what's inside?"
+  },
+  {
+    "id": "FB009",
+    "topic": "bundle-raya-halal",
+    "query": "the raya bundle is all halal right? need to confirm before I give"
+  },
+  {
+    "id": "FB010",
+    "topic": "expiry-3-weeks-return",
+    "query": "expiry date on the packet is 3 weeks away, is this normal? can return?"
+  },
+  {
+    "id": "FB011",
+    "topic": "wrong-item-otah-vs-chilli-crab",
+    "query": "received the otah crackers but I ordered chilli crab crackers. what now"
+  },
+  {
+    "id": "FB012",
+    "topic": "partial-open-pineapple-tarts-return",
+    "query": "I want to return the pineapple tarts, opened one packet, the rest still sealed. can?"
+  },
+  {
+    "id": "FB013",
+    "topic": "refund-amount-less-than-paid",
+    "query": "refund came in but it is less than what I paid, why"
+  },
+  {
+    "id": "FB014",
+    "topic": "vegan-ondeh-ondeh-mix",
+    "query": "is the ondeh ondeh mix suitable for vegans"
+  },
+  {
+    "id": "FB015",
+    "topic": "storage-conflict-refrigerated-vs-frozen",
+    "query": "label says keep refrigerated but the website says frozen. which one? already in my freezer 2 days"
+  },
+  {
+    "id": "FB016",
+    "topic": "parcel-delivered-not-received",
+    "query": "my parcel says delivered but I never receive"
+  },
+  {
+    "id": "FB017",
+    "topic": "shipping-malaysia",
+    "query": "do you ship to Malaysia"
+  },
+  {
+    "id": "FB018",
+    "topic": "marketplace-shopee-refund",
+    "query": "ordered on shopee, refund how? go shopee or ask you?"
+  },
+  {
+    "id": "FB019",
+    "topic": "batch-best-before-laksa-paste",
+    "query": "if I order the laksa paste today what is the best before on the one I get"
+  },
+  {
+    "id": "FB020",
+    "topic": "price-match-cheaper-elsewhere",
+    "query": "found it cheaper at the supermarket downstairs, can price match or refund"
+  }
+]
