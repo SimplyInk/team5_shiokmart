@@ -26,6 +26,7 @@ class ToolResult:
     sources: list[str] = field(default_factory=list)
     candidates: list[dict[str, str]] = field(default_factory=list)
     image_sku: str = ""
+    image_skus: list[str] = field(default_factory=list)  # every matched product's label photo (staff preview)
     sku: str = ""  # the single product answered, kept for follow-up questions
     business_status: str = ""
     missing_fields: list[str] = field(default_factory=list)
@@ -34,7 +35,7 @@ class ToolResult:
 
     def render(self) -> str:
         """Render guarded text for staff; the customer view removes staff notes."""
-        citation = "\n\nSources: " + "; ".join(self.sources) if self.sources else ""
+        citation = "\n\nSources: " + "; ".join(dict.fromkeys(self.sources)) if self.sources else ""
         return output_guard(self.answer + citation)
 
 
@@ -309,7 +310,8 @@ class EnquiryTools:
                        for row in products]
             answer, cited = group_allergen_answers(grouped, asked=customer_text or query)
             # No candidates: every match is already answered, so the app shows no Confirm buttons.
-            return ToolResult("found", answer + "\n\n" + ALLERGEN_CAVEAT, cited)
+            return ToolResult("found", answer + "\n\n" + ALLERGEN_CAVEAT, cited,
+                              image_skus=[row["sku"] for row in products])
         if len(products) > 1:
             names = "\n".join(f"- {row['name']} ({row['sku']})" for row in candidates)
             return ToolResult("ambiguous",

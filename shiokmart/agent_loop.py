@@ -141,6 +141,7 @@ def _aggregate_metadata(call_log: list[dict]) -> dict[str, Any]:
     sources = list(dict.fromkeys(s for c in call_log for s in c["result"].sources))
     missing_fields = list(dict.fromkeys(m for c in call_log for m in c["result"].missing_fields))
     image_sku = next((c["result"].image_sku for c in reversed(call_log) if c["result"].image_sku), "")
+    image_skus = next((c["result"].image_skus for c in reversed(call_log) if c["result"].image_skus), [])
     order_id = next((c["result"].order_id for c in reversed(call_log) if c["result"].order_id is not None), None)
     return {
         "outcome": outcome,
@@ -149,6 +150,7 @@ def _aggregate_metadata(call_log: list[dict]) -> dict[str, Any]:
         "sources": sources,
         "missing_fields": missing_fields,
         "image_sku": image_sku,
+        "image_skus": image_skus,
         "order_id": order_id,
     }
 

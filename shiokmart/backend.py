@@ -519,6 +519,7 @@ def record_trace(config: RunnableConfig, state: ChatState) -> None:
             "customer_phone": tool_result.get("customer_phone"),
             "customer_email": tool_result.get("customer_email"),
             "image_sku": tool_result.get("image_sku", ""),
+            "image_skus": tool_result.get("image_skus", []),
             "review_mode": review_mode,
         }
         trace_payload = json.dumps(
