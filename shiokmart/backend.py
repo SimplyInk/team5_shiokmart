@@ -27,9 +27,11 @@ from shiokmart.config import settings
 from shiokmart.data import SourceError
 from shiokmart.guardrails import (ALLERGEN_WORD, CLAIM_FREE, CONTAINS, FREE_SEARCH, HANDOFF_COMPLAINT,
                                   JUDGEMENT, NO_ALLERGEN_SEARCH, SEARCH_WORDS, SKU_IN_TEXT,
-                                  SUITABILITY_NOTE, allergy_question, allergy_residual, input_guard,
+                                  ALLERGEN_ASKED, allergy_question, allergy_residual, input_guard,
                                   output_guard, redact)
 from shiokmart.intent import enabled, parse_intent
+from shiokmart.support_hours import suitability_note
+from shiokmart.filler import SHARED_FILLER
 from shiokmart.tools import EnquiryTools, ToolResult
 
 
@@ -257,6 +259,8 @@ def product_query(text: str, strip_sku: bool = False) -> str:
     text = re.sub(r"\b(what|that|it|there|where|how|who)['\u2019]s\b", r"\1", text, flags=re.I)
     # A weight ("340g") and a storage word ("frozen") are not in the catalog name; the search needs the name only.
     text = re.sub(r"\b\d+(?:\.\d+)?\s?(?:g|kg|ml|l)\b", " ", text, flags=re.I)
+    # The allergen the customer asks about ("is there peanut") is not part of the product name.
+    text = ALLERGEN_ASKED.sub(" ", text)
     cleaned = re.sub(
         r"\b(?:please|can|could|you|tell|me|about|show|find|product|products|"
         r"and|so|also|then|but|in|any|have|many|pls|wat|status|today|available|sgd|kg|g|"
@@ -269,7 +273,8 @@ def product_query(text: str, strip_sku: bool = False) -> str:
         r"frozen|chilled|refrigerated|or|just|checking|"
         r"kid|son|my|allergic|allergy)\b", " ", text, flags=re.I
     )
-    return " ".join(re.findall(r"[\w'-]+(?:\.[\w'-]+)*", cleaned))[:160]
+    words = re.findall(r"[\w'-]+(?:\.[\w'-]+)*", cleaned)
+    return " ".join(w for w in words if w.lower() not in SHARED_FILLER)[:160]
 
 
 REFUND_STATUS_QUESTION = re.compile(r"\brefund\s+status\b|\bstatus\s+of\s+(?:my\s+|the\s+)?refund\b", re.I)
@@ -303,11 +308,7 @@ def has_in_scope_cue(text: str) -> bool:
 
 
 # Words a customer adds to an allergy question that are not part of a product name.
-ALLERGY_FILLER = frozenset({
-    "pls", "please", "plz", "got", "anot", "only", "one", "check", "properly", "sia", "lah", "leh", "ah",
-    "my", "kid", "son", "daughter", "me", "i", "im", "safe", "allergic", "allergy", "have", "has", "does",
-    "do", "is", "in", "it", "the", "a", "contain", "contains",
-})
+ALLERGY_FILLER = SHARED_FILLER  # one list for the hand-off check and the product search (shiokmart/filler.py)
 
 
 def _guard_handoff_category(answer: str) -> str:
@@ -660,7 +661,7 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
             result = answer_more_products(services, state, result, extra_skus, state.get("product_query", ""))
         if (intent == "product" and state.get("allergy_note")
                 and result.outcome in {"found", "undetermined"}):
-            result = replace(result, answer=f"{result.answer}\n\n{SUITABILITY_NOTE}")
+            result = replace(result, answer=f"{result.answer}\n\n{suitability_note()}")
         answer = result.render()
         updates: dict[str, Any] = {
             "tool_result": asdict(result), "answer": answer,

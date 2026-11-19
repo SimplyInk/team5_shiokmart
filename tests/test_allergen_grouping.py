@@ -93,9 +93,12 @@ class DirectAnswerFirst(unittest.TestCase):
 
 class DisclaimerHasSupportHours(unittest.TestCase):
     def test_suitability_note_gives_the_support_channel_and_hours(self):
-        from shiokmart.guardrails import SUITABILITY_NOTE
-        self.assertIn("support@shiokmart.sg", SUITABILITY_NOTE)
-        self.assertIn("Monday to Saturday, 9am to 6pm, closed on public holidays", SUITABILITY_NOTE)
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from shiokmart.support_hours import suitability_note
+        note = suitability_note(datetime(2026, 11, 19, 10, 0, tzinfo=ZoneInfo("Asia/Singapore")))
+        self.assertIn("support@shiokmart.sg", note)
+        self.assertIn("Monday to Saturday, 9am to 6pm, closed on public holidays", note)
 
 
 if __name__ == "__main__":

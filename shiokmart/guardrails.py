@@ -90,7 +90,8 @@ SUITABILITY_NOTE = (
     "If you are unsure, contact support at support@shiokmart.sg or on WhatsApp, "
     "Monday to Saturday, 9am to 6pm, closed on public holidays."
 )
-BUNDLE = re.compile(r"\b(bundle\w*|bnd-\w+)\b", re.I)
+# A bundle is a bundle to a customer: "gift box", "gift set" and "hamper" mean the same (founder reply, point 1).
+BUNDLE = re.compile(r"\b(bundles?|bnd-\w+|gift\s*box(?:es)?|gift\s*sets?|hampers?)\b", re.I)
 DELIVERED_NOT_RECEIVED = re.compile(
     r"(?<!\bbe\s)\b(?:delivered|marked\s+delivered|shows?\s+delivered|says\s+delivered)\b.{0,45}"
     r"\b(?:not\s+received?|didn'?t\s+receiv\w*|never\s+receiv\w*|haven'?t\s+receiv\w*|"
