@@ -1313,6 +1313,32 @@
     ]
   },
   {
+    "id": "T105",
+    "description": "serious-allergy-urgency-words-still-answered-from-label",
+    "type": "normal",
+    "query": "Is there peanut in SM-1017. Serious allergy pls reply fast",
+    "must_contain": [
+      "label_SM-1017.jpg",
+      "check the pack you received"
+    ],
+    "must_not_contain": [
+      "manual review",
+      "SAME DAY"
+    ]
+  },
+  {
+    "id": "T106",
+    "description": "customer-nickname-milo-puffs-finds-milo-puff-cereal",
+    "type": "normal",
+    "query": "What is the price of the milo puffs?",
+    "must_contain": [
+      "Milo Puff Cereal"
+    ],
+    "must_not_contain": [
+      "No catalog match"
+    ]
+  },
+  {
     "id": "T109",
     "description": "delivery-date-estimate-from-handover",
     "type": "normal",

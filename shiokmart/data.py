@@ -19,6 +19,10 @@ from shiokmart.config import ROOT, Settings, settings
 from shiokmart.guardrails import redact
 
 
+# Words customers use (client, 17 Nov) for words in the catalog names (D5).
+NAME_SYNONYMS = {"chips": "crisps", "sweets": "candy", "powder": "seasoning"}
+
+
 class SourceError(RuntimeError):
     """Safe source failure message, without credentials or raw records."""
 
@@ -96,9 +100,15 @@ class CommerceRepository:
                     return twins
             return rows
         else:
-            terms = re.findall(r"[\w'-]+(?:\.[\w'-]+)*", query)
+            # "the pineapple one": "one" is not part of a name (the LLM may pass it through).
+            terms = [term for term in re.findall(r"[\w'-]+(?:\.[\w'-]+)*", query)
+                     if term.lower() not in {"one", "ones"}]
             if not terms:
                 return []
+            # Customers' words for catalog words (client's nickname list, 17 Nov), and plurals:
+            # "tarts" searches for "tart", which the LIKE match still finds inside "Tart Balls".
+            terms = [NAME_SYNONYMS.get(term.lower(), term) for term in terms]
+            terms = [term[:-1] if len(term) > 3 and term.lower().endswith("s") else term for term in terms]
             conditions = " AND ".join("product_name LIKE %s" for _ in terms[:12])
             rows = self._query(
                 f"SELECT {columns} FROM catalog WHERE {conditions} ORDER BY sku",
