@@ -685,12 +685,26 @@ class SourceAndToolEvals(unittest.TestCase):
         self.assertEqual(res_perish.outcome, "eligible")
         self.assertIn("qualifies under clause 1", res_perish.answer)
 
-        # Clause 2 (v2 14-day window): unopened ambient within 14 days
-        res_amb = self.tools.refund_enquiry_tool(
-            100208, query="Can I return this? It is unopened and delivered 10 days ago"
-        )
+        # Clause 2 (v2 14-day window): unopened ambient within 14 days, on a recent handover
+        from datetime import date, timedelta
+        recent = (date.today() - timedelta(days=9)).isoformat()  # estimate: about a week ago
+        with patch.object(self.sources, "courier", return_value=(
+            [{"consignment_no": "SG1234567890", "order_ref": "SM-100208", "handover_date": recent,
+              "courier": "DemoCourier", "delivery_status": "DELIVERED"}], "synthetic.csv",
+        )):
+            res_amb = self.tools.refund_enquiry_tool(
+                100208, query="Can I return this? It is unopened and delivered 10 days ago"
+            )
         self.assertEqual(res_amb.outcome, "eligible")
         self.assertIn("qualifies under clause 2", res_amb.answer)
+
+        # Regression: the customer's "10 days ago" does not override a June 2026 estimate (months ago).
+        res_old = self.tools.refund_enquiry_tool(
+            100208, query="Can I return this? It is unopened and delivered 10 days ago"
+        )
+        self.assertEqual(res_old.outcome, "undetermined")
+        self.assertIn("our records estimate delivery on 03/06/2026", res_old.answer)
+        self.assertNotIn("qualifies under clause 2", res_old.answer)
 
     def test_b11_handoff_and_missing_fact_cases(self):
         # Missing photo for perishable

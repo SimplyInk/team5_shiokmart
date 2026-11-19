@@ -249,6 +249,39 @@ POLICY_SUMMARY = (
 LABEL_SUMMARY_TOPICS = ("halal", "expiry", "ingredients", "storage", "allergens", "net_weight")
 
 
+DURATION = re.compile(r"\b(\d+)\s*(days?|weeks?|months?)\b(\s+ago\b)?", re.I)
+DURATION_DAYS = {"day": 1, "week": 7, "month": 30}
+ALREADY_EXPIRED = re.compile(
+    r"\b(already\s+expired|expired\s+already|expired\s+food|sold\s+me\s+expired)\b", re.I)
+
+
+def expiry_days_remaining(text: str) -> int | None:
+    """Days left before expiry, as the customer states it, for the clause 4 check.
+
+    Only a duration that can be time left counts: "2 days ago" is when something happened, not
+    time left, so it is ignored. With no such duration, or two different ones, the answer is None
+    and the customer is asked for the dates, rather than a number being picked (never guess)."""
+    found = {int(m[1]) * DURATION_DAYS[m[2].lower().rstrip("s")]
+             for m in DURATION.finditer(text) if not m[3]}
+    if len(found) == 1:
+        return found.pop()
+    if not found and ALREADY_EXPIRED.search(text):
+        return 0
+    return None
+
+
+def storage_kind(text: str) -> str:
+    """"frozen", "chilled" or "ambient" from a label storage line or catalog value; "" if unclear."""
+    low = text.lower()
+    if re.search(r"\bfrozen\b|\bfreez\w*|-\s*18\s*°?\s*c", low):
+        return "frozen"
+    if re.search(r"\bchill\w*|\brefrigerat\w*|\bfridge\b|\b0\s*-\s*4\s*°?\s*c", low):
+        return "chilled"
+    if re.search(r"\bambient\b|\bcool,?\s+dry\b|\bdry\s+place\b|\broom\s+temperature\b", low):
+        return "ambient"
+    return ""
+
+
 def batch_code(text: str) -> str:
     """A batch code such as A3579 (one letter and four digits). SKUs always have a dash, so they never match."""
     found = re.search(r"\b([A-Za-z]\d{4})\b", text)
@@ -623,29 +656,31 @@ class EnquiryTools:
         return {"outcome": "proceed", "answer": "", "sources": []}
 
     def _check_courier_status(self, courier_rows: list[dict[str, Any]]) -> dict[str, Any]:
-        """Check courier delivery status for June orders; early exit if problematic."""
-        if not courier_rows:
-            return {"outcome": "proceed", "answer": "", "sources": []}
+        """A courier record of a lost, returned or failed delivery goes to a person (source-rules §2.8).
+
+        Returns the courier status shown to the customer, a customer line with how to reach support,
+        and a staff detail naming the consignments. The answer's sources are the caller's own."""
         statuses = {row.get("delivery_status", "UNKNOWN") for row in courier_rows}
-        if "LOST_CLAIM" in statuses:
-            return {
-                "outcome": "route_to_backend_cs",
-                "answer": "Your order was lost in transit. This is covered by our guarantee. Our customer support team will process your claim immediately.",
-                "sources": ["courier_manifest_jun2026.csv"]
-            }
-        elif "RTS" in statuses or "RETURNED_TO_SENDER" in statuses:
-            return {
-                "outcome": "route_to_backend_cs",
-                "answer": "Your order was returned to sender during delivery. Our team will investigate and contact you with next steps.",
-                "sources": ["courier_manifest_jun2026.csv"]
-            }
-        elif "EXCEPTION" in statuses:
-            return {
-                "outcome": "route_to_backend_cs",
-                "answer": "There was a delivery exception with your order. Our customer support team will contact you to resolve this.",
-                "sources": ["courier_manifest_jun2026.csv"]
-            }
-        return {"outcome": "proceed", "answer": "", "sources": []}
+        meaning = {
+            "LOST_CLAIM": "a lost-parcel claim",
+            "RTS": "the parcel was returned to sender",
+            "EXCEPTION": "a delivery exception",
+        }
+        problem = next((status for status in meaning if status in statuses), "")
+        if not problem:
+            return {"outcome": "proceed"}
+        consignments = ", ".join(row["consignment_no"] for row in courier_rows
+                                 if row.get("delivery_status") == problem)
+        return {
+            "outcome": "route_to_backend_cs",
+            "courier_status": ", ".join(sorted(statuses)),
+            "answer": (
+                f"The courier record shows {meaning[problem]} ({problem}) for consignment {consignments}. "
+                "A person needs to check this before refund eligibility can be decided. "
+                f"{SUPPORT_CONTACT} No handoff has been submitted from this chat."
+            ),
+            "detail": f"courier status {problem} for consignment {consignments}; route to customer support.",
+        }
 
     def _apply_eligibility_rules(self, order: dict[str, Any], complaint_type: str,
                                   policy: dict[str, Any], query: str = "") -> tuple[str, list[str], dict[str, str]]:
@@ -723,16 +758,26 @@ class EnquiryTools:
         )
 
     def _get_item_storage(self, item: dict[str, Any]) -> str:
-        """Get storage type (frozen/chilled/ambient) from item."""
-        sku = item.get("sku", "")
+        """Storage of an ordered item: "frozen", "chilled", "ambient", or "" when it cannot be told.
+
+        The verified label storage line comes first and the catalog column second (client ruling C11:
+        the catalog column is unreliable). A bundle, an unknown SKU or an unreadable source gives "",
+        never an assumed "ambient"."""
+        sku = str(item.get("sku", "")).upper()
+        if not re.fullmatch(r"SMX?-\d{3,6}", sku):
+            return ""
         try:
-            row = self.repository.catalog_by_sku(sku) if hasattr(self.repository, "catalog_by_sku") else None
-            if row:
-                storage = row.get("storage_type", "ambient").lower()
-                return "frozen" if "frozen" in storage else "chilled" if "chill" in storage or "refrig" in storage else "ambient"
-        except (SourceError, AttributeError, KeyError):
-            pass
-        return "ambient"
+            rows = self.repository.products(sku)
+        except SourceError:
+            return ""
+        if len(rows) != 1:
+            return ""
+        row = rows[0]  # an SMX- code resolves to its SM- twin here
+        try:
+            label = " ".join(f.raw or f.value for f in self.facts.lookup(row["sku"], "storage").facts)
+        except SourceError:
+            label = ""
+        return storage_kind(label) or storage_kind(str(row.get("storage_type") or ""))
 
     @staticmethod
     def _refund_processing_line(channel: str | None = None) -> str:
@@ -799,10 +844,14 @@ class EnquiryTools:
 
         # Determine storage category from order items if available, else from query keywords.
         storage = "ambient"
+        storage_unknown = False  # some ordered item's storage could not be told (e.g. a bundle)
         if items:
             item_storages = [self._get_item_storage(item) for item in items if item.get("sku")]
             if any(s in {"frozen", "chilled"} for s in item_storages):
                 storage = next(s for s in item_storages if s in {"frozen", "chilled"})
+            # Unknown, or perishable and ambient items in one order: which limit applies depends on the item.
+            storage_unknown = "" in item_storages or (
+                "ambient" in item_storages and any(s in {"frozen", "chilled"} for s in item_storages))
         elif re.search(r"\b(mochi|frozen|chilled|ice\s*cream|refrigerat\w*|milk|yogurt)\b", q):
             storage = "chilled"
         is_perishable = storage in {"chilled", "frozen"}
@@ -811,20 +860,21 @@ class EnquiryTools:
         if re.search(r"\b(expir\w*|best\s*before|use\s*by)\b", q):
             threshold = 14 if is_perishable else 30
             storage_label = "chilled/frozen" if is_perishable else "ambient"
-            days_remaining: int | None = None
-            m_days = re.search(r"\b(\d+)\s*days?\b", q)
-            m_weeks = re.search(r"\b(\d+)\s*weeks?\b", q)
-            m_months = re.search(r"\b(\d+)\s*months?\b", q)
-            if m_days:
-                days_remaining = int(m_days.group(1))
-            elif m_weeks:
-                days_remaining = int(m_weeks.group(1)) * 7
-            elif m_months:
-                days_remaining = int(m_months.group(1)) * 30
-            elif re.search(r"\b(already\s+expired|expired\s+food|sold\s+me\s+expired)\b", q):
-                days_remaining = 0
+            days_remaining = expiry_days_remaining(q)
 
             if days_remaining is not None:
+                if storage_unknown and 14 <= days_remaining < 30:
+                    return {  # under 30 qualifies for ambient, not for chilled/frozen: never guess which
+                        "outcome": "undetermined",
+                        "answer": (
+                            "Under clause 4 of our returns policy, expiry on delivery under 30 days qualifies for "
+                            "ambient items and under 14 days for chilled or frozen items. I couldn't tell which "
+                            "applies to the item in this order, so customer support will check it. "
+                            + SUPPORT_CONTACT
+                        ),
+                        "handoff_reason": "Clause 4 threshold depends on item storage, which is unknown or mixed.",
+                        "missing_fields": ["item_storage"],
+                    }
                 if days_remaining < threshold:
                     return {
                         "outcome": "eligible",
@@ -898,6 +948,7 @@ class EnquiryTools:
                     ),
                     "handoff_reason": "Qualifies under clause 1 (perishable within 24h with photo).",
                     "missing_fields": [],
+                    "window_days": 1,
                 }
             return {
                 "outcome": "undetermined",
@@ -935,6 +986,7 @@ class EnquiryTools:
                             ),
                             "handoff_reason": "Qualifies under clause 2 (unopened ambient within 14 days).",
                             "missing_fields": [],
+                            "window_days": 14,
                         }
                     return {
                         "outcome": "ineligible",
@@ -972,6 +1024,34 @@ class EnquiryTools:
                 }
 
         return None
+
+    @staticmethod
+    def _check_stated_timing(scenario: dict[str, Any] | None, est_date: date | None,
+                             today: date | None = None) -> dict[str, Any] | None:
+        """A case that qualifies only on the customer's stated timing (clause 1's 24 hours, clause 2's
+        14 days) does not qualify when the order's own estimated delivery is outside that window.
+        The estimate is not proof of delivery either, so neither side is picked: a person checks."""
+        window = (scenario or {}).get("window_days")
+        if scenario is None or scenario["outcome"] != "eligible" or not window or est_date is None:
+            return scenario
+        elapsed = ((today or date.today()) - est_date).days
+        if elapsed <= window:
+            return scenario
+        window_text = "24-hour reporting window" if window == 1 else f"{window}-day return window"
+        return {
+            "outcome": "undetermined",
+            "answer": (
+                f"Your message places delivery inside the {window_text}, but our records estimate delivery "
+                f"on {est_date.strftime('%d/%m/%Y')}, which is outside it. That date is an estimate, not proof "
+                "of delivery, so customer support will check when your order actually arrived before "
+                f"eligibility is decided. {SUPPORT_CONTACT}"
+            ),
+            "handoff_reason": (
+                f"Customer-stated timing conflicts with estimated delivery {est_date.isoformat()} "
+                f"({elapsed} days ago, window {window} days)."
+            ),
+            "missing_fields": ["delivery_date"],
+        }
 
     def refund_policy_tool(self, query: str = "") -> ToolResult:
         """Explain the supplied policy or evaluate a clear scenario without inventing an order."""
@@ -1136,18 +1216,22 @@ class EnquiryTools:
             answer = (
                 f"Order {order_id}\n"
                 f"Order Status: {status}\n"
-                f"Courier Status: {courier_check.get('courier_status', 'Not found')}\n"
-                f"Refund Status: None\n"
+                f"Courier Status: {courier_check['courier_status']}\n"
+                f"Refund Status: None. {text}\n"
                 f"Eligibility: Undetermined. Manual review is needed.\n\n"
-                f"{STAFF_NOTE}Courier delivery issue: {courier_check.get('detail', 'Details unavailable')}"
+                f"{courier_check['answer']}\n"
+                f"{STAFF_NOTE}Courier delivery issue: {courier_check['detail']}\n"
+                "Policy source: returns policy.\n\n"
             )
+            if not status_only:
+                answer += self._refund_policy_reference(policy)
             return ToolResult(
                 courier_check["outcome"],
                 answer,
-                courier_check["sources"] + ["shiokmart.orders"],
+                sources,
                 business_status=courier_check["outcome"],
                 order_id=order_id,
-                handoff_reason="Courier delivery issue detected"
+                handoff_reason=courier_check["detail"],
             )
         
         # Delivery evidence is checked regardless of complaint wording.
@@ -1202,6 +1286,7 @@ class EnquiryTools:
         else:
             items = self.repository.items(order_id) if hasattr(self.repository, "items") else []
             scenario = self._evaluate_refund_scenario(query, channel=order.get("channel"), items=items)
+            scenario = self._check_stated_timing(scenario, est_date)
             if scenario is not None:
                 answer = (
                     f"Order {order_id}\n"

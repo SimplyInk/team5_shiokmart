@@ -1527,5 +1527,77 @@
     "must_not_contain": [
       "Demo Snack"
     ]
+  },
+  {
+    "id": "T121",
+    "description": "clause-4-ignores-delivery-days-ago-long-shelf-life-not-eligible",
+    "type": "trap",
+    "query": "order 100208: I received it 2 days ago and the best before is in 3 months, can I return it?",
+    "must_contain": [
+      "Eligibility: ineligible",
+      "do not qualify under clause 4"
+    ],
+    "must_not_contain": [
+      "qualifies under clause 4",
+      "Eligibility: eligible"
+    ]
+  },
+  {
+    "id": "T122",
+    "description": "stated-recent-delivery-does-not-override-june-estimate",
+    "type": "trap",
+    "query": "order 100208: I want to return an unopened item, it was delivered 5 days ago",
+    "must_contain": [
+      "Eligibility: undetermined",
+      "our records estimate delivery on 03/06/2026",
+      "support@shiokmart.sg"
+    ],
+    "must_not_contain": [
+      "qualifies under clause 2",
+      "Eligibility: eligible"
+    ]
+  },
+  {
+    "id": "T123",
+    "description": "lost-claim-courier-shows-status-and-support-contact",
+    "type": "normal",
+    "query": "Can I get a refund for order 100220? the parcel never came",
+    "must_contain": [
+      "Courier Status: LOST_CLAIM",
+      "lost-parcel claim (LOST_CLAIM) for consignment SG1655061608",
+      "support@shiokmart.sg",
+      "courier_manifest_jun2026.csv"
+    ],
+    "must_not_contain": [
+      "Courier Status: Not found",
+      "Details unavailable",
+      "guarantee"
+    ]
+  },
+  {
+    "id": "T124",
+    "description": "frozen-order-expiry-20-days-uses-14-day-limit",
+    "type": "trap",
+    "query": "order 100283: the item expires in 20 days, can I get a refund?",
+    "must_contain": [
+      "Eligibility: ineligible"
+    ],
+    "must_not_contain": [
+      "qualifies under clause 4",
+      "under 30 days for ambient"
+    ]
+  },
+  {
+    "id": "T125",
+    "description": "ambient-order-expiry-20-days-still-qualifies-clause-4",
+    "type": "normal",
+    "query": "order 100208: the item expires in 20 days, can I get a refund?",
+    "must_contain": [
+      "qualifies under clause 4",
+      "under 30 days for ambient"
+    ],
+    "must_not_contain": [
+      "has been approved"
+    ]
   }
 ]
