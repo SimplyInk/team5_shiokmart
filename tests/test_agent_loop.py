@@ -53,6 +53,15 @@ class AgentToolsTests(unittest.TestCase):
         self.assertNotIn("v2 policy says 14-day", data["answer"])
         self.assertNotIn("handoff_reason", data)
 
+    def test_get_refund_policy_evaluates_melted_perishable_scenario(self):
+        raw = self.by_name["get_refund_policy"].invoke({
+            "query": "My chilled durian mochi arrived melted today and I have a photo, can I get a refund?"
+        })
+        data = json.loads(raw)
+        self.assertEqual(data["outcome"], "eligible")
+        self.assertIn("clause 1", data["answer"].lower())
+        self.assertIn("5 to 7 working days", data["answer"].lower())
+
     def test_label_fact_for_an_smx_code_carries_the_alias_note(self):
         """Track B label lookups skip _product_enquiry, so they must add the SMX alias note themselves."""
         from shiokmart.verified_facts import LabelFact, LabelLookup
@@ -117,6 +126,41 @@ class FactCheckerTests(unittest.TestCase):
             "order_id": 100208,
         }]
         res = check_facts("Order 100208 is eligible for a refund. Sources: shiokmart.refunds", ineligible)
+        self.assertFalse(res.passed)
+        self.assertIn("ungrounded eligibility claim", res.unsupported)
+
+    def test_policy_eligible_outcome_authorizes_eligible_claim(self):
+        policy_eligible = [{
+            "outcome": "eligible",
+            "answer": "This qualifies under clause 1 of our returns policy. Sources: Returns policy",
+            "sources": ["Returns policy"],
+            "sku": "",
+            "order_id": None,
+        }]
+        res = check_facts("You are eligible under clause 1 of our returns policy. Sources: Returns policy", policy_eligible)
+        self.assertTrue(res.passed, res.unsupported)
+
+    def test_policy_eligible_does_not_authorize_ineligible_order_claim(self):
+        mixed = [
+            {
+                "outcome": "eligible",
+                "answer": "This qualifies under clause 1 of our returns policy. Sources: Returns policy",
+                "sources": ["Returns policy"],
+                "sku": "",
+                "order_id": None,
+            },
+            {
+                "outcome": "ineligible",
+                "answer": "Order 100208: Eligibility: ineligible. Sources: shiokmart.refunds",
+                "sources": ["shiokmart.refunds"],
+                "sku": "",
+                "order_id": 100208,
+            },
+        ]
+        res = check_facts(
+            "Order 100208 is eligible for a refund. Sources: Returns policy; shiokmart.refunds",
+            mixed,
+        )
         self.assertFalse(res.passed)
         self.assertIn("ungrounded eligibility claim", res.unsupported)
 
@@ -372,3 +416,25 @@ class AgentLoopTests(unittest.TestCase):
         self.assertEqual(fb.count("\n\nSources: "), 1)
         self.assertIn("Demo Snack (SM-1001)", fb)
         self.assertIn("OCR error", fb)
+
+    def test_refund_policy_scenario_passes_fact_check_without_order_id(self):
+        query = "My chilled durian mochi arrived melted today and I have a photo, can I get a refund?"
+        policy = self.tools.sources.policy()
+        policy_source = f"{policy['source']} (sha256 {policy['version']})"
+        responses = [
+            SimpleNamespace(
+                content="",
+                tool_calls=[{"name": "get_refund_policy", "args": {"query": query}, "id": "tc1"}],
+                usage_metadata={"input_tokens": 90, "output_tokens": 20},
+            ),
+            SimpleNamespace(
+                content=f"You are eligible under clause 1 of our returns policy (perishable item arrived melted or damaged, reported within 24 hours with a photo); CS will process it within 5 to 7 working days.\n\nSources: {policy_source}",
+                tool_calls=[],
+                usage_metadata={"input_tokens": 180, "output_tokens": 30},
+            ),
+        ]
+        res, _ = self._run_with_responses(responses)
+        self.assertTrue(res["fact_check_passed"])
+        self.assertEqual(res["tool_name"], "get_refund_policy")
+        self.assertIn("clause 1", res["answer"].lower())
+        self.assertNotIn("What would you like to check?", res["answer"])

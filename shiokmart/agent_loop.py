@@ -33,6 +33,7 @@ AGENT_SYSTEM_PROMPT = """You are ShiokMart CS Assist (read-only product, order a
 
 CONSTRAINTS:
 - Answer ONLY using facts returned by your tool calls in this turn.
+- For any refund or return enquiry without an order ID or refund ID, call get_refund_policy with the customer's question.
 - Never guess or extrapolate; if tools return undetermined, not_found, or conflict, state it plainly.
 - Always cite the sources returned by the tools (e.g., "Sources: ...").
 - Never expose customer names, phone numbers, emails, or internal staff notes.

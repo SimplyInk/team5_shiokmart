@@ -101,6 +101,35 @@ def _check_halal_evidence(draft: str, tool_payloads: list[dict]) -> str | None:
     return "ungrounded halal claim (no verified label source)"
 
 
+def _payload_authorizes_eligibility(payload: dict) -> bool:
+    if str(payload.get("outcome", "")).lower() == "eligible":
+        return True
+    return bool(POSITIVE_ELIGIBLE_CORPUS_RE.search(_norm_ws(str(payload.get("answer", "")))))
+
+
+def _eligibility_claim_grounded(draft: str, tool_payloads: list[dict]) -> bool:
+    """Verify every positive eligibility claim matches an authorizing tool payload for its entity."""
+    cited = set(_cited_sources(draft))
+    for line in re.split(r"[\n!?]+|\.(?=\s|$)", draft):
+        if not ELIGIBLE_CLAIM_RE.search(line):
+            continue
+        oids = ORDER_ID_RE.findall(line)
+        if oids:
+            matching = [p for p in tool_payloads if p.get("order_id") is not None and str(p["order_id"]) in oids]
+        else:
+            orderless = [p for p in tool_payloads if p.get("order_id") is None]
+            matching = orderless if orderless else tool_payloads
+        authorizing = [p for p in matching if _payload_authorizes_eligibility(p)]
+        if not authorizing:
+            return False
+        if cited and not any(
+            cited & {str(s).strip().rstrip(".").lower() for s in p.get("sources", [])}
+            for p in authorizing
+        ):
+            return False
+    return True
+
+
 def _check_entity_scoping(draft: str, tool_payloads: list[dict]) -> list[str]:
     """Validate that amounts, dates, and statuses on a line match that entity's own tool results."""
     by_sku: dict[str, str] = {}
@@ -204,9 +233,9 @@ def check_facts(draft: str, tool_payloads: list[dict]) -> FactCheckResult:
         if dt not in corpus:
             unsupported.append(f"date {dt}")
 
-    # Block claiming positive eligibility when tools returned undetermined/not_found/ineligible.
+    # Block claiming positive eligibility when the matching tool result did not authorize it.
     if ELIGIBLE_CLAIM_RE.search(draft):
-        if not POSITIVE_ELIGIBLE_CORPUS_RE.search(corpus):
+        if not _eligibility_claim_grounded(draft, tool_payloads):
             unsupported.append("ungrounded eligibility claim")
     if APPROVED_CLAIM_RE.search(draft):
         if not re.search(r"\bapproved\b", corpus, re.I):

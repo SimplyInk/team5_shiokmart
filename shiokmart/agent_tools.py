@@ -60,6 +60,10 @@ class GetRefundRecordsArgs(BaseModel):
     query: str = Field(default="", max_length=300, description="Customer complaint or refund question text.")
 
 
+class GetRefundPolicyArgs(BaseModel):
+    query: str = Field(default="", max_length=300, description="Customer refund or return question or scenario.")
+
+
 def _serialize_result(result: ToolResult) -> str:
     payload = asdict(result)
     payload.pop("handoff_reason", None)
@@ -195,11 +199,11 @@ def build_agent_tools(services: EnquiryTools) -> tuple[list[BaseTool], list[dict
         except SourceError as exc:
             return _record_error("get_refund_records", str(exc))
 
-    @tool
-    def get_refund_policy() -> str:
-        """Get the customer-safe returns policy summary and source reference (no internal staff clauses)."""
+    @tool(args_schema=GetRefundPolicyArgs)
+    def get_refund_policy(query: str = "") -> str:
+        """Check the returns policy or evaluate a refund/return scenario (e.g. melted, damaged, unopened, expiry, timing) when no order ID is given."""
         try:
-            res = services.refund_policy_tool()
+            res = services.refund_policy_tool(query=query)
             return _record("get_refund_policy", res)
         except SourceError as exc:
             return _record_error("get_refund_policy", str(exc))
