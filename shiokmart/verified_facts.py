@@ -178,7 +178,7 @@ ALLERGEN_LINES = (("ingredients", "Ingredients"), ("allergens_contains", "Contai
 
 # Allergen terms that mean shellfish on a label or in a question. Kept here until the controlled
 # vocabulary (stage 4 allergen_list) is in the database; see .ai/handoff notes.
-SHELLFISH_TERMS = re.compile(r"\b(?:shellfish|crustaceans?|prawns?|shrimps?|crabs?|lobsters?)\b", re.I)
+SHELLFISH_TERMS = re.compile(r"\b(?:shellfish|crustaceans?|prawns?|shrimps?|crabs?|lobsters?|clams?|mussels?|oysters?|squid|scallops?|molluscs?|mollusks?|cockles?|abalone|octopus|cuttlefish|crayfish|langoustines?)\b", re.I)
 
 
 def _asked_shellfish(asked: str) -> bool:
@@ -271,7 +271,7 @@ def _direct_answer(products: list[tuple[str, str, dict[str, LabelLookup]]], aske
     spice_phrases: list[str] = []
     for _, _, lk in products:
         text = _printed(lk.get("ingredients", LabelLookup()))
-        if re.search(r"\b(?:shrimp|prawn|crustacean|shellfish)\b", text, re.I):
+        if SHELLFISH_TERMS.search(text):
             continue
         for m in re.finditer(r"([\w-]+(?:\s+[\w-]+)?)\s+spices?\b", text, re.I):
             phrase = m.group(0)

@@ -248,6 +248,23 @@ def label_topic(text: str) -> str:
     return found[0] if found else ""
 
 
+# Conversation words stripped from a customer's text before the catalog search. A word here must not be in a
+# catalog product name, or the search loses it: tests/test_shared_filler.py checks this against the live catalog.
+# The exception is "frozen", which one name carries ("Durian Mochi (6pc, frozen)"); the search still finds that
+# product from its other words (tests/test_shared_filler.py).
+QUERY_CHATTER = frozenset("""
+    please can could you tell me about show find product products and so also then but in any have many pls wat
+    status today available sgd kg g price cost how much does what is are the of a an label ingredient ingredients
+    weight storage for information on buy its it this that when expiry expire expires expired best before halal
+    muis certified store should i vegan vegans vegetarian vegetarians suitable stock warehouse inventory qoh
+    review reviews rating ratings complaint complaints customer customers say do thinking order ordering party
+    next month ah lah sia if get one check properly got to date or just checking kid son my allergic allergy
+    frozen chilled refrigerated ambient
+""".split())
+QUERY_CHATTER_RE = re.compile(
+    r"\b(?:" + "|".join(sorted(map(re.escape, QUERY_CHATTER), key=len, reverse=True)) + r")\b", re.I)
+
+
 def product_query(text: str, strip_sku: bool = False) -> str:
     """Reduce a question to just the product name (or SKU) to search for."""
     if strip_sku:
@@ -257,22 +274,11 @@ def product_query(text: str, strip_sku: bool = False) -> str:
         if sku:
             return sku[0].upper()
     text = re.sub(r"\b(what|that|it|there|where|how|who)['\u2019]s\b", r"\1", text, flags=re.I)
-    # A weight ("340g") and a storage word ("frozen") are not in the catalog name; the search needs the name only.
+    # A weight ("340g") is not in the catalog name; the search needs the name only.
     text = re.sub(r"\b\d+(?:\.\d+)?\s?(?:g|kg|ml|l)\b", " ", text, flags=re.I)
     # The allergen the customer asks about ("is there peanut") is not part of the product name.
     text = ALLERGEN_ASKED.sub(" ", text)
-    cleaned = re.sub(
-        r"\b(?:please|can|could|you|tell|me|about|show|find|product|products|"
-        r"and|so|also|then|but|in|any|have|many|pls|wat|status|today|available|sgd|kg|g|"
-        r"price|cost|how|much|does|what|is|are|the|of|a|an|label|"
-        r"ingredients?|weight|storage|for|information|on|buy|its|it|this|that|"
-        r"when|expiry|expires?|expired|best|before|halal|muis|certified|store|should|i|"
-        r"vegans?|vegetarians?|suitable|"
-        r"stock|warehouse|inventory|qoh|reviews?|ratings?|complaints?|customers?|say|do|"
-        r"thinking|order|ordering|party|next|month|ah|lah|sia|if|get|one|check|properly|got|to|date|"
-        r"frozen|chilled|refrigerated|or|just|checking|"
-        r"kid|son|my|allergic|allergy)\b", " ", text, flags=re.I
-    )
+    cleaned = QUERY_CHATTER_RE.sub(" ", text)
     words = re.findall(r"[\w'-]+(?:\.[\w'-]+)*", cleaned)
     return " ".join(w for w in words if w.lower() not in SHARED_FILLER)[:160]
 

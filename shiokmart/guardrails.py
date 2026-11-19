@@ -140,7 +140,7 @@ def redact(text: str) -> str:
 # The allergen a customer asks about ("contain shellfish", "nut-free") is not part of a product
 # name, but an allergen word at the start of a name ("prawn crackers") is, so strip only the first kind.
 _ALLERGEN = (r"(?:peanuts?|nuts?|tree\s+nuts?|shellfish|crustaceans?|sesame|gluten|wheat|soy|milk|eggs?|"
-             r"fish|prawns?|shrimps?|crabs?|lobsters?|dairy|lactose)")
+             r"fish|prawns?|shrimps?|crabs?|lobsters?|clams?|mussels?|oysters?|squid|scallops?|molluscs?|mollusks?|cockles?|abalone|octopus|cuttlefish|crayfish|langoustines?|dairy|lactose)")
 _ALLERGEN_LIST = rf"{_ALLERGEN}(?:\s*(?:,|and|or)\s*{_ALLERGEN})*"
 ALLERGEN_ASKED = re.compile(
     rf"\b(?:contains?|containing|have|has|got|with|allergic\s+to|allergy\s+to|free\s+from|traces?\s+of|any|(?:is|are)\s+there)"

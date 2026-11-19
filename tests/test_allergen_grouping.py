@@ -127,3 +127,34 @@ class SpicePhraseIsQuoted(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MolluscsCountAsShellfish(unittest.TestCase):
+    """Clams, mussels and the like are shellfish to a customer, even when the label or question uses their own name."""
+
+    def test_clam_on_the_label_is_listed_under_contains_for_a_shellfish_question(self):
+        text, _ = group_allergen_answers([
+            _product("SM-9010", "Seafood Chowder Base", "C1001", "label_SM-9010.jpg", "clams"),
+        ], asked="does it have shellfish?")
+        self.assertTrue(text.startswith("The label lists shellfish under Contains for: Seafood Chowder Base (SM-9010)"),
+                        text)
+
+    def test_clams_in_the_question_is_echoed_back(self):
+        text, _ = group_allergen_answers([
+            _product("SM-9010", "Seafood Chowder Base", "C1001", "label_SM-9010.jpg", "clams"),
+        ], asked="is there clams in the chowder base?")
+        self.assertTrue(text.startswith("The label lists clams under Contains for"), text)
+
+    def test_no_shellfish_claim_when_the_label_only_says_mussels_in_may_contain(self):
+        text, _ = group_allergen_answers([
+            _product("SM-9011", "Otah B", "C1002", "label_SM-9011.jpg", "fish", may="mussels and sesame."),
+        ], asked="does it have shellfish?")
+        self.assertTrue(text.startswith("The label lists shellfish only under May contain for: Otah B (SM-9011)"),
+                        text)
+        self.assertNotIn("None of these labels", text)
+
+
+class ChatterIsNotProductName(unittest.TestCase):
+    def test_a_product_word_is_kept_in_the_search(self):
+        from shiokmart.backend import product_query
+        self.assertEqual(product_query("what is the expiry date of the granola"), "granola")
