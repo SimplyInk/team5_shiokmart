@@ -291,7 +291,7 @@ class ConversationEvals(unittest.TestCase):
         self.setUp()
         self.assertIn(self.turn("Is SM-1001 halal?")["outcome"], {"found", "undetermined"})
         ice_cream = self.turn("How much is ice cream?")
-        self.assertIn("No catalog match", ice_cream["answer"])
+        self.assertIn("couldn't find that product", ice_cream["answer"])
         self.assertNotIn("SGD 3.50", ice_cream["answer"])
 
     def test_d1b_compound_topics_answers_both(self):
@@ -421,12 +421,12 @@ class ConversationEvals(unittest.TestCase):
         result = self.turn("What is the price of SM-1001 and SM-9999?")
         self.assertEqual(result["outcome"], "undetermined")
         self.assertIn("SM-1001", result["answer"])
-        self.assertIn("SM-9999: No catalog match", result["answer"])
+        self.assertIn("SM-9999: I couldn't find that product", result["answer"])
 
     def test_d1c_first_product_not_found_does_not_drop_the_others(self):
         result = self.turn("What is the price of SM-9999 and SM-1001?")
         self.assertEqual(result["outcome"], "undetermined")
-        self.assertIn("SM-9999: No catalog match", result["answer"])
+        self.assertIn("SM-9999: I couldn't find that product", result["answer"])
         self.assertIn("Demo Snack (SM-1001)", result["answer"])
 
     def test_d1c_three_skus_plus_a_name_stay_within_the_cap(self):

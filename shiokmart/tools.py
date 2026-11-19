@@ -301,7 +301,7 @@ class EnquiryTools:
                                   "Please check the batch number or ask our staff.", ["verified_facts"])
             products = [row for sku in skus for row in self.repository.products(sku)]
         if not products:
-            return ToolResult("not_found", "No catalog match. Please check the product name or SKU.",
+            return ToolResult("not_found", "I couldn't find that product in our catalogue. Could you try the full product name, or its SKU code (it starts with SM-)?",
                               ["shiokmart.catalog"])
         candidates = [{"sku": row["sku"], "name": output_guard(row["product_name"])}
                       for row in products]
