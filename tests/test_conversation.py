@@ -537,7 +537,8 @@ class ConversationEvals(unittest.TestCase):
                         self.config = {"configurable": {"thread_id": str(uuid.uuid4())}}
                         result = self.turn(question)
                         self.assertNotIn(result["outcome"], {"refused", "handoff"})
-                expected_calls = 4 if routing == "true" else 0
+                # Halal and allergy product questions are now answered by code (no LLM parse), so fewer calls.
+                expected_calls = 3 if routing == "true" else 0
                 self.assertEqual(mock_parse.call_count, expected_calls)
 
     def test_e7_intent_prompt_includes_expanded_topics(self):

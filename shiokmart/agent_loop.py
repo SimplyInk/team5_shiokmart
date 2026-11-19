@@ -141,7 +141,8 @@ def _aggregate_metadata(call_log: list[dict]) -> dict[str, Any]:
     sources = list(dict.fromkeys(s for c in call_log for s in c["result"].sources))
     missing_fields = list(dict.fromkeys(m for c in call_log for m in c["result"].missing_fields))
     image_sku = next((c["result"].image_sku for c in reversed(call_log) if c["result"].image_sku), "")
-    image_skus = next((c["result"].image_skus for c in reversed(call_log) if c["result"].image_skus), [])
+    # Every product whose label was read in this turn, so staff see each photo (not only the last one).
+    image_skus = _photo_skus(call_log)
     order_id = next((c["result"].order_id for c in reversed(call_log) if c["result"].order_id is not None), None)
     return {
         "outcome": outcome,
@@ -173,6 +174,14 @@ def _strip_sources_footer(text: str) -> str:
     marker = "\n\nSources: "
     idx = text.find(marker)
     return text[:idx].rstrip() if idx >= 0 else text.rstrip()
+
+
+def _photo_skus(call_log: list[dict]) -> list[str]:
+    """Every label photo read in this turn, in order, each once (staff preview)."""
+    return list(dict.fromkeys(
+        sku for c in call_log
+        for sku in ([c["result"].image_sku] if c["result"].image_sku else []) + list(c["result"].image_skus)
+    ))
 
 
 def _fallback_answer(call_log: list[dict]) -> tuple[str, dict[str, Any]]:
@@ -393,6 +402,7 @@ def run_agent_turn(
                 "handoff_reason": meta["handoff_reason"],
                 "order_id": new_oid,
                 "image_sku": meta["image_sku"],
+                "image_skus": meta["image_skus"],
             },
         }
     except OpenAIError as exc:

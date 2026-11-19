@@ -185,6 +185,12 @@ def _asked_shellfish(asked: str) -> bool:
     return bool(SHELLFISH_TERMS.search(asked or ""))
 
 
+def _asked_term(asked: str) -> str:
+    """The shellfish word the customer used (shrimp, prawn, shellfish...), so the reply echoes their question."""
+    m = SHELLFISH_TERMS.search(asked or "")
+    return m.group(0).lower() if m else "shellfish"
+
+
 def group_allergen_answers(products: list[tuple[str, str, dict[str, LabelLookup]]],
                            asked: str = "") -> tuple[str, list[str]]:
     """Answer one plain allergy question for several products, without repeating identical label lines.
@@ -238,6 +244,7 @@ def _direct_answer(products: list[tuple[str, str, dict[str, LabelLookup]]], aske
     if not products:
         return ""
     lines: list[str] = []
+    term = _asked_term(asked)
     if _asked_shellfish(asked):
         contains = [(sku, name) for sku, name, lk in products
                     if SHELLFISH_TERMS.search(_printed(lk.get("allergens_contains", LabelLookup())))]
@@ -246,13 +253,13 @@ def _direct_answer(products: list[tuple[str, str, dict[str, LabelLookup]]], aske
         unreadable = [name for sku, name, lk in products
                       if any(not lk.get(c, LabelLookup()).facts for c, _ in ALLERGEN_LINES)]
         if contains:
-            lines.append("The label lists shellfish or prawn under Contains for: "
+            lines.append(f"The label lists {term} under Contains for: "
                          + ", ".join(f"{n} ({k})" for k, n in contains) + ".")
         elif may:
-            lines.append("The label lists shellfish or prawn only under May contain for: "
+            lines.append(f"The label lists {term} only under May contain for: "
                          + ", ".join(f"{n} ({k})" for k, n in may) + ".")
         else:
-            lines.append("None of these labels lists shellfish or prawn under Contains or May contain.")
+            lines.append(f"None of these labels lists {term} under Contains or May contain.")
         if unreadable:
             lines.append("Some labels could not be read in full: " + ", ".join(unreadable) + ".")
     else:
@@ -260,14 +267,50 @@ def _direct_answer(products: list[tuple[str, str, dict[str, LabelLookup]]], aske
         if len(contains) == 1 and "" not in contains:
             lines.append(f"The label lists {next(iter(contains))} under Contains.")
     # An ingredient given only as "spices" does not say what it contains; say so instead of guessing.
-    spices = any(re.search(r"\bspices?\b", _printed(lk.get("ingredients", LabelLookup())), re.I)
-                 and not re.search(r"\b(?:shrimp|prawn|crustacean|shellfish)\b",
-                                   _printed(lk.get("ingredients", LabelLookup())), re.I)
-                 for _, _, lk in products)
-    if spices and _asked_shellfish(asked):
-        lines.append("An ingredient is listed only as 'spices' and is not broken down on the label, "
-                     "so the label does not tell me whether those spices contain shellfish or prawn.")
+    # Quote the printed phrase ("rempah spices") from the label, not a fixed word, so the customer can match it to the pack.
+    spice_phrases: list[str] = []
+    for _, _, lk in products:
+        text = _printed(lk.get("ingredients", LabelLookup()))
+        if re.search(r"\b(?:shrimp|prawn|crustacean|shellfish)\b", text, re.I):
+            continue
+        for m in re.finditer(r"([\w-]+(?:\s+[\w-]+)?)\s+spices?\b", text, re.I):
+            phrase = m.group(0)
+            if phrase.lower() not in [p.lower() for p in spice_phrases]:
+                spice_phrases.append(phrase)
+    if spice_phrases and _asked_shellfish(asked):
+        quoted = " and ".join(f"'{p}'" for p in spice_phrases)
+        lines.append(f"The label lists {quoted} as an ingredient without saying what those spices contain, "
+                     f"so the label does not tell me whether they contain {term}.")
     return " ".join(lines)
+
+
+HALAL_LEAD = {
+    "CERTIFIED": "is halal certified (MUIS mark on the label)",
+    "NOT_CERTIFIED": "is not certified, according to its label",
+    "NON_HALAL": "is non-halal, according to its label",
+    "NONE": "has no halal mark or statement on its label, so its label does not say it is halal",
+}
+
+
+def group_halal_answer(products: list[tuple[str, str, LabelLookup]]) -> tuple[str, list[str]]:
+    """Answer a halal question for several products: the answer first, from each label's own words (point 1, 5).
+
+    'No halal mark' is not the same as 'non-halal': the label's words are quoted, and nothing is inferred.
+    Pure: no database, no model.
+    """
+    lines: list[str] = []
+    sources: list[str] = []
+    for sku, name, lookup in products:
+        if not lookup.facts:
+            lines.append(f"- {name} ({sku}): no verified halal fact for this product. Please ask our staff.")
+            continue
+        for fact in lookup.facts:
+            status = HALAL_LEAD.get(fact.value, f"label says: {fact.raw or fact.value}")
+            lines.append(f"- {name} ({sku}), batch {fact.batch}, read from {fact.photo_file}: it {status}.")
+            sources.append(_citation(fact))
+    answer = "Halal status, from each product's label:\n" + "\n".join(lines)
+    answer += "\nThe label is the only source for this. Please check the pack you received, as batches change."
+    return answer, list(dict.fromkeys(sources))
 
 
 def _citation(fact: LabelFact) -> str:

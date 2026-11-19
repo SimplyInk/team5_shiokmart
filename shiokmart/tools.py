@@ -11,8 +11,11 @@ from shiokmart.config import settings
 from shiokmart.data import CommerceRepository, LocalSources, SourceError
 from shiokmart.guardrails import output_guard, SUPPORT_CONTACT
 from shiokmart.verified_facts import (ALLERGEN_LINES, VerifiedFactsReader, filter_lookup,
-                                      group_allergen_answers, render_lookup)
+                                      group_allergen_answers, group_halal_answer, render_lookup)
 
+# A halal question that also asks about something else keeps the list, so the other topic is not dropped.
+OTHER_TOPIC = re.compile(r"\b(stor\w*|expir\w*|best\s*before|ingredient\w*|weight|price|how\s+much|label|"
+                         r"allerg\w*|vegan|vegetarian|nuts?|contain\w*)\b", re.I)
 ORDER_STATUSES = {"DELIVERED", "CANCELLED", "REFUND", "REFUNDED", "PARTIAL_REFUND",
                   "PENDING", "SHIPPED", "PROCESSING"}
 REFUND_STATUSES = {"APPROVED", "REJECTED", "PENDING"}
@@ -302,6 +305,12 @@ class EnquiryTools:
                               ["shiokmart.catalog"])
         candidates = [{"sku": row["sku"], "name": output_guard(row["product_name"])}
                       for row in products]
+        if len(products) > 1 and read_label == "halal" and not OTHER_TOPIC.search(customer_text or ""):
+            # Several products match a halal question: answer each label, with the answer first (no pick list).
+            grouped = [(row["sku"], output_guard(row["product_name"]), self.facts.lookup(row["sku"], "halal"))
+                       for row in products]
+            answer, cited = group_halal_answer(grouped)
+            return ToolResult("found", answer, cited, image_skus=[row["sku"] for row in products])
         if len(products) > 1 and read_label == "allergens":
             # A plain allergy question that matches several products: give every product's label lines at
             # once, with identical lines shown once (founder reply, 17 Nov, point 5). No pick list.

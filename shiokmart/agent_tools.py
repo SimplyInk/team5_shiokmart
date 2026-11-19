@@ -143,6 +143,8 @@ def build_agent_tools(services: EnquiryTools) -> tuple[list[BaseTool], list[dict
             note = alias_note(row)  # these calls skip _product_enquiry, so add the SMX alias note here
             if note and note not in res.answer:
                 res.answer += f"\n{note}"
+            if res.outcome == "found" and not res.image_sku:
+                res.image_sku = row["sku"]  # the label photo this answer was read from (staff preview)
             return _record("get_label_fact", res)
         except SourceError as exc:
             return _record_error("get_label_fact", str(exc))

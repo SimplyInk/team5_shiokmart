@@ -15,6 +15,8 @@ SHARED_FILLER = frozenset({
     "got", "anot", "only", "my", "kid", "son", "daughter", "me", "i", "im",
     # allergy words that are not part of a product name
     "safe", "allergic", "allergy",
+    # greetings and halal wording that is a question, not a product name ("got pork or not")
+    "hi", "hello", "not", "pork", "halal",
     # question glue
     "have", "has", "does", "do", "is", "in", "it", "the", "a", "contain", "contains",
 })

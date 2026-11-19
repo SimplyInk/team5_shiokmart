@@ -20,5 +20,16 @@ class StaffPhotos(unittest.TestCase):
         self.assertEqual(res.render().count("label_SM-1032.jpg"), 1)
 
 
+class AgentPhotos(unittest.TestCase):
+    def test_every_label_read_in_an_agent_turn_is_listed(self):
+        from shiokmart.agent_loop import _photo_skus
+        calls = [
+            {"tool": "get_label_fact", "result": ToolResult("found", "a", image_sku="SM-1032"), "payload": {}},
+            {"tool": "get_label_fact", "result": ToolResult("found", "b", image_sku="SM-1056"), "payload": {}},
+            {"tool": "get_label_fact", "result": ToolResult("found", "c", image_sku="SM-1032"), "payload": {}},
+        ]
+        self.assertEqual(_photo_skus(calls), ["SM-1032", "SM-1056"])
+
+
 if __name__ == "__main__":
     unittest.main()

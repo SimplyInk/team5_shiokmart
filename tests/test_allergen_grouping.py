@@ -69,19 +69,19 @@ class DirectAnswerFirst(unittest.TestCase):
         text, _ = group_allergen_answers([
             _product("SM-1003", "Otah A", "D5389", "label_SM-1003.jpg", "fish"),
         ], asked="Does the Otah Fish Crackers have shellfish in it? My kid is allergic to prawns")
-        self.assertTrue(text.startswith("None of these labels lists shellfish or prawn"))
+        self.assertTrue(text.startswith("None of these labels lists shellfish under Contains or May contain."))
 
     def test_shellfish_listed_under_contains_is_said_plainly(self):
         text, _ = group_allergen_answers([
             _product("SM-1009", "Assam Laksa Paste", "B2134", "label_SM-1009.jpg", "crustacean"),
         ], asked="is there prawn in the Assam laksa paste?")
-        self.assertTrue(text.startswith("The label lists shellfish or prawn under Contains for: Assam Laksa Paste (SM-1009)"))
+        self.assertTrue(text.startswith("The label lists prawn under Contains for: Assam Laksa Paste (SM-1009)"))
 
     def test_spices_are_not_guessed_and_the_limit_is_stated(self):
         p = _product("SM-1003", "Otah A", "D5389", "label_SM-1003.jpg", "fish")
         p[2]["ingredients"] = LabelLookup(facts=[_fact("D5389", "Fish paste, rempah spices", "label_SM-1003.jpg")])
         text, _ = group_allergen_answers([p], asked="does it have shellfish?")
-        self.assertIn("not broken down on the label", text)
+        self.assertIn("without saying what those spices contain", text)
         self.assertNotIn("shrimp", text.lower())
 
     def test_non_shellfish_question_gets_no_shellfish_lead(self):
@@ -99,6 +99,30 @@ class DisclaimerHasSupportHours(unittest.TestCase):
         note = suitability_note(datetime(2026, 11, 19, 10, 0, tzinfo=ZoneInfo("Asia/Singapore")))
         self.assertIn("support@shiokmart.sg", note)
         self.assertIn("Monday to Saturday, 9am to 6pm, closed on public holidays", note)
+
+
+class EchoesTheWordAsked(unittest.TestCase):
+    def test_shrimp_question_gets_shrimp_back(self):
+        text, _ = group_allergen_answers([
+            _product("SM-1003", "Otah A", "D5389", "label_SM-1003.jpg", "fish"),
+        ], asked="Does the Otah Fish Crackers have shrimp in it?")
+        self.assertTrue(text.startswith("None of these labels lists shrimp under Contains or May contain."))
+        self.assertNotIn("prawn", text.split("\n")[0])
+
+
+class SpicePhraseIsQuoted(unittest.TestCase):
+    def test_the_printed_phrase_is_quoted_not_a_fixed_word(self):
+        p = _product("SM-1003", "Otah A", "D5389", "label_SM-1003.jpg", "fish")
+        p[2]["ingredients"] = LabelLookup(facts=[_fact("D5389", "Fish paste (mackerel), rempah spices", "label_SM-1003.jpg")])
+        text, _ = group_allergen_answers([p], asked="does it have shrimp?")
+        self.assertIn("'rempah spices'", text)
+        self.assertNotIn("listed only as", text)
+
+    def test_a_different_spice_term_is_quoted_as_printed(self):
+        p = _product("SM-9", "Other", "Z1", "label_SM-9.jpg", "fish")
+        p[2]["ingredients"] = LabelLookup(facts=[_fact("Z1", "Chilli paste, curry spices", "label_SM-9.jpg")])
+        text, _ = group_allergen_answers([p], asked="does it have prawn?")
+        self.assertIn("'curry spices'", text)
 
 
 if __name__ == "__main__":

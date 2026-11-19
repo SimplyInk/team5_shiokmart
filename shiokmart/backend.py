@@ -723,7 +723,8 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
             return "respond"
         # A plain allergy question about a product is answered from the label by code, in both modes
         # (founder reply, 17 Nov, point 5). The agent and the LLM never write allergy answers.
-        if state.get("read_label") == "allergens" and state.get("intent") == "product" and state.get("product_query"):
+        if (state.get("read_label") in ("allergens", "halal") and state.get("intent") == "product"
+                and state.get("product_query") and not state.get("followup_topics")):
             return "retrieve"
         if agent_loop_enabled() and not state.get("customer_confirmation"):
             return "agent"
