@@ -27,9 +27,11 @@ from shiokmart.config import settings
 from shiokmart.data import SourceError
 from shiokmart.guardrails import (ALLERGEN_WORD, CLAIM_FREE, CONTAINS, FREE_SEARCH, HANDOFF_COMPLAINT,
                                   JUDGEMENT, NO_ALLERGEN_SEARCH, SEARCH_WORDS, SKU_IN_TEXT,
-                                  SUITABILITY_NOTE, allergy_question, allergy_residual, input_guard,
+                                  ALLERGEN_ASKED, allergy_question, allergy_residual, input_guard,
                                   output_guard, redact)
 from shiokmart.intent import enabled, parse_intent
+from shiokmart.support_hours import suitability_note
+from shiokmart.filler import SHARED_FILLER
 from shiokmart.tools import EnquiryTools, ToolResult
 
 
@@ -47,6 +49,7 @@ class ChatState(TypedDict, total=False):
     followup_topics: list[str]  # further topics from a compound question (D1b)
     more_products: list[str]  # further SKUs named in the same question, each answered in its own block
     allergy_note: bool  # the customer asked if a product is safe for them (A4)
+    handoff_category: str  # staff reason for a hand-off: allergy_unclear, symptom, complaint, bundle, delivery
     tool_result: dict[str, Any]
     answer: str
     outcome: str
@@ -247,6 +250,23 @@ def label_topic(text: str) -> str:
     return found[0] if found else ""
 
 
+# Conversation words stripped from a customer's text before the catalog search. A word here must not be in a
+# catalog product name, or the search loses it: tests/test_shared_filler.py checks this against the live catalog.
+# The exception is "frozen", which one name carries ("Durian Mochi (6pc, frozen)"); the search still finds that
+# product from its other words (tests/test_shared_filler.py).
+QUERY_CHATTER = frozenset("""
+    please can could you tell me about show find product products and so also then but in any have many pls wat
+    status today available sgd kg g price cost how much does what is are the of a an label ingredient ingredients
+    weight storage for information on buy its it this that when expiry expire expires expired best before halal
+    muis certified store should i vegan vegans vegetarian vegetarians suitable stock warehouse inventory qoh
+    review reviews rating ratings complaint complaints customer customers say do thinking order ordering party
+    next month ah lah sia if get one check properly got to date or just checking kid son my allergic allergy
+    frozen chilled refrigerated ambient plz thx lor leh planning want wanting carefully properly thinking
+""".split())
+QUERY_CHATTER_RE = re.compile(
+    r"\b(?:" + "|".join(sorted(map(re.escape, QUERY_CHATTER), key=len, reverse=True)) + r")\b", re.I)
+
+
 def product_query(text: str, strip_sku: bool = False) -> str:
     """Reduce a question to just the product name (or SKU) to search for."""
     if strip_sku:
@@ -257,17 +277,13 @@ def product_query(text: str, strip_sku: bool = False) -> str:
             return sku[0].upper()
     text = re.sub(r"\b(what|that|it|there|where|how|who)['\u2019]s\b", r"\1", text, flags=re.I)
     text = re.sub(r"\b(?:expiry|best\s+before)\s+date\b|\bnext\s+(?:month|week)\b", " ", text, flags=re.I)
-    cleaned = re.sub(
-        r"\b(?:please|can|could|you|tell|me|about|show|find|product|products|"
-        r"and|or|so|also|then|but|in|any|have|many|pls|plz|thx|wat|ah|lah|lor|leh|status|today|available|sgd|kg|g|"
-        r"price|cost|how|much|does|what|is|are|the|of|a|an|label|"
-        r"ingredients?|weight|storage|for|information|on|buy|its|it|this|that|"
-        r"when|expiry|expires?|expired|best|before|halal|muis|certified|store|should|i|"
-        r"vegans?|vegetarians?|suitable|thinking|planning|want(?:ing)?|to|order|party|properly|carefully|"
-        r"frozen|chilled|ambient|refrigerated|"
-        r"stock|warehouse|inventory|qoh|reviews?|ratings?|complaints?|customers?|say|do)\b", " ", text, flags=re.I
-    )
-    return " ".join(re.findall(r"[\w'-]+(?:\.[\w'-]+)*", cleaned))[:160]
+    # A weight ("340g") is not in the catalog name; the search needs the name only.
+    text = re.sub(r"\b\d+(?:\.\d+)?\s?(?:g|kg|ml|l)\b", " ", text, flags=re.I)
+    # The allergen the customer asks about ("is there peanut") is not part of the product name.
+    text = ALLERGEN_ASKED.sub(" ", text)
+    cleaned = QUERY_CHATTER_RE.sub(" ", text)
+    words = re.findall(r"[\w'-]+(?:\.[\w'-]+)*", cleaned)
+    return " ".join(w for w in words if w.lower() not in SHARED_FILLER)[:160]
 
 
 REFUND_STATUS_QUESTION = re.compile(r"\brefund\s+status\b|\bstatus\s+of\s+(?:my\s+|the\s+)?refund\b", re.I)
@@ -283,6 +299,7 @@ ORDER_CUES = re.compile(r"\b(order\w*|deliver\w*|courier|shipment|tracking|consi
 PRE_PURCHASE_ORDER = re.compile(
     r"\b(?:thinking|planning|plan|want(?:ing)?|looking|hoping|like|would\s+like|need|going)\s+to\s+order\b"
     r"|\b(?:can|could|may|should)\s+i\s+order\b"
+    r"|\bif\s+i\s+order\b|\border(?:ing)?\s+(?:the|a|an|some|from)\b"
     r"|\bbefore\s+(?:i\s+)?order(?:ing)?\b",
     re.I,
 )
@@ -307,6 +324,21 @@ def has_in_scope_cue(text: str) -> bool:
     )
 
 
+# Words a customer adds to an allergy question that are not part of a product name.
+ALLERGY_FILLER = SHARED_FILLER  # one list for the hand-off check and the product search (shiokmart/filler.py)
+
+
+def _guard_handoff_category(answer: str) -> str:
+    """Staff reason for a hand-off from input_guard: symptom (reaction), bundle, or complaint."""
+    if answer.startswith("If anyone is unwell"):
+        return "symptom"
+    if answer.startswith("Bundle enquiries"):
+        return "bundle"
+    if answer.startswith("Delivered-but-not-received"):
+        return "delivery"
+    return "complaint"
+
+
 def route(state: ChatState, catalog_lookup: Callable[[str], list[dict[str, Any]]] | None = None) -> dict[str, Any]:
     """Decide what the customer is asking, in plain code (regex), before any lookup.
     Order: guardrails -> order/refund -> date enquiry -> multi-SKU -> product pick -> follow-up -> product name."""
@@ -323,17 +355,21 @@ def route(state: ChatState, catalog_lookup: Callable[[str], list[dict[str, Any]]
     if blocked:
         outcome, answer = blocked
         return {**common, "answer": answer, "outcome": outcome,
-                "handoff_reason": answer if outcome == "handoff" else ""}
+                "handoff_reason": answer if outcome == "handoff" else "",
+                "handoff_category": _guard_handoff_category(answer) if outcome == "handoff" else ""}
     if not text:
         return {**common, "outcome": "clarification", "answer": "Please enter an enquiry."}
     # 1b. An allergy question is answered from the label only when every word is expected
     # vocabulary and the rest is a product name. Anything else is a person telling us something,
     # and goes to staff (A4, review of #44).
     kind = allergy_question(text)
-    residual = allergy_residual(text) if kind else []
+    # Filler words ("pls", "got", "properly") are not part of a product name. Removing them lets a plain
+    # question reach the label answer (founder reply, 17 Nov, point 5); reactions and bundles never get here.
+    residual = [w for w in allergy_residual(text) if w not in ALLERGY_FILLER] if kind else []
     sku_given = SKU_IN_TEXT.search(text)
     if kind:
-        handoff = {**common, "answer": HANDOFF_COMPLAINT, "outcome": "handoff", "handoff_reason": HANDOFF_COMPLAINT}
+        handoff = {**common, "answer": HANDOFF_COMPLAINT, "outcome": "handoff", "handoff_reason": HANDOFF_COMPLAINT,
+                   "intent": "allergy", "handoff_category": "allergy_unclear"}
         if residual and sku_given:
             return handoff
         if (FREE_SEARCH.search(text) and SEARCH_WORDS.search(text) and not sku_given
@@ -502,11 +538,13 @@ def record_trace(config: RunnableConfig, state: ChatState) -> None:
             "sources": tool_result.get("sources", []),
             "missing_fields": tool_result.get("missing_fields", []),
             "handoff_reason": state.get("handoff_reason", ""),
+            "handoff_category": state.get("handoff_category", ""),
             "order_id": tool_result.get("order_id"),
             "customer_name": tool_result.get("customer_name"),
             "customer_phone": tool_result.get("customer_phone"),
             "customer_email": tool_result.get("customer_email"),
             "image_sku": tool_result.get("image_sku", ""),
+            "image_skus": tool_result.get("image_skus", []),
             "review_mode": review_mode,
         }
         trace_payload = json.dumps(
@@ -662,7 +700,7 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
             result = answer_more_products(services, state, result, extra_skus, state.get("product_query", ""))
         if (intent == "product" and state.get("allergy_note")
                 and result.outcome in {"found", "undetermined"}):
-            result = replace(result, answer=f"{result.answer}\n\n{SUITABILITY_NOTE}")
+            result = replace(result, answer=f"{result.answer}\n\n{suitability_note()}")
         answer = result.render()
         updates: dict[str, Any] = {
             "tool_result": asdict(result), "answer": answer,
@@ -721,6 +759,11 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
     def next_step(state: ChatState) -> str:
         if state.get("answer"):
             return "respond"
+        # A plain allergy question about a product is answered from the label by code, in both modes
+        # (founder reply, 17 Nov, point 5). The agent and the LLM never write allergy answers.
+        if (state.get("read_label") in ("allergens", "halal") and state.get("intent") == "product"
+                and state.get("product_query") and not state.get("followup_topics")):
+            return "retrieve"
         if agent_loop_enabled() and not state.get("customer_confirmation"):
             return "agent"
         if (enabled() and state.get("intent") == "product"

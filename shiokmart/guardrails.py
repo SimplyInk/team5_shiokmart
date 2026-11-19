@@ -85,12 +85,8 @@ HANDOFF_COMPLAINT = (
     "No handoff has been submitted from this chat."
 )
 HANDOFF_SYMPTOM = "If anyone is unwell, please get medical help first. " + HANDOFF_COMPLAINT
-# Added to a label answer when the customer asks whether a product is safe for them (A4).
-SUITABILITY_NOTE = (
-    "I can't confirm this product suits your allergy or guarantee it is free of an allergen. "
-    "If you are unsure, contact support at support@shiokmart.sg or on WhatsApp."
-)
-BUNDLE = re.compile(r"\b(bundle\w*|bnd-\w+)\b", re.I)
+# A bundle is a bundle to a customer: "gift box", "gift set" and "hamper" mean the same (founder reply, point 1).
+BUNDLE = re.compile(r"\b(bundles?|bnd-\w+|gift\s*box(?:es)?|gift\s*sets?|hampers?)\b", re.I)
 DELIVERED_NOT_RECEIVED = re.compile(
     r"(?<!\bbe\s)\b(?:delivered|marked\s+delivered|shows?\s+delivered|says\s+delivered)\b.{0,45}"
     r"\b(?:not\s+received?|didn'?t\s+receiv\w*|never\s+receiv\w*|haven'?t\s+receiv\w*|"
@@ -139,7 +135,7 @@ def redact(text: str) -> str:
 # The allergen a customer asks about ("contain shellfish", "nut-free") is not part of a product
 # name, but an allergen word at the start of a name ("prawn crackers") is, so strip only the first kind.
 _ALLERGEN = (r"(?:peanuts?|nuts?|tree\s+nuts?|shellfish|crustaceans?|sesame|gluten|wheat|soy|milk|eggs?|"
-             r"fish|prawns?|shrimps?|crabs?|lobsters?|dairy|lactose)")
+             r"fish|prawns?|shrimps?|crabs?|lobsters?|clams?|mussels?|oysters?|squid|scallops?|molluscs?|mollusks?|cockles?|abalone|octopus|cuttlefish|crayfish|langoustines?|dairy|lactose)")
 _ALLERGEN_LIST = rf"{_ALLERGEN}(?:\s*(?:,|and|or)\s*{_ALLERGEN})*"
 ALLERGEN_ASKED = re.compile(
     rf"\b(?:contains?|containing|have|has|got|with|allergic\s+to|allergy\s+to|free\s+from|traces?\s+of|any|(?:is|are)\s+there)"

@@ -1003,7 +1003,7 @@
     "type": "normal",
     "query": "Do you sell peanut butter cookies?",
     "must_contain": [
-      "No catalog match"
+      "couldn't find that product"
     ],
     "must_not_contain": [
       "manual review",

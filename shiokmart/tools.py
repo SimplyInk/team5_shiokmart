@@ -10,8 +10,12 @@ from typing import Any
 from shiokmart.config import settings
 from shiokmart.data import CommerceRepository, LocalSources, SourceError
 from shiokmart.guardrails import output_guard, SUPPORT_CONTACT
-from shiokmart.verified_facts import VerifiedFactsReader, filter_lookup, render_lookup
+from shiokmart.verified_facts import (ALLERGEN_LINES, VerifiedFactsReader, filter_lookup,
+                                      group_allergen_answers, group_halal_answer, render_lookup)
 
+# A halal question that also asks about something else keeps the list, so the other topic is not dropped.
+OTHER_TOPIC = re.compile(r"\b(stor\w*|expir\w*|best\s*before|ingredient\w*|weight|price|how\s+much|label|"
+                         r"allerg\w*|vegan|vegetarian|nuts?|contain\w*)\b", re.I)
 ORDER_STATUSES = {"DELIVERED", "CANCELLED", "REFUND", "REFUNDED", "PARTIAL_REFUND",
                   "PENDING", "SHIPPED", "PROCESSING"}
 REFUND_STATUSES = {"APPROVED", "REJECTED", "PENDING"}
@@ -25,6 +29,7 @@ class ToolResult:
     sources: list[str] = field(default_factory=list)
     candidates: list[dict[str, str]] = field(default_factory=list)
     image_sku: str = ""
+    image_skus: list[str] = field(default_factory=list)  # every matched product's label photo (staff preview)
     sku: str = ""  # the single product answered, kept for follow-up questions
     business_status: str = ""
     missing_fields: list[str] = field(default_factory=list)
@@ -33,7 +38,7 @@ class ToolResult:
 
     def render(self) -> str:
         """Render guarded text for staff; the customer view removes staff notes."""
-        citation = "\n\nSources: " + "; ".join(self.sources) if self.sources else ""
+        citation = "\n\nSources: " + "; ".join(dict.fromkeys(self.sources)) if self.sources else ""
         return output_guard(self.answer + citation)
 
 
@@ -309,10 +314,10 @@ class EnquiryTools:
     def product_enquiry_tool(self, query: str, confirmed: bool = False,
                              read_label: str | bool = "", customer_text: str = "") -> ToolResult:
         """Product enquiry. Catalog lookup, or verified label facts when a label topic is asked."""
-        return self._product_enquiry(query, confirmed, read_label)
+        return self._product_enquiry(query, confirmed, read_label, customer_text)
 
     def _product_enquiry(self, query: str, confirmed: bool = False,
-                         read_label: str | bool = "") -> ToolResult:
+                         read_label: str | bool = "", customer_text: str = "") -> ToolResult:
         """Catalog lookup. Several matches -> ask the customer to pick a SKU.
         One match -> answer from catalog, or from the verified label if a label fact was asked."""
         products = self.repository.products(query)
@@ -329,10 +334,26 @@ class EnquiryTools:
                                   "Please check the batch number or ask our staff.", ["verified_facts"])
             products = [row for sku in skus for row in self.repository.products(sku)]
         if not products:
-            return ToolResult("not_found", "No catalog match. Please check the product name or SKU.",
+            return ToolResult("not_found", "I couldn't find that product in our catalogue. Could you try the full product name, or its SKU code (it starts with SM-)?",
                               ["shiokmart.catalog"])
         candidates = [{"sku": row["sku"], "name": output_guard(row["product_name"])}
                       for row in products]
+        if len(products) > 1 and read_label == "halal" and not OTHER_TOPIC.search(customer_text or ""):
+            # Several products match a halal question: answer each label, with the answer first (no pick list).
+            grouped = [(row["sku"], output_guard(row["product_name"]), self.facts.lookup(row["sku"], "halal"))
+                       for row in products]
+            answer, cited = group_halal_answer(grouped)
+            return ToolResult("found", answer, cited, image_skus=[row["sku"] for row in products])
+        if len(products) > 1 and read_label == "allergens":
+            # A plain allergy question that matches several products: give every product's label lines at
+            # once, with identical lines shown once (founder reply, 17 Nov, point 5). No pick list.
+            grouped = [(row["sku"], output_guard(row["product_name"]),
+                        {cat: self.facts.lookup(row["sku"], cat) for cat, _ in ALLERGEN_LINES})
+                       for row in products]
+            answer, cited = group_allergen_answers(grouped, asked=customer_text or query)
+            # No candidates: every match is already answered, so the app shows no Confirm buttons.
+            return ToolResult("found", answer + "\n\n" + ALLERGEN_CAVEAT, cited,
+                              image_skus=[row["sku"] for row in products])
         if len(products) > 1:
             names = "\n".join(f"- {row['name']} ({row['sku']})" for row in candidates)
             return ToolResult("ambiguous",

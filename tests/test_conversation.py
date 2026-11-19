@@ -67,10 +67,9 @@ class ConversationEvals(unittest.TestCase):
                           ("SM-1012", "Nonya Delights Otah Fish Crackers")):
             self.repo.product_rows.append({**self.repo.product_rows[0], "sku": sku, "product_name": name})
         listed = self.turn("I have a shellfish allergy, can I eat otah fish cracker?")
-        self.assertEqual(listed["outcome"], "ambiguous")
-        answer = self.turn("SM-1012")["answer"]
-        self.assertIn("Contains:", answer)
-        self.assertIn("can't confirm", answer)
+        self.assertEqual(listed["outcome"], "found")  # founder reply, point 5: label lines for every match
+        self.assertIn("Contains:", listed["answer"])
+        self.assertIn("can't confirm", listed["answer"])
 
     def test_allergens_come_first_in_a_compound_question(self):
         answer = self.turn("Is SM-1001 halal and does it contain peanuts?")["answer"]
@@ -115,7 +114,7 @@ class ConversationEvals(unittest.TestCase):
         for sku, name in (("SM-1003", "Shiok Snacks Otah Fish Crackers"),
                           ("SM-1012", "Nonya Delights Otah Fish Crackers")):
             self.repo.product_rows.append({**self.repo.product_rows[0], "sku": sku, "product_name": name})
-        self.assertEqual(self.turn("I have a shellfish allergy, can I eat otah fish cracker?")["outcome"], "ambiguous")
+        self.assertEqual(self.turn("I have a shellfish allergy, can I eat otah fish cracker?")["outcome"], "found")
         answer = self.turn("What is the price of SM-1012?")["answer"]
         self.assertNotIn("can't confirm", answer)
 
@@ -292,7 +291,7 @@ class ConversationEvals(unittest.TestCase):
         self.setUp()
         self.assertIn(self.turn("Is SM-1001 halal?")["outcome"], {"found", "undetermined"})
         ice_cream = self.turn("How much is ice cream?")
-        self.assertIn("No catalog match", ice_cream["answer"])
+        self.assertIn("couldn't find that product", ice_cream["answer"])
         self.assertNotIn("SGD 3.50", ice_cream["answer"])
 
     def test_d1b_compound_topics_answers_both(self):
@@ -422,12 +421,12 @@ class ConversationEvals(unittest.TestCase):
         result = self.turn("What is the price of SM-1001 and SM-9999?")
         self.assertEqual(result["outcome"], "undetermined")
         self.assertIn("SM-1001", result["answer"])
-        self.assertIn("SM-9999: No catalog match", result["answer"])
+        self.assertIn("SM-9999: I couldn't find that product", result["answer"])
 
     def test_d1c_first_product_not_found_does_not_drop_the_others(self):
         result = self.turn("What is the price of SM-9999 and SM-1001?")
         self.assertEqual(result["outcome"], "undetermined")
-        self.assertIn("SM-9999: No catalog match", result["answer"])
+        self.assertIn("SM-9999: I couldn't find that product", result["answer"])
         self.assertIn("Demo Snack (SM-1001)", result["answer"])
 
     def test_d1c_three_skus_plus_a_name_stay_within_the_cap(self):
@@ -538,7 +537,8 @@ class ConversationEvals(unittest.TestCase):
                         self.config = {"configurable": {"thread_id": str(uuid.uuid4())}}
                         result = self.turn(question)
                         self.assertNotIn(result["outcome"], {"refused", "handoff"})
-                expected_calls = 4 if routing == "true" else 0
+                # Halal and allergy product questions are now answered by code (no LLM parse), so fewer calls.
+                expected_calls = 3 if routing == "true" else 0
                 self.assertEqual(mock_parse.call_count, expected_calls)
 
     def test_e7_intent_prompt_includes_expanded_topics(self):

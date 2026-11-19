@@ -519,12 +519,14 @@ if user_input:
     st.rerun()
 
 result = state.get("tool_result", {})
-if INTERNAL_REVIEW_MODE and result.get("image_sku"):
+photo_skus = list(dict.fromkeys(result.get("image_skus") or ([result["image_sku"]] if result.get("image_sku") else [])))
+if INTERNAL_REVIEW_MODE and photo_skus:
     try:
-        image = LocalSources().image_path(result["image_sku"])
-        if image:
-            with st.expander("Source product label photo (not safety certification)"):
-                st.image(str(image), caption=f"label_{result['image_sku']} — verify the physical batch with support")
+        with st.expander("Source product label photo (not safety certification)"):
+            for photo_sku in photo_skus:
+                image = LocalSources().image_path(photo_sku)
+                if image:
+                    st.image(str(image), caption=f"label_{photo_sku} — verify the physical batch with support")
     except SourceError as exc:
         st.error(str(exc))
 
