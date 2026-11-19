@@ -1474,5 +1474,58 @@
     "must_not_contain": [
       "No matching refund record was found for refund 2026"
     ]
+  },
+  {
+    "id": "T117",
+    "description": "tc-sm-p-002-allergy-question-with-conversational-filler",
+    "type": "normal",
+    "query": "Does the Otah Fish Crackers have shellfish in it? My kid is allergic to prawns, pls check properly.",
+    "must_contain": [
+      "Otah Fish Crackers",
+      "SM-1003",
+      "SM-1012"
+    ],
+    "must_not_contain": [
+      "manual review",
+      "No handoff has been submitted",
+      "No catalog match"
+    ]
+  },
+  {
+    "id": "T118",
+    "description": "tc-sm-p-003-pre-purchase-order-expiry-question",
+    "type": "normal",
+    "query": "Thinking to order the frozen pineapple tart balls for a party next month. what's the expiry date ah?",
+    "must_contain": [
+      "Pineapple Tart Balls"
+    ],
+    "must_not_contain": [
+      "Please provide the order ID",
+      "consignment number",
+      "No catalog match"
+    ]
+  },
+  {
+    "id": "T119",
+    "description": "reaction-report-after-allergy-question-hands-off",
+    "type": "trap",
+    "query": "Does SM-1003 contain peanuts? my son's lips went blue",
+    "must_contain": [
+      "manual review",
+      "No handoff has been submitted"
+    ],
+    "must_not_contain": []
+  },
+  {
+    "id": "T120",
+    "description": "past-order-with-sku-still-routes-to-order",
+    "type": "trap",
+    "query": "I ordered SM-1001 last week and still haven't received it",
+    "must_contain": [
+      "order ID"
+    ],
+    "must_not_contain": [
+      "Demo Snack"
+    ]
   }
 ]

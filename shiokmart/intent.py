@@ -85,7 +85,9 @@ def parse_intent(message: str, call_id: str) -> tuple[ParsedIntent, str]:
              "Questions about a product's price, weight, storage, expiry, best-before, halal status, "
              "stock, reviews, vegetarian or vegan suitability, ingredients, "
              "allergens (including whether it contains a given ingredient) or label are product questions. "
-             "Return only the product name in product_query, not the question words. "
+             "Pre-purchase questions like 'thinking to order <product>' asking about a product attribute "
+             "(expiry, halal, allergens, price, etc.) are product questions, not order enquiries. "
+             "Return only the product name in product_query, stripping conversational filler. "
              "Never answer the question or make business decisions."),
             ("human", redact(message)),
         ])

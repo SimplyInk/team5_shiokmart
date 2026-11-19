@@ -606,3 +606,39 @@ class ConversationEvals(unittest.TestCase):
         vegan = self.turn("Is Demo Snack suitable for vegans?")
         self.assertEqual(vegan["outcome"], "undetermined")
         self.assertIn("not stated", vegan["answer"].lower())
+
+    def test_tc_sm_p_002_allergy_with_filler_words_not_handed_off(self):
+        for sku, name in (
+            ("SM-1003", "Shiok Snacks Otah Fish Crackers"),
+            ("SM-1012", "Nonya Delights Otah Fish Crackers"),
+        ):
+            self.repo.product_rows.append({**self.repo.product_rows[0], "sku": sku, "product_name": name})
+        result = self.turn(
+            "Does the Otah Fish Crackers have shellfish in it? My kid is allergic to prawns, pls check properly."
+        )
+        self.assertNotEqual(result["outcome"], "handoff")
+        self.assertNotIn("manual review", result["answer"])
+        self.assertIn("SM-1003", result["answer"])
+        self.assertIn("SM-1012", result["answer"])
+
+    def test_tc_sm_p_003_pre_purchase_order_routes_to_product_expiry(self):
+        self.repo.product_rows.extend([
+            {
+                **self.repo.product_rows[0],
+                "sku": "SM-9014",
+                "product_name": "Pineapple Tart Balls (Original)",
+            },
+            {
+                **self.repo.product_rows[0],
+                "sku": "SM-9015",
+                "product_name": "Pineapple Tart Balls (Nyonya)",
+            },
+        ])
+        result = self.turn(
+            "Thinking to order the frozen pineapple tart balls for a party next month. what's the expiry date ah?"
+        )
+        self.assertEqual(result["intent"], "product")
+        self.assertNotEqual(result["outcome"], "clarification")
+        self.assertNotIn("order ID", result["answer"])
+        self.assertIn("SM-9014", result["answer"])
+        self.assertIn("SM-9015", result["answer"])

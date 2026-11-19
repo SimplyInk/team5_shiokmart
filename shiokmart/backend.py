@@ -256,13 +256,15 @@ def product_query(text: str, strip_sku: bool = False) -> str:
         if sku:
             return sku[0].upper()
     text = re.sub(r"\b(what|that|it|there|where|how|who)['\u2019]s\b", r"\1", text, flags=re.I)
+    text = re.sub(r"\b(?:expiry|best\s+before)\s+date\b|\bnext\s+(?:month|week)\b", " ", text, flags=re.I)
     cleaned = re.sub(
         r"\b(?:please|can|could|you|tell|me|about|show|find|product|products|"
-        r"and|so|also|then|but|in|any|have|many|pls|wat|status|today|available|sgd|kg|g|"
+        r"and|or|so|also|then|but|in|any|have|many|pls|plz|thx|wat|ah|lah|lor|leh|status|today|available|sgd|kg|g|"
         r"price|cost|how|much|does|what|is|are|the|of|a|an|label|"
         r"ingredients?|weight|storage|for|information|on|buy|its|it|this|that|"
         r"when|expiry|expires?|expired|best|before|halal|muis|certified|store|should|i|"
-        r"vegans?|vegetarians?|suitable|"
+        r"vegans?|vegetarians?|suitable|thinking|planning|want(?:ing)?|to|order|party|properly|carefully|"
+        r"frozen|chilled|ambient|refrigerated|"
         r"stock|warehouse|inventory|qoh|reviews?|ratings?|complaints?|customers?|say|do)\b", " ", text, flags=re.I
     )
     return " ".join(re.findall(r"[\w'-]+(?:\.[\w'-]+)*", cleaned))[:160]
@@ -278,6 +280,17 @@ REFUND_CUES = re.compile(
     re.I,
 )
 ORDER_CUES = re.compile(r"\b(order\w*|deliver\w*|courier|shipment|tracking|consignment)\b", re.I)
+PRE_PURCHASE_ORDER = re.compile(
+    r"\b(?:thinking|planning|plan|want(?:ing)?|looking|hoping|like|would\s+like|need|going)\s+to\s+order\b"
+    r"|\b(?:can|could|may|should)\s+i\s+order\b"
+    r"|\bbefore\s+(?:i\s+)?order(?:ing)?\b",
+    re.I,
+)
+PAST_OR_DELIVERY_ORDER = re.compile(
+    r"\b(ordered|placed\s+(?:an?\s+)?order|(?:my|last|previous)\s+order|deliver\w*|courier|shipment|tracking|consignment|"
+    r"haven.?t\s+received|not\s+received|where\s+is\s+it|when\s+will\s+it\s+(?:come|arrive)|arriv\w*|status)\b",
+    re.I,
+)
 
 
 def has_in_scope_cue(text: str) -> bool:
@@ -343,7 +356,13 @@ def route(state: ChatState, catalog_lookup: Callable[[str], list[dict[str, Any]]
         return {**common, "outcome": "clarification",
                 "answer": "Please provide one order ID, refund ID, or consignment number at a time."}
     is_refund = bool(REFUND_CUES.search(text)) or bool(ARRIVED_DAMAGED.search(text)) or bool(refund_matches)
-    is_order = bool(ORDER_CUES.search(text))
+    is_order = bool(ORDER_CUES.search(text)) and not (
+        PRE_PURCHASE_ORDER.search(text)
+        and not PAST_OR_DELIVERY_ORDER.search(text)
+        and not order_matches
+        and not consignments
+        and not is_refund
+    )
     if is_refund or is_order or order_matches or consignments:
         intent = "refund" if is_refund or (
             not is_order and not consignments and state.get("intent") == "refund"
