@@ -17,11 +17,11 @@ Tick items as your team completes them; the instructor reviews this file at each
 - [Y] Preliminary Design Review (PDR) & Stage-Gate Transition Report completed — [PDR_DELIVERY_REVIEW.md](../review/PDR_DELIVERY_REVIEW.md)
 
 ## Week 3 — demo hardening (final sprint Fri 20 Nov)
-- [ ] Agent/tool-use layer complete; cross-source questions answered at query time
-- [ ] Guardrails in code (see HARNESS_CHECKLIST.md) and eval suite (20+ cases) passing
-- [ ] Data quality report finished
-- [ ] Dress rehearsal: someone hostile has tried to break the app
-- [ ] Pitch (5 min) rehearsed and timed
+- [Y] Agent/tool-use layer complete; cross-source questions answered at query time — [ARCHITECTURE.md](../architecture/ARCHITECTURE.md) (tools, node graph, sequence diagram); the agent loop is a switch in the sidebar
+- [Y] Guardrails in code (see HARNESS_CHECKLIST.md) and eval suite (20+ cases) passing — [eval run on final main](../review/harness-evidence/eval-2026-11-20.md): 116 of 116 golden cases, 555 tests
+- [Y] Data quality report finished — [data_quality_report.md](../data/data_quality_report.md)
+- [Y] Dress rehearsal: someone hostile has tried to break the app — held Fri 20 Nov 2026
+- [Y] Pitch (5 min) rehearsed and timed — rehearsed Fri 20 Nov 2026
 
 ## Demo day — Sat 21 Nov 2026
 Per team: 5-minute pitch · 5-minute live demo · Q&A from a judging panel role-playing your customer. Time slots to be scheduled; bring your own laptop and charger.
