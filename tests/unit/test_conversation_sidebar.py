@@ -2,6 +2,7 @@
 
 import ast
 from pathlib import Path
+from PIL import Image
 
 
 APP_FILE = Path(__file__).resolve().parents[2] / "shiokmart" / "app.py"
@@ -141,3 +142,17 @@ def test_app_wires_sidebar_ux_without_deprecated_width_arg():
     assert 'st.button("+ New chat", width="stretch", type="primary")' in source
     assert 'st.caption("Recent chats")' in source
     assert "use_container_width" not in source
+
+
+def test_sidebar_uses_transparent_png_while_favicon_stays_ico():
+    """Sidebar header uses sidebar_icon.png (46px) and page_icon keeps shiokmart-icon.ico."""
+    sidebar_icon = Path(__file__).resolve().parents[2] / "shiokmart" / "assets" / "sidebar_icon.png"
+    assert sidebar_icon.exists(), f"Missing {sidebar_icon}"
+    with Image.open(sidebar_icon) as img:
+        assert img.mode == "RGBA"
+        assert img.width == img.height
+        assert img.getpixel((0, 0))[3] == 0
+
+    source = APP_FILE.read_text(encoding="utf-8")
+    assert 'FAVICON_PATH = ASSETS_DIR / "shiokmart-icon.ico"' in source
+    assert 'SIDEBAR_ICON_PATH = ASSETS_DIR / "sidebar_icon.png"' in source

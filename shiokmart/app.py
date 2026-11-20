@@ -1,5 +1,6 @@
 """Single-operator demo UI. Do not expose this app publicly without authorization."""
 
+import base64
 import logging
 import os
 import json
@@ -29,6 +30,7 @@ EXPLICIT_INTERNAL_REVIEW_MODE = os.getenv("INTERNAL_REVIEW_MODE", "").strip().lo
 INTERNAL_REVIEW_MODE = EXPLICIT_INTERNAL_REVIEW_MODE
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 FAVICON_PATH = ASSETS_DIR / "shiokmart-icon.ico"
+SIDEBAR_ICON_PATH = ASSETS_DIR / "sidebar_icon.png"
 
 
 def get_logo_path(internal_mode: bool) -> Path:
@@ -546,11 +548,18 @@ def select_thread(tid: str) -> None:
 
 
 with st.sidebar:
-    header_icon_col, header_title_col = st.columns([0.22, 0.78], vertical_alignment="center")
-    with header_icon_col:
-        if FAVICON_PATH.exists():
-            st.image(str(FAVICON_PATH), width=30)
-    with header_title_col:
+    if SIDEBAR_ICON_PATH.exists():
+        icon_b64 = base64.b64encode(SIDEBAR_ICON_PATH.read_bytes()).decode("ascii")
+        st.markdown(
+            f"""
+            <div style="display:flex;align-items:center;gap:12px;margin-bottom:0.75rem;">
+                <img src="data:image/png;base64,{icon_b64}" width="46" height="46" style="border-radius:50%;display:block;" alt="ShiokMart" />
+                <span style="font-size:1.35rem;font-weight:700;line-height:1.2;">CS Assist</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    else:
         st.markdown("### CS Assist")
 
     if st.button("+ New chat", width="stretch", type="primary"):
