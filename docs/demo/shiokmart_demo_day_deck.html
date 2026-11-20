@@ -1,0 +1,1478 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShiokMart Customer Service AI Assist — Demo Day Deck</title>
+  <link rel="icon" type="image/png" href="assets/shiokmart-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --teal: #044755;
+      --teal-dark: #022d36;
+      --teal-light: #e6f2f4;
+      --red: #ed3639;
+      --red-soft: #fdeaea;
+      --gold: #f5a623;
+      --gold-bright: #fdb813;
+      --gold-soft: #fff6e0;
+      --lime: #8cc63f;
+      --lime-soft: #eff8e3;
+      --cream: #fdf8f0;
+      --cream-card: #faf3e8;
+      --white: #ffffff;
+      --ink: #12262b;
+      --muted: #52676c;
+      --border: #e6ddd0;
+      --shadow-sm: 0 4px 14px rgba(4, 71, 85, 0.06);
+      --shadow-md: 0 12px 32px rgba(4, 71, 85, 0.09);
+      --radius-lg: 20px;
+      --radius-md: 14px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: #142226;
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Viewport stage for screen presentation */
+    .deck-stage {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+      padding: 16px;
+    }
+
+    /* 16:9 Slide Canvas */
+    .slide {
+      width: 1280px;
+      height: 720px;
+      background: var(--cream);
+      border-radius: 18px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.35);
+      position: relative;
+      overflow: hidden;
+      display: none;
+      flex-direction: column;
+      padding: 36px 52px 28px 52px;
+    }
+
+    .slide.active {
+      display: flex;
+      animation: slideFade 0.28s ease-out;
+    }
+
+    @keyframes slideFade {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Decorative bright background accents */
+    .bg-blob-gold {
+      position: absolute;
+      width: 340px;
+      height: 340px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(253, 184, 19, 0.16) 0%, rgba(253, 184, 19, 0) 70%);
+      top: -110px;
+      right: -80px;
+      pointer-events: none;
+    }
+
+    .bg-blob-teal {
+      position: absolute;
+      width: 380px;
+      height: 380px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(4, 71, 85, 0.08) 0%, rgba(4, 71, 85, 0) 70%);
+      bottom: -140px;
+      left: -100px;
+      pointer-events: none;
+    }
+
+    /* Top Bar inside content slides */
+    .slide-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 18px;
+      position: relative;
+      z-index: 2;
+    }
+
+    .slide-kicker-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .kicker-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--teal-light);
+      color: var(--teal);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 6px 12px;
+      border-radius: 999px;
+    }
+
+    .kicker-pill.red {
+      background: var(--red-soft);
+      color: var(--red);
+    }
+
+    .kicker-pill.gold {
+      background: var(--gold-soft);
+      color: #a86400;
+    }
+
+    .time-badge {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      background: var(--white);
+      border: 1px solid var(--border);
+      padding: 5px 11px;
+      border-radius: 999px;
+    }
+
+    .header-logo-mini {
+      height: 44px;
+      width: auto;
+      object-fit: contain;
+    }
+
+    .slide-title {
+      font-size: 34px;
+      font-weight: 800;
+      color: var(--teal);
+      line-height: 1.15;
+      letter-spacing: -0.02em;
+      margin-bottom: 6px;
+      position: relative;
+      z-index: 2;
+    }
+
+    .slide-subtitle {
+      font-size: 16px;
+      font-weight: 500;
+      color: var(--muted);
+      margin-bottom: 22px;
+      position: relative;
+      z-index: 2;
+    }
+
+    .slide-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      position: relative;
+      z-index: 2;
+    }
+
+    .slide-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 14px;
+      margin-top: auto;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      position: relative;
+      z-index: 2;
+    }
+
+    .footer-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .footer-icon {
+      width: 22px;
+      height: 22px;
+      object-fit: contain;
+      border-radius: 50%;
+    }
+
+    .slide-num {
+      color: var(--teal);
+      font-weight: 700;
+    }
+
+    /* ================= SLIDE 1: HERO ================= */
+    .slide-hero {
+      padding: 0;
+      flex-direction: row;
+      background: var(--white);
+    }
+
+    .hero-left {
+      flex: 1.25;
+      padding: 46px 48px 36px 56px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background: linear-gradient(145deg, #ffffff 0%, #fdf8f0 100%);
+      position: relative;
+    }
+
+    .hero-logo {
+      height: 92px;
+      width: auto;
+      object-fit: contain;
+      align-self: flex-start;
+    }
+
+    .hero-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--gold-soft);
+      color: #9e5d00;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 7px 14px;
+      border-radius: 999px;
+      width: fit-content;
+      margin-bottom: 16px;
+      border: 1px solid rgba(245, 166, 35, 0.35);
+    }
+
+    .hero-title {
+      font-size: 42px;
+      font-weight: 800;
+      color: var(--teal);
+      line-height: 1.12;
+      letter-spacing: -0.025em;
+      margin-bottom: 14px;
+    }
+
+    .hero-title span {
+      color: var(--red);
+    }
+
+    .hero-desc {
+      font-size: 17px;
+      line-height: 1.5;
+      color: var(--muted);
+      margin-bottom: 24px;
+      max-width: 580px;
+    }
+
+    .hero-kpis {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+
+    .kpi-chip {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-top: 4px solid var(--teal);
+      border-radius: 12px;
+      padding: 12px 14px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .kpi-chip.red { border-top-color: var(--red); }
+    .kpi-chip.gold { border-top-color: var(--gold-bright); }
+
+    .kpi-val {
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--teal);
+      line-height: 1.1;
+      margin-bottom: 4px;
+    }
+
+    .kpi-chip.red .kpi-val { color: var(--red); }
+    .kpi-chip.gold .kpi-val { color: #b86e00; }
+
+    .kpi-lbl {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      line-height: 1.3;
+    }
+
+    .hero-meta {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+
+    .hero-right {
+      flex: 0.85;
+      background: linear-gradient(160deg, var(--teal) 0%, var(--teal-dark) 100%);
+      padding: 40px 38px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 22px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero-right::before {
+      content: "";
+      position: absolute;
+      width: 420px;
+      height: 420px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(253, 184, 19, 0.18) 0%, rgba(253, 184, 19, 0) 70%);
+      top: -100px;
+      right: -120px;
+    }
+
+    .hero-badge {
+      width: 210px;
+      height: 210px;
+      object-fit: contain;
+      position: relative;
+      z-index: 2;
+      filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.25));
+    }
+
+    .hero-dark-cards {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      position: relative;
+      z-index: 2;
+    }
+
+    .dark-mini-card {
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 14px;
+      padding: 14px 16px;
+      color: var(--white);
+      backdrop-filter: blur(6px);
+    }
+
+    .dark-mini-card h4 {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--gold-bright);
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dark-mini-card p {
+      font-size: 13px;
+      line-height: 1.45;
+      color: rgba(255, 255, 255, 0.9);
+    }
+
+    /* ================= SLIDE 2: 4 LANDMINES ================= */
+    .grid-2x2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 18px;
+      height: 100%;
+    }
+
+    .landmine-card {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 22px 24px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      border-left: 6px solid var(--teal);
+    }
+
+    .landmine-card.red { border-left-color: var(--red); }
+    .landmine-card.gold { border-left-color: var(--gold-bright); }
+    .landmine-card.lime { border-left-color: var(--lime); }
+
+    .card-top {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      margin-bottom: 10px;
+    }
+
+    .icon-badge {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: var(--teal-light);
+      color: var(--teal);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .landmine-card.red .icon-badge { background: var(--red-soft); color: var(--red); }
+    .landmine-card.gold .icon-badge { background: var(--gold-soft); color: #b86e00; }
+    .landmine-card.lime .icon-badge { background: var(--lime-soft); color: #4c7c0f; }
+
+    .card-top h3 {
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--teal);
+      line-height: 1.25;
+    }
+
+    .card-desc {
+      font-size: 14.5px;
+      line-height: 1.5;
+      color: var(--ink);
+      margin-bottom: 12px;
+    }
+
+    .evidence-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 700;
+      padding: 7px 12px;
+      border-radius: 10px;
+      background: var(--cream);
+      color: var(--teal);
+      border: 1px solid var(--border);
+      width: fit-content;
+    }
+
+    .landmine-card.red .evidence-pill { background: #fff5f5; color: #b71c1f; border-color: #f8d0d0; }
+
+    /* ================= SLIDE 3: TWO MODES ================= */
+    .modes-split {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+      height: 100%;
+    }
+
+    .mode-panel {
+      border-radius: var(--radius-lg);
+      padding: 24px 26px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: var(--shadow-md);
+    }
+
+    .mode-customer {
+      background: var(--white);
+      border: 2px solid var(--border);
+    }
+
+    .mode-staff {
+      background: linear-gradient(155deg, var(--teal) 0%, var(--teal-dark) 100%);
+      color: var(--white);
+      border: 2px solid var(--teal);
+    }
+
+    .mode-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .mode-staff .mode-header {
+      border-bottom-color: rgba(255, 255, 255, 0.16);
+    }
+
+    .mode-badge {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--lime-soft);
+      color: #3e6b09;
+    }
+
+    .mode-staff .mode-badge {
+      background: var(--gold-bright);
+      color: var(--teal-dark);
+    }
+
+    .mode-title {
+      font-size: 22px;
+      font-weight: 800;
+    }
+
+    .mode-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      margin-bottom: 16px;
+    }
+
+    .mode-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 14.5px;
+      line-height: 1.45;
+    }
+
+    .check-dot {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--teal-light);
+      color: var(--teal);
+      font-weight: 800;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .mode-staff .check-dot {
+      background: rgba(253, 184, 19, 0.22);
+      color: var(--gold-bright);
+    }
+
+    .chat-preview {
+      border-radius: 14px;
+      padding: 13px 15px;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .mode-customer .chat-preview {
+      background: var(--cream);
+      border: 1px solid var(--border);
+      color: var(--ink);
+    }
+
+    .mode-staff .chat-preview {
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: rgba(255, 255, 255, 0.95);
+    }
+
+    .chat-preview strong {
+      display: block;
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 4px;
+      color: var(--teal);
+    }
+
+    .mode-staff .chat-preview strong {
+      color: var(--gold-bright);
+    }
+
+    /* ================= SLIDE 4: 17 NOV RULINGS ================= */
+    .pillars-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+      height: 100%;
+    }
+
+    .pillar-card {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 24px 22px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      border-top: 6px solid var(--red);
+    }
+
+    .pillar-card.gold { border-top-color: var(--gold-bright); }
+    .pillar-card.teal { border-top-color: var(--teal); }
+
+    .pillar-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .pillar-head h3 {
+      font-size: 19px;
+      font-weight: 800;
+      color: var(--teal);
+    }
+
+    .pillar-points {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+      flex: 1;
+    }
+
+    .pillar-points li {
+      background: var(--cream);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 14px;
+      line-height: 1.48;
+    }
+
+    .pillar-points li strong {
+      color: var(--teal);
+      display: block;
+      margin-bottom: 3px;
+      font-size: 13.5px;
+    }
+
+    .pillar-card.red .pillar-points li.alert {
+      background: var(--red-soft);
+      border-color: #f6c8c9;
+    }
+
+    .pillar-card.red .pillar-points li.alert strong {
+      color: var(--red);
+    }
+
+    /* ================= SLIDE 5: GUARDRAILS & PDPA ================= */
+    .shields-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+      margin-bottom: 18px;
+    }
+
+    .shield-card {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 24px 22px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .shield-tag {
+      font-size: 11.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--red);
+      background: var(--red-soft);
+      padding: 4px 10px;
+      border-radius: 999px;
+      width: fit-content;
+    }
+
+    .shield-card.teal .shield-tag { color: var(--teal); background: var(--teal-light); }
+    .shield-card.gold .shield-tag { color: #9e5d00; background: var(--gold-soft); }
+
+    .shield-card h3 {
+      font-size: 19px;
+      font-weight: 800;
+      color: var(--teal);
+    }
+
+    .shield-card p {
+      font-size: 14.5px;
+      line-height: 1.5;
+      color: var(--ink);
+    }
+
+    .shield-example {
+      margin-top: auto;
+      background: var(--cream);
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 13px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .refusal-banner {
+      background: linear-gradient(90deg, var(--teal) 0%, #065c6e 100%);
+      color: var(--white);
+      border-radius: var(--radius-md);
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .refusal-banner p {
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 1.4;
+    }
+
+    .refusal-banner span {
+      color: var(--gold-bright);
+      font-weight: 800;
+    }
+
+    /* ================= SLIDE 6: IMPACT & NEXT ================= */
+    .stats-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    .stat-card {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 18px 18px;
+      box-shadow: var(--shadow-sm);
+      border-top: 5px solid var(--teal);
+    }
+
+    .stat-card.red { border-top-color: var(--red); }
+    .stat-card.gold { border-top-color: var(--gold-bright); }
+    .stat-card.lime { border-top-color: var(--lime); }
+
+    .stat-big {
+      font-size: 32px;
+      font-weight: 800;
+      color: var(--teal);
+      line-height: 1.1;
+      margin-bottom: 6px;
+    }
+
+    .stat-card.red .stat-big { color: var(--red); }
+    .stat-card.gold .stat-big { color: #b86e00; }
+    .stat-card.lime .stat-big { color: #4c7c0f; }
+
+    .stat-label {
+      font-size: 13.5px;
+      line-height: 1.4;
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .bottom-split {
+      display: grid;
+      grid-template-columns: 1.35fr 0.9fr;
+      gap: 18px;
+      flex: 1;
+    }
+
+    .v2-box {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px 22px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .v2-box h3 {
+      font-size: 17px;
+      font-weight: 800;
+      color: var(--teal);
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .v2-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .v2-item {
+      background: var(--cream);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 13.5px;
+      line-height: 1.4;
+    }
+
+    .v2-item strong {
+      color: var(--teal);
+      display: block;
+      margin-bottom: 2px;
+    }
+
+    .demo-cta {
+      background: linear-gradient(150deg, var(--teal) 0%, var(--teal-dark) 100%);
+      color: var(--white);
+      border-radius: var(--radius-lg);
+      padding: 22px 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: var(--shadow-md);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .demo-cta-pill {
+      background: var(--red);
+      color: var(--white);
+      font-size: 11.5px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 5px 11px;
+      border-radius: 999px;
+      width: fit-content;
+    }
+
+    .demo-cta h3 {
+      font-size: 22px;
+      font-weight: 800;
+      line-height: 1.25;
+      color: var(--white);
+      margin: 10px 0 8px 0;
+    }
+
+    .demo-cta p {
+      font-size: 14px;
+      line-height: 1.45;
+      color: rgba(255, 255, 255, 0.88);
+    }
+
+    /* ================= SCREEN CONTROLS & NOTES ================= */
+    .controls-bar {
+      position: fixed;
+      bottom: 18px;
+      right: 24px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(4, 71, 85, 0.92);
+      color: var(--white);
+      padding: 8px 14px;
+      border-radius: 999px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+      backdrop-filter: blur(8px);
+      z-index: 100;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .ctrl-btn {
+      background: rgba(255, 255, 255, 0.14);
+      border: none;
+      color: var(--white);
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 700;
+      transition: background 0.15s;
+    }
+
+    .ctrl-btn:hover {
+      background: rgba(255, 255, 255, 0.26);
+    }
+
+    .notes-drawer {
+      position: fixed;
+      bottom: 68px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(920px, 92vw);
+      background: rgba(2, 45, 54, 0.96);
+      color: var(--white);
+      border: 1px solid rgba(253, 184, 19, 0.4);
+      border-radius: 14px;
+      padding: 16px 22px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
+      z-index: 99;
+      display: none;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .notes-drawer.open {
+      display: block;
+    }
+
+    .notes-drawer strong {
+      color: var(--gold-bright);
+      text-transform: uppercase;
+      font-size: 11.5px;
+      letter-spacing: 0.06em;
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    /* ================= PRINT / PDF EXPORT ================= */
+    @media print {
+      @page {
+        size: 13.333in 7.5in;
+        margin: 0;
+      }
+
+      html, body {
+        width: 13.333in;
+        height: auto;
+        background: none;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+
+      .deck-stage {
+        display: block;
+        width: auto;
+        height: auto;
+        padding: 0;
+        overflow: visible;
+      }
+
+      .slide {
+        display: flex !important;
+        width: 13.333in;
+        height: 7.5in;
+        border-radius: 0;
+        box-shadow: none;
+        transform: none !important;
+        page-break-after: always;
+        break-after: page;
+        animation: none !important;
+      }
+
+      .slide:last-of-type {
+        page-break-after: auto;
+        break-after: auto;
+      }
+
+      .controls-bar,
+      .notes-drawer {
+        display: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="deck-stage">
+
+    <!-- ==================== SLIDE 1: TITLE & VALUE PROP ==================== -->
+    <section class="slide slide-hero active" data-notes="Jason, you told us 60% of your support tickets are routine questions about halal status, allergens, expiry, and refunds — and that your website listings don't have the full truth. We built an assistant that reads your actual label photos and order records so your CS team doesn't have to.">
+      <div class="hero-left">
+        <img src="assets/shiokmart-logo-horizontal.png" alt="ShiokMart — Snack happy, delivered fast." class="hero-logo" />
+
+        <div>
+          <div class="hero-tag">Demo Day Presentation • For Jason Ho, Founder</div>
+          <h1 class="hero-title">ShiokMart Customer Service <span>AI Assist</span></h1>
+          <p class="hero-desc">
+            Built for <strong>accuracy, food safety, and CS team relief</strong> — grounded directly in ShiokMart's physical product labels, order records, courier updates, and returns policies.
+          </p>
+
+          <div class="hero-kpis">
+            <div class="kpi-chip">
+              <div class="kpi-val">~60%</div>
+              <div class="kpi-lbl">Routine CS inquiries handled instantly</div>
+            </div>
+            <div class="kpi-chip red">
+              <div class="kpi-val">100%</div>
+              <div class="kpi-lbl">Label-backed allergy &amp; halal safety</div>
+            </div>
+            <div class="kpi-chip gold">
+              <div class="kpi-val">Read-Only</div>
+              <div class="kpi-lbl">Zero unauthorized refunds or edits</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-meta">
+          <span>15-Min Session: 5m Presentation • 5m Live Demo • 5m Q&amp;A</span>
+        </div>
+      </div>
+
+      <div class="hero-right">
+        <img src="assets/shiokmart-badge-dark.png" alt="ShiokMart Official Badge" class="hero-badge" />
+        <div class="hero-dark-cards">
+          <div class="dark-mini-card">
+            <h4>Reads the Real Source of Truth</h4>
+            <p>Pulls verified facts from your photographed product labels, order database, June courier manifest, and returns policy.</p>
+          </div>
+          <div class="dark-mini-card">
+            <h4>Protects Customers &amp; Your Team</h4>
+            <p>Automates repetitive product, delivery, and policy questions while escalating high-risk allergy or complex cases to staff.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 2: WHAT WE FOUND IN YOUR DATA ==================== -->
+    <section class="slide" data-notes="Before writing any chatbot responses, we audited your data. A standard chatbot plugged into your website would give wrong storage advice, mix up duplicate SKUs, and quote the wrong return window. We fixed those rules upfront.">
+      <div class="bg-blob-gold"></div>
+      <div class="bg-blob-teal"></div>
+
+      <div class="slide-header">
+        <div class="slide-kicker-wrap">
+          <span class="kicker-pill red">Data Audit Findings</span>
+          <span class="time-badge">0:35 – 1:25</span>
+        </div>
+        <img src="assets/shiokmart-logo-horizontal.png" alt="ShiokMart" class="header-logo-mini" />
+      </div>
+
+      <h2 class="slide-title">Why a Generic Chatbot Would Fail at ShiokMart</h2>
+      <p class="slide-subtitle">Before writing a single response, we audited your data and uncovered four operational landmines.</p>
+
+      <div class="slide-body">
+        <div class="grid-2x2">
+          <div class="landmine-card red">
+            <div>
+              <div class="card-top">
+                <div class="icon-badge">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+                </div>
+                <h3>1. Website vs. Physical Labels</h3>
+              </div>
+              <p class="card-desc">Critical halal, allergen, and storage truths live on batch label photos — not the web catalog.</p>
+            </div>
+            <div class="evidence-pill">Example: SM-1014 Durian Mochi is chilled 0–4°C on label, despite "Frozen" in title</div>
+          </div>
+
+          <div class="landmine-card gold">
+            <div>
+              <div class="card-top">
+                <div class="icon-badge">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><path d="M13 7h4a2 2 0 0 1 2 2v2M11 17H7a2 2 0 0 1-2-2v-2"/></svg>
+                </div>
+                <h3>2. Duplicate Replatforming SKUs</h3>
+              </div>
+              <p class="card-desc">Legacy <code>SMX-</code> and current <code>SM-</code> codes represent the exact same physical products at different prices.</p>
+            </div>
+            <div class="evidence-pill">6 duplicate product pairs reconciled (e.g. SMX-612 = SM-1025)</div>
+          </div>
+
+          <div class="landmine-card">
+            <div>
+              <div class="card-top">
+                <div class="icon-badge">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15l2 2 4-4"/></svg>
+                </div>
+                <h3>3. Two Conflicting Return Policies</h3>
+              </div>
+              <p class="card-desc">Draft v3 and Website v2 disagree on return windows and edge cases — a generic bot would pick arbitrarily.</p>
+            </div>
+            <div class="evidence-pill">Resolved via clause-by-clause "most generous" rule</div>
+          </div>
+
+          <div class="landmine-card lime">
+            <div>
+              <div class="card-top">
+                <div class="icon-badge">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                </div>
+                <h3>4. CFO Anomalies &amp; Legacy Bundles</h3>
+              </div>
+              <p class="card-desc">Refund records sometimes exceed order totals or conflict with order status, and <code>BND-*</code> gift bundles sit outside the catalog.</p>
+            </div>
+            <div class="evidence-pill">26 over-refunds (22 net of shipping) • 516 status mismatches</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="slide-footer">
+        <div class="footer-brand">
+          <img src="assets/shiokmart-icon.png" alt="ShiokMart Icon" class="footer-icon" />
+          <span>ShiokMart Customer Service AI Assist • Demo Day</span>
+        </div>
+        <span class="slide-num">2 / 6</span>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 3: CUSTOMER MODE VS STAFF MODE ==================== -->
+    <section class="slide" data-notes="Your customers only see clear, helpful answers. Meanwhile, your CS team can toggle Staff Mode to see internal flags — like when a refund record disagrees with an order status — without digging through spreadsheets.">
+      <div class="bg-blob-gold"></div>
+
+      <div class="slide-header">
+        <div class="slide-kicker-wrap">
+          <span class="kicker-pill">Dual-View Experience</span>
+          <span class="time-badge">1:25 – 2:15</span>
+        </div>
+        <img src="assets/shiokmart-logo-horizontal.png" alt="ShiokMart" class="header-logo-mini" />
+      </div>
+
+      <h2 class="slide-title">One Assistant, Two Views</h2>
+      <p class="slide-subtitle">Clean, polite guidance for shoppers — and instant internal audit visibility for your CS team.</p>
+
+      <div class="slide-body">
+        <div class="modes-split">
+          <!-- Customer Mode -->
+          <div class="mode-panel mode-customer">
+            <div>
+              <div class="mode-header">
+                <h3 class="mode-title" style="color: var(--teal);">Customer Mode</h3>
+                <span class="mode-badge">Light View • Default</span>
+              </div>
+              <ul class="mode-list">
+                <li><span class="check-dot">✓</span><span><strong>Clear &amp; polite answers:</strong> Plain language backed by verified product labels and policy clauses.</span></li>
+                <li><span class="check-dot">✓</span><span><strong>Everyday nicknames:</strong> Understands <em>"durian mochi"</em> or <em>"otah crackers"</em> — no SKU numbers needed.</span></li>
+                <li><span class="check-dot">✓</span><span><strong>Zero internal noise:</strong> Never exposes database discrepancies or internal review conflicts.</span></li>
+              </ul>
+            </div>
+            <div class="chat-preview">
+              <strong>Customer Sees</strong>
+              "Store Durian Mochi (SM-1014) refrigerated at 0–4°C (verified from product label SM-1014). Please check the pack you received, as batches change."
+            </div>
+          </div>
+
+          <!-- Staff Mode -->
+          <div class="mode-panel mode-staff">
+            <div>
+              <div class="mode-header">
+                <h3 class="mode-title">Staff Mode</h3>
+                <span class="mode-badge">Dark View • CS &amp; CFO</span>
+              </div>
+              <ul class="mode-list">
+                <li><span class="check-dot">★</span><span><strong>Order-vs-refund flags:</strong> Highlights mismatches and over-refunds (e.g. Order 90119) on the spot.</span></li>
+                <li><span class="check-dot">★</span><span><strong>Review-vs-label conflicts:</strong> Surfaces customer review claims that disagree with verified labels.</span></li>
+                <li><span class="check-dot">★</span><span><strong>Full source traceability:</strong> Displays exact source tables, policy clauses, and label photo filenames.</span></li>
+              </ul>
+            </div>
+            <div class="chat-preview">
+              <strong>Staff Audit Flag</strong>
+              "[STAFF FLAG] Order 90119: refund amount exceeds order total (flagged for CFO reconciliation). SMX-612 resolved to authoritative SM-1025 price."
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="slide-footer">
+        <div class="footer-brand">
+          <img src="assets/shiokmart-icon.png" alt="ShiokMart Icon" class="footer-icon" />
+          <span>ShiokMart Customer Service AI Assist • Demo Day</span>
+        </div>
+        <span class="slide-num">3 / 6</span>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 4: 17 NOV RULINGS AUTOMATED ==================== -->
+    <section class="slide" data-notes="Every ruling you gave us on 17 November is baked into the assistant's behaviour — from reading dates day-first to never letting a customer review override a product label.">
+      <div class="bg-blob-teal"></div>
+
+      <div class="slide-header">
+        <div class="slide-kicker-wrap">
+          <span class="kicker-pill gold">Client Rulings Automated</span>
+          <span class="time-badge">2:15 – 3:10</span>
+        </div>
+        <img src="assets/shiokmart-logo-horizontal.png" alt="ShiokMart" class="header-logo-mini" />
+      </div>
+
+      <h2 class="slide-title">Your 17 Nov Rulings, Automated</h2>
+      <p class="slide-subtitle">Every business, safety, and Singapore-context rule you approved is enforced consistently on every turn.</p>
+
+      <div class="slide-body">
+        <div class="pillars-3">
+          <!-- Pillar 1 -->
+          <div class="pillar-card red">
+            <div class="pillar-head">
+              <div class="icon-badge" style="background: var(--red-soft); color: var(--red);">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              </div>
+              <h3>Allergy &amp; Halal Safety</h3>
+            </div>
+            <ul class="pillar-points">
+              <li>
+                <strong>Label-Only Truth</strong>
+                Quotes Ingredients &amp; Allergens strictly from photographed labels, never from titles or reviews — with a batch-check reminder.
+              </li>
+              <li class="alert">
+                <strong>Same-Day Escalation</strong>
+                Any allergy reaction or complaint bypasses normal flows and escalates to management the same day via <code>support@shiokmart.sg</code> / WhatsApp.
+              </li>
+            </ul>
+          </div>
+
+          <!-- Pillar 2 -->
+          <div class="pillar-card gold">
+            <div class="pillar-head">
+              <div class="icon-badge" style="background: var(--gold-soft); color: #b86e00;">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+              </div>
+              <h3>Generous Returns</h3>
+            </div>
+            <ul class="pillar-points">
+              <li>
+                <strong>Clause-by-Clause Best Rule</strong>
+                14 days for unopened ambient items; 24 hours with photo for melted or damaged perishables (chilled &amp; frozen).
+              </li>
+              <li>
+                <strong>"Qualifies" — Never "Approved"</strong>
+                Tells eligible customers their request <em>qualifies</em> and CS will process within 5–7 working days.
+              </li>
+            </ul>
+          </div>
+
+          <!-- Pillar 3 -->
+          <div class="pillar-card teal">
+            <div class="pillar-head">
+              <div class="icon-badge">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+              </div>
+              <h3>Singapore Context</h3>
+            </div>
+            <ul class="pillar-points">
+              <li>
+                <strong>Day-First Dates</strong>
+                Reads packaging dates in Singapore format: <code>12/01/27</code> = <strong>12 Jan 2027</strong> (never US month-first).
+              </li>
+              <li>
+                <strong>Marketplace Routing</strong>
+                Automatically routes Shopee &amp; Lazada orders to their respective platform refund timelines.
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="slide-footer">
+        <div class="footer-brand">
+          <img src="assets/shiokmart-icon.png" alt="ShiokMart Icon" class="footer-icon" />
+          <span>ShiokMart Customer Service AI Assist • Demo Day</span>
+        </div>
+        <span class="slide-num">4 / 6</span>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 5: GUARDRAILS, PDPA & FINANCIAL PROTECTION ==================== -->
+    <section class="slide" data-notes="Your team stays in control of every dollar. Even if a customer asks the bot to 'approve my refund' or tries to trick it into showing another customer's phone number, it refuses safely.">
+      <div class="bg-blob-gold"></div>
+      <div class="bg-blob-teal"></div>
+
+      <div class="slide-header">
+        <div class="slide-kicker-wrap">
+          <span class="kicker-pill red">Safety &amp; Compliance</span>
+          <span class="time-badge">3:10 – 4:05</span>
+        </div>
+        <img src="assets/shiokmart-logo-horizontal.png" alt="ShiokMart" class="header-logo-mini" />
+      </div>
+
+      <h2 class="slide-title">Safe by Design — Zero Unauthorized Promises</h2>
+      <p class="slide-subtitle">Hard-coded operational boundaries keep your finances, customer privacy, and brand trust protected.</p>
+
+      <div class="slide-body">
+        <div class="shields-3">
+          <div class="shield-card">
+            <span class="shield-tag">Financial Control</span>
+            <h3>Read-Only Protection</h3>
+            <p>The assistant cannot cancel orders, edit database records, or approve refunds. Every financial decision remains with your staff.</p>
+            <div class="shield-example">"Cancel order 90001" → Politely refused; routed to CS team</div>
+          </div>
+
+          <div class="shield-card teal">
+            <span class="shield-tag">Singapore PDPA</span>
+            <h3>Automatic PII Masking</h3>
+            <p>Automatically masks Singapore NRIC/FIN numbers, phone numbers, and emails — and refuses requests for another customer's private data.</p>
+            <div class="shield-example">NRIC / Phone / Email → Redacted before output</div>
+          </div>
+
+          <div class="shield-card gold">
+            <span class="shield-tag">Zero Guesswork</span>
+            <h3>Honest When Data Is Missing</h3>
+            <p>If nutrition/calorie data isn't on the label, or a bundle pack list isn't loaded yet (<code>BND-CNY-01</code>), it says so plainly and hands over to CS.</p>
+            <div class="shield-example">"What's in BND-CNY-01?" → Names CNY bundle + hands over</div>
+          </div>
+        </div>
+
+        <div class="refusal-banner">
+          <p><span>Bottom Line for Management:</span> Your team stays in control of every dollar and every customer record — the assistant informs and triages, never over-promises.</p>
+        </div>
+      </div>
+
+      <div class="slide-footer">
+        <div class="footer-brand">
+          <img src="assets/shiokmart-icon.png" alt="ShiokMart Icon" class="footer-icon" />
+          <span>ShiokMart Customer Service AI Assist • Demo Day</span>
+        </div>
+        <span class="slide-num">5 / 6</span>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 6: BUSINESS IMPACT & CFO HIGHLIGHTS ==================== -->
+    <section class="slide" data-notes="Let's switch to the live assistant now and test it with real ShiokMart customer questions.">
+      <div class="bg-blob-gold"></div>
+
+      <div class="slide-header">
+        <div class="slide-kicker-wrap">
+          <span class="kicker-pill">Business Impact &amp; Next Steps</span>
+          <span class="time-badge">4:05 – 5:00</span>
+        </div>
+        <img src="assets/shiokmart-logo-horizontal.png" alt="ShiokMart" class="header-logo-mini" />
+      </div>
+
+      <h2 class="slide-title">Measurable Value for ShiokMart</h2>
+      <p class="slide-subtitle">Immediate CS relief today, actionable CFO reconciliation reports, and a clear path to V2.</p>
+
+      <div class="slide-body">
+        <div class="stats-4">
+          <div class="stat-card">
+            <div class="stat-big">~60%</div>
+            <div class="stat-label">Routine CS ticket load automated (product, delivery &amp; policy)</div>
+          </div>
+          <div class="stat-card red">
+            <div class="stat-big">26 / 516</div>
+            <div class="stat-label">Over-refunds (22 net of shipping) &amp; status mismatches in F10 CFO report</div>
+          </div>
+          <div class="stat-card gold">
+            <div class="stat-big">6 &amp; 143</div>
+            <div class="stat-label">All 6 SM-/SMX- SKU twins reconciled + 143 label-vs-review conflicts logged</div>
+          </div>
+          <div class="stat-card lime">
+            <div class="stat-big">&lt; US$0.001</div>
+            <div class="stat-label">Per customer turn, with real-time spend monitor &amp; hard budget cap</div>
+          </div>
+        </div>
+
+        <div class="bottom-split">
+          <div class="v2-box">
+            <h3>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+              What's Next (V2 Roadmap)
+            </h3>
+            <div class="v2-grid">
+              <div class="v2-item"><strong>Unseen Customer Wording</strong>Enable full agent loop for broader phrasing beyond V1 rules.</div>
+              <div class="v2-item"><strong>Customer OTP Verification</strong>Add login / OTP verification for order &amp; refund lookups.</div>
+              <div class="v2-item"><strong>Live Courier Feeds</strong>Replace June handover estimates with real-time delivery status.</div>
+              <div class="v2-item"><strong>Bundle Pack Lists</strong>Ingest <code>BND-*</code> contents &amp; allergens once supplied.</div>
+            </div>
+          </div>
+
+          <div class="demo-cta">
+            <div>
+              <span class="demo-cta-pill">Up Next • 5:00 – 10:00</span>
+              <h3>Live Chatbot Demo</h3>
+              <p>Let's switch to the live ShiokMart assistant and test it across Customer Mode, Staff Mode, CFO flags, and safety guardrails.</p>
+            </div>
+            <div style="font-size: 13px; font-weight: 700; color: var(--gold-bright);">
+              9 Real Scenarios • Customer &amp; Staff Views
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="slide-footer">
+        <div class="footer-brand">
+          <img src="assets/shiokmart-icon.png" alt="ShiokMart Icon" class="footer-icon" />
+          <span>ShiokMart Customer Service AI Assist • Demo Day</span>
+        </div>
+        <span class="slide-num">6 / 6</span>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- Presenter Notes Drawer (hidden in print/PDF) -->
+  <div id="notesDrawer" class="notes-drawer">
+    <strong>Presenter Talking Point</strong>
+    <span id="notesText"></span>
+  </div>
+
+  <!-- Floating Navigation Controls (hidden in print/PDF) -->
+  <div class="controls-bar">
+    <button class="ctrl-btn" id="prevBtn" title="Previous Slide (Left Arrow)">← Prev</button>
+    <span id="slideCounter">1 / 6</span>
+    <button class="ctrl-btn" id="nextBtn" title="Next Slide (Right Arrow / Space)">Next →</button>
+    <button class="ctrl-btn" id="notesBtn" title="Toggle Talking Points (N)">Notes (N)</button>
+    <button class="ctrl-btn" id="fsBtn" title="Fullscreen (F)">Fullscreen</button>
+  </div>
+
+  <script>
+    const slides = Array.from(document.querySelectorAll('.slide'));
+    const counter = document.getElementById('slideCounter');
+    const notesDrawer = document.getElementById('notesDrawer');
+    const notesText = document.getElementById('notesText');
+    let current = 0;
+
+    function showSlide(idx) {
+      current = Math.max(0, Math.min(slides.length - 1, idx));
+      slides.forEach((s, i) => s.classList.toggle('active', i === current));
+      counter.textContent = `${current + 1} / ${slides.length}`;
+      notesText.textContent = slides[current].dataset.notes || '';
+    }
+
+    document.getElementById('prevBtn').addEventListener('click', () => showSlide(current - 1));
+    document.getElementById('nextBtn').addEventListener('click', () => showSlide(current + 1));
+    document.getElementById('notesBtn').addEventListener('click', () => {
+      notesDrawer.classList.toggle('open');
+    });
+    document.getElementById('fsBtn').addEventListener('click', () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
+        e.preventDefault();
+        showSlide(current + 1);
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        e.preventDefault();
+        showSlide(current - 1);
+      } else if (e.key.toLowerCase() === 'n') {
+        notesDrawer.classList.toggle('open');
+      } else if (e.key.toLowerCase() === 'f') {
+        document.getElementById('fsBtn').click();
+      }
+    });
+
+    // Scale 1280x720 slide cleanly to fit smaller viewports
+    function fitSlides() {
+      const vw = window.innerWidth - 32;
+      const vh = window.innerHeight - 32;
+      const scale = Math.min(vw / 1280, vh / 720, 1.15);
+      slides.forEach((s) => {
+        s.style.transform = `scale(${scale})`;
+      });
+    }
+
+    window.addEventListener('resize', fitSlides);
+    showSlide(0);
+    fitSlides();
+  </script>
+</body>
+</html>
