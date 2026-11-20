@@ -37,6 +37,69 @@ def get_logo_path(internal_mode: bool) -> Path:
     return ASSETS_DIR / filename
 
 
+def move_thread_to_front(threads: list[str], tid: str) -> list[str]:
+    """Return threads with tid placed first (most-recently-active-first)."""
+    return [tid, *[item for item in threads if item != tid]]
+
+
+def format_thread_label(state: dict | None) -> str:
+    """Build a concise, PII-safe sidebar label from structured ChatState fields."""
+    if not state or not state.get("messages"):
+        return "New chat"
+
+    intent = str(state.get("intent") or "").strip().lower()
+    confirmed_sku = str(state.get("confirmed_sku") or "").strip().upper()
+    if confirmed_sku:
+        return f"Product Info · {confirmed_sku}"
+    if intent == "product":
+        return "Product Info"
+
+    order_id = state.get("order_id")
+    if order_id is not None:
+        return f"Order · #{order_id}"
+    if intent == "order":
+        return "Order Status"
+
+    refund_id = state.get("refund_id")
+    if refund_id is not None:
+        return f"Refund · #{refund_id}"
+    consignment = str(state.get("consignment") or "").strip()
+    if consignment:
+        return f"Refund · {consignment}"
+    if intent == "refund":
+        return "Refund Status"
+
+    if intent == "unsupported":
+        return "General Enquiry"
+    return "Enquiry"
+
+
+def resolve_locked_thread_label(
+    existing_labels: dict[str, str],
+    thread_id: str,
+    candidate_label: str,
+) -> str:
+    """Lock the thread label after its first non-empty turn, disambiguating duplicates.
+
+    Note: when a conversation is restored via `?chat=` in a fresh session, `existing_labels`
+    starts empty, so the label is computed once from the restored state and locked thereafter.
+    """
+    current = str(existing_labels.get(thread_id) or "").strip()
+    if current and current != "New chat":
+        return current
+    if not candidate_label or candidate_label == "New chat":
+        return "New chat"
+    other_labels = {
+        label for tid, label in existing_labels.items() if tid != thread_id and label
+    }
+    if candidate_label not in other_labels:
+        return candidate_label
+    suffix = 2
+    while f"{candidate_label} ({suffix})" in other_labels:
+        suffix += 1
+    return f"{candidate_label} ({suffix})"
+
+
 def friendly_source_label(raw_source: str) -> str:
     """Convert a technical table/file source into a customer-friendly citation label."""
     src = raw_source.strip()
@@ -472,6 +535,9 @@ if "thread_id" not in st.session_state:
         st.sidebar.warning("Invalid conversation link; a new private conversation was created.")
     st.session_state.thread_id = tid
     st.session_state.chat_threads = [tid]
+    st.session_state.chat_labels = {}
+elif "chat_labels" not in st.session_state:
+    st.session_state.chat_labels = {}
 
 
 def select_thread(tid: str) -> None:
@@ -479,18 +545,38 @@ def select_thread(tid: str) -> None:
     st.query_params["chat"] = tid
 
 
-st.sidebar.title("CS Assist")
-if st.sidebar.button("New chat"):
-    new_id = str(uuid.uuid4())
-    st.session_state.chat_threads.append(new_id)
-    select_thread(new_id)
-    st.rerun()
+with st.sidebar:
+    header_icon_col, header_title_col = st.columns([0.22, 0.78], vertical_alignment="center")
+    with header_icon_col:
+        if FAVICON_PATH.exists():
+            st.image(str(FAVICON_PATH), width=30)
+    with header_title_col:
+        st.markdown("### CS Assist")
 
-st.sidebar.caption("Keep this private URL to resume the current chat after a restart.")
-for index, tid in enumerate(st.session_state.chat_threads):
-    if st.sidebar.button(f"Conversation {index + 1}", key=tid):
-        select_thread(tid)
+    if st.button("+ New chat", width="stretch", type="primary"):
+        new_id = str(uuid.uuid4())
+        st.session_state.chat_threads = move_thread_to_front(st.session_state.chat_threads, new_id)
+        st.session_state.chat_labels[new_id] = "New chat"
+        select_thread(new_id)
         st.rerun()
+
+    st.divider()
+    st.caption("Recent chats")
+    for tid in st.session_state.chat_threads:
+        label = st.session_state.chat_labels.get(tid, "New chat")
+        is_active = tid == st.session_state.thread_id
+        button_label = f"💬 {label}" if is_active else label
+        if st.button(
+            button_label,
+            key=tid,
+            width="stretch",
+            type="primary" if is_active else "secondary",
+        ):
+            select_thread(tid)
+            st.rerun()
+
+    st.divider()
+    st.caption("Keep this private URL to resume the current chat after a restart.")
 select_thread(st.session_state.thread_id)
 config = {
     "configurable": {
@@ -505,6 +591,12 @@ except Exception as exc:
     logging.getLogger(__name__).error("Checkpoint read failed (%s)", type(exc).__name__)
     st.error("I couldn't restore the conversation. Check the local checkpoint database.")
     st.stop()
+
+st.session_state.chat_labels[st.session_state.thread_id] = resolve_locked_thread_label(
+    st.session_state.chat_labels,
+    st.session_state.thread_id,
+    format_thread_label(state),
+)
 
 for message in state.get("messages", []):
     if isinstance(message, (HumanMessage, AIMessage)) and message.content:
@@ -526,12 +618,20 @@ if user_input:
         st.text(str(message.content))
     try:
         with st.spinner("Checking approved sources..."):
-            chatbot.invoke({"messages": [message]}, config=config)
+            updated_state = chatbot.invoke({"messages": [message]}, config=config)
     except Exception as exc:
         # UI boundary: unexpected failures are visible, never success-shaped.
         logging.getLogger(__name__).error("Enquiry failed (%s)", type(exc).__name__)
         st.error("I couldn't complete this enquiry. Check local services and try again; no action was performed.")
         st.stop()
+    st.session_state.chat_threads = move_thread_to_front(
+        st.session_state.chat_threads, st.session_state.thread_id
+    )
+    st.session_state.chat_labels[st.session_state.thread_id] = resolve_locked_thread_label(
+        st.session_state.chat_labels,
+        st.session_state.thread_id,
+        format_thread_label(updated_state),
+    )
     st.rerun()
 
 result = state.get("tool_result", {})
