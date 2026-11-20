@@ -265,6 +265,7 @@ refunds:
 |--------|--------|----------|------------------|
 | Product Database | MySQL | `localhost:3307` | Manual schema refresh |
 | Product Labels | Images (JPG) | `data/images/product_labels/` | Manual (when SKU added) |
+| Label Facts | MySQL `verified_facts` (`fact`, `gap`) | Published by stage 4 of the label pipeline; read through `verified_facts.py` | Manual (new publish) |
 | Returns Policy | Text | `data/docs/policies/returns_policy_v3_draft.txt` | Manual (policy change) |
 | Courier Manifest | CSV | `data/tabular/courier_manifest_jun2026.csv` | Manual (monthly) |
 | Customer Reviews | JSONL | `data/docs/reviews/product_reviews.jsonl` | Manual (batch import) |
@@ -272,7 +273,7 @@ refunds:
 
 **Conflict Resolution:**
 - Product name: Database > Labels > Reviews
-- Halal status: Labels (scanned image) > Database
+- Halal status: Verified label facts (from the scanned photo) > Database
 - Price: Database > Labels > Historical data
 - Stock: 3PL data (most current), Database secondary
 
@@ -286,7 +287,7 @@ refunds:
 |-------|-----------|-----|
 | **Agent Orchestration** | LangGraph | Multi-turn, checkpointing, state management |
 | **LLM** | ChatOpenAI (`gpt-4o-mini`) | Structured output, function calling, cost-effective (course endpoint) |
-| **Embeddings** | OpenAI `text-embedding-3-small` | Semantic retrieval where needed |
+| **Embeddings** | Not used in the current code | Vector search is listed under Future Improvements |
 | **Database** | MySQL 8.0 | Structured query, ACID, client provided schema |
 | **OCR / Label Extraction** | Vision-Language Model + Tesseract (`pytesseract`) + `verified_facts.py` | Human-verified label facts with photo provenance |
 | **Web Framework** | Streamlit | Rapid prototyping, no front-end coding |
@@ -299,8 +300,8 @@ refunds:
 |-----------|------|---------|
 | **Logging** | Python `logging` module | Trace tool calls, errors |
 | **Persistence** | SQLite (SqliteSaver) | Message history, crash recovery |
-| **Cost Tracking** | `langchain.callbacks.get_openai_callback()` | Token counting, spend monitoring |
-| **Debugging** | LangSmith (optional) | Trace visualization, performance analysis |
+| **Cost Tracking** | Budget reservation before each LLM call and usage records in `outputs/traces.sqlite` (`llm_calls` table); summaries in `shiokmart/monitoring.py` | Spend monitoring against the budget |
+| **Request traces** | `record_trace()` in `shiokmart/backend.py` | Tool, latency and cost for each turn |
 
 ---
 
@@ -348,7 +349,7 @@ refunds:
 - ✅ Fast (no extra LLM calls for validation)
 - ✅ Testable (unit tests verify guardrails work)
 
-**Example:**
+**Example (illustrative sketch; the real `input_guard()` in `shiokmart/guardrails.py` returns an `(outcome, message)` pair or `None`, and also enforces the 2,000-character limit):**
 ```python
 # ✅ GOOD: Deterministic guard
 def input_guard(question: str) -> bool:
@@ -424,6 +425,8 @@ def input_guard(question: str) -> bool:
 ## Constraints & Limits
 
 ### Performance
+
+These are targets. No automated benchmark measures them yet, and the 100-turn limit is not enforced in code.
 
 | Metric | Target | Rationale |
 |--------|--------|-----------|
@@ -519,6 +522,7 @@ def input_guard(question: str) -> bool:
 | 2026-11-05 | 0.1 | Initial architecture (Week 1) |
 | 2026-11-08 | 0.2 | Added package layer, guardrails detail (Week 2) |
 | 2026-11-20 | 0.3 | Synced entry point (`shiokmart/app.py`), full module layout, `gpt-4o-mini`, and verified-facts OCR pipeline (Week 3) |
+| 2026-11-20 | 0.3.1 | Layer boxes and the query sequence converted to Mermaid; source list, tech stack and observability rows corrected against the code |
 | 2026-11-21 | 0.4 (planned) | Post-demo lessons learned |
 
 ---
