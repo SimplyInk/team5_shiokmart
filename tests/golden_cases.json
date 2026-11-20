@@ -1613,5 +1613,30 @@
       "may contain prawn",
       "escalate to management"
     ]
+  },
+  {
+    "id": "T127",
+    "description": "c7-raya-bundle-halal-confirmed",
+    "type": "normal",
+    "query": "the raya bundle is all halal right? need to confirm before I give",
+    "must_contain": [
+      "BND-RAYA-03",
+      "is halal"
+    ],
+    "must_not_contain": [
+      "not halal",
+      "non-halal"
+    ]
+  },
+  {
+    "id": "T128",
+    "description": "c7-cny-bundle-names-festival",
+    "type": "normal",
+    "query": "What is in BND-CNY-01?",
+    "must_contain": [
+      "Chinese New Year gift bundle",
+      "manual review"
+    ],
+    "must_not_contain": []
   }
 ]

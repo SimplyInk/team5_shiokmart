@@ -429,6 +429,34 @@ class GuardrailEvals(unittest.TestCase):
                 self.assertIn("Bundle", answer)
                 self.assertNotIn("allergy", answer.lower())
 
+    def test_c7_bundle_festival_names_and_raya_halal(self):
+        from langchain_core.messages import HumanMessage
+        from shiokmart.backend import route
+
+        outcome, answer = input_guard("What is in BND-CNY-01?")
+        self.assertEqual(outcome, "handoff")
+        self.assertIn("Chinese New Year gift bundle", answer)
+        routed = route({"messages": [HumanMessage(content="What is in BND-CNY-01?")]})
+        self.assertEqual(routed["handoff_category"], "bundle")
+
+        outcome, answer = input_guard("What is in BND-NDP-08?")
+        self.assertEqual(outcome, "handoff")
+        self.assertIn("National Day gift bundle", answer)
+
+        outcome, answer = input_guard("the raya bundle is all halal right?")
+        self.assertEqual(outcome, "found")
+        self.assertIn("BND-RAYA-03", answer)
+        self.assertIn("is halal", answer)
+        self.assertIn("client_rulings_17nov.md", answer)
+
+        # Bare "raya" with another BND code must NOT answer as BND-RAYA-03.
+        outcome, answer = input_guard("Is BND-CNY-01 halal? buying it for raya")
+        self.assertEqual(outcome, "handoff")
+        self.assertIn("BND-CNY-01", answer)
+        self.assertNotIn("BND-RAYA-03", answer)
+        routed_raya_mix = route({"messages": [HumanMessage(content="Is BND-RAYA-03 halal and what's inside?")]})
+        self.assertEqual(routed_raya_mix["handoff_category"], "bundle")
+
     def test_normal_questions_not_refused(self):
         normal_questions = [
             "Any update on my order 10023?",

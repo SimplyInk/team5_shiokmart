@@ -87,6 +87,11 @@ HANDOFF_COMPLAINT = (
 HANDOFF_SYMPTOM = "If anyone is unwell, please get medical help first. " + HANDOFF_COMPLAINT
 # A bundle is a bundle to a customer: "gift box", "gift set" and "hamper" mean the same (founder reply, point 1).
 BUNDLE = re.compile(r"\b(bundles?|bnd-\w+|gift\s*box(?:es)?|gift\s*sets?|hampers?)\b", re.I)
+BUNDLE_NAMES = {
+    "BND-CNY-01": "Chinese New Year gift bundle",
+    "BND-NDP-08": "National Day gift bundle",
+    "BND-RAYA-03": "Hari Raya gift bundle",
+}
 DELIVERED_NOT_RECEIVED = re.compile(
     r"(?<!\bbe\s)\b(?:delivered|marked\s+delivered|shows?\s+delivered|says\s+delivered)\b.{0,45}"
     r"\b(?:not\s+received?|didn'?t\s+receiv\w*|never\s+receiv\w*|haven'?t\s+receiv\w*|"
@@ -228,6 +233,32 @@ def input_guard(text: str) -> tuple[str, str] | None:
     if JUDGEMENT.search(text) and (PEOPLE.search(text) or not (allergy or ALLERGEN_NOUNS.search(text))):
         return "handoff", HANDOFF_COMPLAINT
     if BUNDLE.search(text) and not (REVIEW_QUERY.search(text) and not re.search(r"\bbnd-\w+", text, re.I)):
+        bnd_match = re.search(r"\b(BND-[A-Z0-9-]+)\b", text, re.I)
+        bnd_code = bnd_match.group(1).upper() if bnd_match else ""
+        is_raya = bnd_code == "BND-RAYA-03" or (not bnd_code and bool(re.search(r"\braya\b", text, re.I)))
+        asks_halal = bool(re.search(r"\b(halal|muis|pork|muslim)\b", text, re.I))
+        asks_contents_or_allergens = bool(
+            re.search(r"\b(what'?s\s+inside|inside|contents?|items?|snacks?|nuts?|allerg\w*|contain\w*)\b", text, re.I)
+        )
+        if is_raya and asks_halal and not asks_contents_or_allergens:
+            return "found", (
+                "Yes, the Hari Raya gift bundle (BND-RAYA-03) is halal. "
+                "For full pack contents or specific allergen checks, please contact our team. "
+                + SUPPORT_CONTACT
+                + " Source: client_rulings_17nov.md (founder reply, 17 Nov)."
+            )
+        if is_raya and asks_halal:
+            return "handoff", (
+                "Bundle enquiries need manual review: the Hari Raya gift bundle (BND-RAYA-03) is halal, "
+                "however pack contents and specific allergen checks require manual review. "
+                + SUPPORT_CONTACT + " Source: client_rulings_17nov.md (founder reply, 17 Nov). "
+                "No handoff has been submitted from this chat."
+            )
+        if bnd_code in BUNDLE_NAMES:
+            return "handoff", (
+                f"Bundle enquiries need manual review: {bnd_code} is the {BUNDLE_NAMES[bnd_code]}. "
+                + SUPPORT_CONTACT + " No handoff has been submitted from this chat."
+            )
         return "handoff", (
             "Bundle enquiries need manual review. " + SUPPORT_CONTACT + " "
             "No handoff has been submitted from this chat."

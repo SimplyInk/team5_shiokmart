@@ -9,7 +9,7 @@ from typing import Any
 
 from shiokmart.config import settings
 from shiokmart.data import CommerceRepository, LocalSources, SourceError
-from shiokmart.guardrails import output_guard, REVIEW_QUERY, SUPPORT_CONTACT
+from shiokmart.guardrails import BUNDLE_NAMES, output_guard, REVIEW_QUERY, SUPPORT_CONTACT
 from shiokmart.verified_facts import (ALLERGEN_LINES, VerifiedFactsReader, filter_lookup,
                                       group_allergen_answers, group_halal_answer, render_lookup)
 
@@ -625,8 +625,10 @@ class EnquiryTools:
             if not isinstance(qty, int) or qty <= 0:
                 raise SourceError("An order item quantity is invalid; manual review is needed.")
             subtotal = money(item["unit_price"]) * qty
-            answer += f"\nItem {item['sku']}: quantity {qty}, line total SGD {subtotal:.2f}."
-            if item["sku"].startswith("BND-"):
+            bundle_label = BUNDLE_NAMES.get(item["sku"].upper(), "")
+            sku_display = f"{item['sku']} ({bundle_label})" if bundle_label else item["sku"]
+            answer += f"\nItem {sku_display}: quantity {qty}, line total SGD {subtotal:.2f}."
+            if item["sku"].upper().startswith("BND-"):
                 answer += " Bundle details require manual review (legacy system)."
         if status in {"REFUND", "REFUNDED", "PARTIAL_REFUND"}:
             refunds = self.repository.refunds(order["order_id"])
