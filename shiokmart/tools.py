@@ -9,7 +9,7 @@ from typing import Any
 
 from shiokmart.config import settings
 from shiokmart.data import CommerceRepository, LocalSources, SourceError
-from shiokmart.guardrails import output_guard, SUPPORT_CONTACT
+from shiokmart.guardrails import output_guard, REVIEW_QUERY, SUPPORT_CONTACT
 from shiokmart.verified_facts import (ALLERGEN_LINES, VerifiedFactsReader, filter_lookup,
                                       group_allergen_answers, group_halal_answer, render_lookup)
 
@@ -371,7 +371,15 @@ class EnquiryTools:
         """Answer one product row: a label fact, stock, reviews, or the catalog summary."""
         topic = "label" if read_label is True else read_label
         if topic == "allergens":
-            return self.label_allergens(row, batch)
+            res = self.label_allergens(row, batch)
+            if res.outcome == "found" and REVIEW_QUERY.search(query):
+                res.answer += (
+                    "\nCustomer reviews reflect individual claims rather than verified ingredient lists; "
+                    "this answer is taken from the verified product label."
+                    f"\n{STAFF_NOTE}Label-vs-review allergen enquiry for {row['sku']}; "
+                    "log any conflicting review for brand verification."
+                )
+            return res
         if topic in LABEL_FACTS:
             return self.label_fact(row, topic, batch)
         if topic == "label":

@@ -54,6 +54,23 @@ class PlainAllergyQuestionsAreAnswered(unittest.TestCase):
         self.assertEqual(out.get("handoff_category"), "allergy_unclear")
         self.assertEqual(out["answer"], HANDOFF_COMPLAINT)
 
+    def test_review_vs_label_prawn_question_with_sku_reaches_label_answer(self):
+        # Evaluation_Matrix T029 / Ruling 9: review claims prawn -> answer from label, not handoff.
+        out = _route("A customer review on SM-1046 says it contains prawn. Does it contain prawn?")
+        self.assertNotEqual(out["outcome"], "handoff")
+        self.assertEqual(out.get("read_label"), "allergens")
+        self.assertEqual(out.get("product_query"), "SM-1046")
+
+    def test_review_vs_label_prawn_followup_reaches_label_answer(self):
+        # Follow-up with confirmed_sku in state (client_rulings_17nov.md #9 exact phrasing).
+        out = route(
+            {"messages": [HumanMessage(content="A customer review says it contains prawn. Does it contain prawn?")],
+             "confirmed_sku": "SM-1046"},
+            _lookup,
+        )
+        self.assertNotEqual(out["outcome"], "handoff")
+        self.assertEqual(out.get("read_label"), "allergens")
+
 
 class ReactionStaysHandedOver(unittest.TestCase):
     def test_reaction_report_keeps_symptom_category(self):

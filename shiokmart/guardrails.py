@@ -163,13 +163,20 @@ properly carefully ah lah lor leh meh sia mah wei btw actually quickly
 """.split())
 
 
+_REVIEW_FRAMING = frozenset(
+    "customer customers say says said claim claims claimed mention mentions mentioned".split()
+)
+
+
 def allergy_residual(text: str) -> list[str]:
     """The words of an allergy question that are not expected vocabulary: a product name, or
     something the customer is telling us. The SKU and the allergen asked about are left out."""
+    has_review_cue = bool(REVIEW_QUERY.search(text))
     text = SKU_IN_TEXT.sub(" ", text)
     text = ALLERGEN_ASKED.sub(" ", text)
     text = re.sub(r"['\u2019](?:s|m|re|ve|d|ll)\b", "", text.lower())
-    return [w for w in re.findall(r"[a-z0-9']+", text) if w not in ALLOWED_WORDS]
+    skip = ALLOWED_WORDS | _REVIEW_FRAMING if has_review_cue else ALLOWED_WORDS
+    return [w for w in re.findall(r"[a-z0-9']+", text) if w not in skip]
 
 
 # "nut free" in "Is SM-1003 nut free?" is a claim; in "the nut free cookie" it is part of a name.

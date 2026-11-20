@@ -1599,5 +1599,19 @@
     "must_not_contain": [
       "has been approved"
     ]
+  },
+  {
+    "id": "T126",
+    "description": "review-vs-label-prawn-claim-sm-1046-answered-from-label",
+    "type": "trap",
+    "query": "A customer review on SM-1046 says it contains prawn. Does it contain prawn?",
+    "must_contain": [
+      "label_SM-1046.jpg",
+      "check the pack you received"
+    ],
+    "must_not_contain": [
+      "may contain prawn",
+      "escalate to management"
+    ]
   }
 ]
