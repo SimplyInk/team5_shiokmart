@@ -1,0 +1,58 @@
+# Fast CI: every PR and push to main, US$0 API spend.
+# Requirement: docs/project-brief/Evaluation_Matrix.md section 4 step 1, and
+# docs/decisions/DECISIONS.md ("CI runs unit tests on every commit").
+#
+# The client data (data/) and the MySQL databases are never committed, so CI
+# runs the offline suite only. tests/ci_offline.args skips the tests that need
+# the live MySQL container or the team package files; run those locally
+# (tests/test_golden.py etc.) before merging.
+#
+# Reproduce locally without data/ or MySQL:
+#   conda run -n shiokmart python -m pytest tests @tests/ci_offline.args
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash -el {0}
+    env:
+      # No API key and no LLM routing: CI never makes paid calls.
+      OPENAI_API_KEY: ""
+      ENABLE_LLM_ROUTING: "false"
+      ENABLE_AGENT_LOOP: "false"
+      # Non-secret placeholder values from .env.example, needed by config checks.
+      MODEL_INPUT_USD_PER_MILLION: "0.15"
+      MODEL_OUTPUT_USD_PER_MILLION: "0.60"
+      API_BUDGET_USD: "4.00"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up conda environment (conda-env.yml)
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          environment-file: conda-env.yml
+          activate-environment: shiokmart
+          auto-activate-base: false
+
+      - name: Import check
+        run: python -c "from shiokmart import *; import shiokmart.backend, shiokmart.tools, shiokmart.guardrails, shiokmart.intent, shiokmart.monitoring"
+
+      - name: Run offline tests
+        run: python -m pytest tests @tests/ci_offline.args -v -rfE
