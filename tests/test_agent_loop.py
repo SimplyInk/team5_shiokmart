@@ -44,6 +44,8 @@ class AgentToolsTests(unittest.TestCase):
         self.assertEqual(data["outcome"], "found")
         self.assertEqual(data["sku"], "SM-1001")
         self.assertEqual(data["candidates"], [])
+        self.assertIn("Matched product", data["answer"])
+        self.assertNotIn("candidates", data["answer"].lower())
 
     def test_aggregate_offers_candidates_only_when_ambiguous(self):
         single = ToolResult("found", "one", ["shiokmart.catalog"], sku="SM-1014",
