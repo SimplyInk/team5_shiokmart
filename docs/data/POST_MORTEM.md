@@ -2,7 +2,7 @@
 
 1. **Harness-First Engineering:** Putting guardrails.py, SqliteSaver crash recovery, traces.sqlite cost metering, and golden_cases.json in place early meant every new feature was immediately testable offline at US$0 cost.
 
-2. **4-Stage Label ETL + Human Review:** Separating VLM/OCR extraction from human sign-off (verified_facts MySQL store) eliminated the risk of unverified AI transcriptions reaching customers.
+2. **4-Stage Label ETL + Human Review:** Separating VLM/OCR extraction from human sign-off (verified_facts MySQL store) reduced the risk of unverified AI transcriptions reaching customers. Facts that passed automatic checks without human review are still published, and the chatbot and the pitch need to state that.
 
 3. **Customer Mode vs. Staff Mode:** Separating customer-facing clarity from internal CFO/CS audit flags (hide_staff_notes) solved the tension between transparency and customer confusion.
 
@@ -16,9 +16,9 @@
 
 * Keyword hijacking (TC-SM-P-003): Pre-purchase queries containing "order" (e.g., "thinking to order SM-1001, when does it expire?") were misrouted to order-ID clarification instead of product lookup.
 
-* Resolution: Refactored route() in backend.py, expanded guardrails.py, and updated the intent.py prompt (127/127 non-DB tests passing).
+* Resolution: Refactored route() in backend.py, expanded guardrails.py, and updated the intent.py prompt. Test count to be confirmed from a dated run before it is quoted.
 
-3. **Documentation & Config Drift:** Early docs drifted from code (e.g., ARCHITECTURE.md policy rule, .env.example paths, Evaluation_Matrix.md referencing unmerged FAISS flags). This is because of learning come later than project and we have to do agile approach and tweak the architecture along the way.
+3. **Documentation & Config Drift:** Early docs drifted from code (e.g., ARCHITECTURE.md policy rule, .env.example paths, Evaluation_Matrix.md referencing unmerged FAISS flags). The docs were written before the design settled and were not updated as it changed. The team worked in an agile way and adjusted the architecture along the way.
 
 4. **Data Pipeline for Human-Verified Facts:** We built a full staged pipeline (readings, rule checks, human review, publish) for the label photos, because label answers are safety-critical. We did not have time to apply the same staging to orders, courier, stock, reviews and policy. Those are read directly and cleaned in code at read time, which handles the known traps but gives less audit trail. Next time we would plan the pipeline per source by risk in week 1, and budget time for each.
     
