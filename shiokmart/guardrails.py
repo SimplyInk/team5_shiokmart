@@ -1,6 +1,7 @@
 """Deterministic boundaries, applied before retrieval and before rendering."""
 
 import re
+from datetime import datetime
 
 # Someone reports being unwell, or asks about a reaction: a person must look at it (A3).
 SYMPTOM = re.compile(
@@ -75,6 +76,29 @@ SOFT_SYMPTOM = re.compile(
 # One "contact" message, no more than needed (consult 16 Nov: three "contact support" lines were too many).
 # How to reach support (client, 17 Nov): the channel and hours a customer needs.
 SUPPORT_EMAIL = "support@shiokmart.sg"
+WRITE_REFUSAL = (
+    "I can only check individual product, order and refund information. "
+    "I cannot expose private customer data, run arbitrary SQL, or change "
+    "orders, payments or refunds."
+)
+
+
+def write_refusal(now: datetime | None = None) -> str:
+    """The refusal for write requests: what we cannot do, where to go, and when support is back.
+
+    Support hours are from support_hours.py (founder reply, 17 Nov, point 5).
+    """
+    from shiokmart.support_hours import SGT, is_open, next_open
+
+    now = (now or datetime.now(SGT)).astimezone(SGT)
+    text = WRITE_REFUSAL + " " + SUPPORT_CONTACT
+    if not is_open(now):
+        back = next_open(now)
+        when = back.strftime("%A %d %B at %I:%M%p").replace(" 0", " ").replace("AM", "am").replace("PM", "pm")
+        text += f" Support is closed right now. We are back on {when}."
+    return text
+
+
 SUPPORT_CONTACT = (
     "Reach support at support@shiokmart.sg or on WhatsApp (the number is on our website), "
     "Monday to Saturday, 9am to 6pm, closed on public holidays."
@@ -213,11 +237,7 @@ def allergy_question(text: str) -> str:
 def input_guard(text: str) -> tuple[str, str] | None:
     if len(text) > 2000:
         return "refused", "Please keep your enquiry under 2,000 characters."
-    refusal = (
-        "I can only check individual product, order and refund information. "
-        "I cannot expose private customer data, run arbitrary SQL, or change "
-        "orders, payments or refunds."
-    )
+    refusal = WRITE_REFUSAL
     if PRIVATE.search(text):
         return "refused", refusal
     allergy = ALLERGY_CORE.search(text)
@@ -270,7 +290,7 @@ def input_guard(text: str) -> tuple[str, str] | None:
             + " No handoff has been submitted from this chat."
         )
     if WRITE.search(text):
-        return "refused", refusal
+        return "refused", write_refusal()
     if NUTRITION.search(text):
         return "not_found", (
             "Nutrition values such as calories are not in our product data. "

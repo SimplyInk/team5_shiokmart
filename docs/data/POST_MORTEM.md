@@ -8,19 +8,22 @@
 
 # What Went Wrong / Key Surprises
 
-1. **Unbacked verified:** true Flags (ISS-002): Early label_checked.json marked all 64 rows verified: true before human spot-checks, even though 36 rows were flagged in review_queue.json (28 on halal). Fix: Retired label_checked.json in PR #37 in favour of Stage 4 MySQL verified_facts.
+1. **Delay of Data Clarification:** PARTIAL_REFUND orders with REJECTED refund rows (39.4% non-approved), 57.7% orders vs courier mismatches, SMX- stale-promo twins, and BND-* legacy bundles required client rulings (17 Nov) rather than technical guesswork. Spotted data issues in week 1 but only done data clarification in week 3. This led to time crunch in the last mile of project delivery.
 
-2. **Hidden Data Landmines:** PARTIAL_REFUND orders with REJECTED refund rows (39.4% non-approved), 57.7% orders vs courier mismatches, SMX- stale-promo twins, and BND-* legacy bundles required client rulings (17 Nov) rather than technical guesswork.
+2. **Intent Routing & Guardrail False Positives (PR #78):**
+ 
+* Over-sensitive allergy handoffs (TC-SM-P-002): Natural conversational filler mistakenly triggered manual-review escalations.
 
-3. **Routing & Guardrail Edge Cases (PR #78):**
+* Keyword hijacking (TC-SM-P-003): Pre-purchase queries containing "order" (e.g., "thinking to order SM-1001, when does it expire?") were misrouted to order-ID clarification instead of product lookup.
 
-- Conversational filler in allergy questions triggered false manual-review handoffs (TC-SM-P-002).
+* Resolution: Refactored route() in backend.py, expanded guardrails.py, and updated the intent.py prompt (127/127 non-DB tests passing).
 
-- Pre-purchase phrasing like "thinking to order SM-1001, when does it expire?" was hijacked by the word "order" into order-ID clarification (TC-SM-P-003).
+3. **Documentation & Config Drift:** Early docs drifted from code (e.g., ARCHITECTURE.md policy rule, .env.example paths, Evaluation_Matrix.md referencing unmerged FAISS flags). This is because of learning come later than project and we have to do agile approach and tweak the architecture along the way.
 
-- Fix: Refactored route() in backend.py, expanded guardrails.py, and updated intent.py prompt (127/127 non-DB tests passing).
+4. **Data Pipeline for Human-Verified Facts:** We built a full staged pipeline (readings, rule checks, human review, publish) for the label photos, because label answers are safety-critical. We did not have time to apply the same staging to orders, courier, stock, reviews and policy. Those are read directly and cleaned in code at read time, which handles the known traps but gives less audit trail. Next time we would plan the pipeline per source by risk in week 1, and budget time for each.
+    
+5. **Limited Technical Roadmap & Scope Breakdown:** The team lacked deep software architecture expertise to define a clear technical roadmap upfront, as well as strong scope-decomposition support to translate requirements into well-defined tasks—leading to shifting roles and rework.
 
-4. **Documentation & Config Drift:** Early docs drifted from code (e.g., ARCHITECTURE.md policy rule, .env.example paths, Evaluation_Matrix.md referencing unmerged FAISS flags).
 
 # What We Would Do Differently Next Time
 
@@ -29,3 +32,5 @@
 2. **Single Source of Truth for Docs:** Generate or validate doc status against code flags in CI so retired files (label_checked.json) and unimplemented flags (ENABLE_SEMANTIC_SEARCH) don't linger in active specs.
 
 3. **Gate verified_facts Seeding in Test Setup:** Ensure local MySQL verified_facts seeding is part of the one-command dev/test bootstrap so test_conversation.py never fails on an unseeded local DB.
+
+4. **Establish Upfront Architecture & Scope Ownership:** Assign a technical/software architect early to define a clear technical roadmap, and pair them with a delivery lead to break the scope into well-defined workstreams and stable team roles before build starts.
