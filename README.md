@@ -163,10 +163,13 @@ It never changes the configured ShiokMart database.
 ## Deliverables
 
 - Working application (live demo; a judging panel plays your customer and asks unscripted questions)
-- Architecture documentation with **at least two Mermaid diagrams** (in `docs/`)
-- Data quality report: every trap you found and how you handled it
+- Architecture documentation with **at least two Mermaid diagrams** (in `docs/`):
+  - [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md): how label facts are built, how data is read at chat time, the LangGraph node graph, and a sequence diagram of one question.
+  - [er_diagram.md](docs/data/er_diagram.md): the ER diagrams of the SQL schema and of all sources.
+  - [solution_architecture_design.md](docs/architecture/solution_architecture_design.md) and [data_stores.md](docs/architecture/data_stores.md): the request path and the stores, with more diagrams.
+- Data quality report: every trap you found and how you handled it: [data_quality_report.md](docs/data/data_quality_report.md)
 - 5-minute pitch
-- Honest post-mortem (what you'd do differently)
+- Honest post-mortem (what you'd do differently): [POST_MORTEM.md](docs/data/POST_MORTEM.md)
 
 ## Timeline
 
