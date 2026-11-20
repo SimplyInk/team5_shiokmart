@@ -582,6 +582,18 @@ class ConversationEvals(unittest.TestCase):
                     self.assertNotIn(result["outcome"], {"refused", "handoff"})
                     self.assertNotIn("I can only help with product, order and refund enquiries.", result["answer"])
 
+    def test_model_product_query_is_cleaned_like_the_rules_path(self):
+        """T118: the model keeps "frozen" in the product name; no catalog name has it, so the search found nothing."""
+        from shiokmart.intent import ParsedIntent
+
+        with patch.dict(os.environ, {"ENABLE_LLM_ROUTING": "true"}), patch(
+            "shiokmart.backend.parse_intent",
+            return_value=(ParsedIntent(intent="product", product_query="frozen Demo Snack"), ""),
+        ):
+            result = self.turn("Thinking to order the frozen Demo Snack for a party next month. what's the expiry date ah?")
+        self.assertIn(("products", "Demo Snack"), self.repo.calls)
+        self.assertNotIn("couldn't find", result["answer"])
+
     def test_e7_off_topic_message_still_refused_with_routing_on(self):
         from shiokmart.intent import ParsedIntent
 
