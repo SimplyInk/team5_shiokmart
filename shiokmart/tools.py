@@ -146,9 +146,14 @@ def hide_staff_notes(text: str) -> str:
     return "\n".join(kept)
 
 
-def refund_lines(rows: list[dict[str, Any]], total: object, dated: bool = True) -> tuple[str, bool]:
-    """List refund records; flag it (as a staff note) when they add up to more than
-    the order total. dated=False lists status and amount only."""
+def refund_lines(
+    rows: list[dict[str, Any]],
+    total: object,
+    dated: bool = True,
+    shipping_fee: object = 0,
+) -> tuple[str, bool]:
+    """List refund records; flag it (as a staff note) when they exceed the order total
+    (or order total + shipping fee per client ruling 4 / B12). dated=False lists status and amount only."""
     if not rows:
         return "No refund record was found; a refund status cannot be inferred.", False
     lines = []
@@ -161,11 +166,28 @@ def refund_lines(rows: list[dict[str, Any]], total: object, dated: bool = True) 
             raise SourceError("Refund status is unknown; manual review is required.")
         date = f"; {row['refund_date']}" if dated else ""
         lines.append(f"Refund {row['refund_id']}: {status}; SGD {amount:.2f}{date}.")
-    exceeds = recorded_total > money(total)
-    if exceeds:
+    order_total = money(total)
+    fee = money(shipping_fee or 0)
+    max_with_shipping = order_total + fee
+    exceeds = recorded_total > order_total
+    if recorded_total > max_with_shipping:
+        limit_desc = (
+            f"original order total SGD {order_total:.2f} plus shipping fee SGD {fee:.2f} "
+            f"(SGD {max_with_shipping:.2f})"
+            if fee > 0
+            else f"original order total SGD {order_total:.2f} (free shipping)"
+        )
         lines.append(
             f"{STAFF_NOTE}Recorded refund amounts total SGD {recorded_total:.2f}, exceeding the "
-            f"original order total SGD {money(total):.2f}. Manual reconciliation is needed. "
+            f"{limit_desc}. Manual reconciliation is needed. "
+            "This is a sum of recorded amounts, including pending/rejected records, not money paid."
+        )
+    elif exceeds:
+        lines.append(
+            f"{STAFF_NOTE}Recorded refund amounts total SGD {recorded_total:.2f}, exceeding the "
+            f"original order total SGD {order_total:.2f} but within order total plus shipping fee "
+            f"SGD {fee:.2f} (SGD {max_with_shipping:.2f}). Manual reconciliation is needed to confirm "
+            "whether the fault was ShiokMart's (wrong item, damaged, or missing). "
             "This is a sum of recorded amounts, including pending/rejected records, not money paid."
         )
     return "\n".join(lines), exceeds
@@ -632,7 +654,7 @@ class EnquiryTools:
                 answer += " Bundle details require manual review (legacy system)."
         if status in {"REFUND", "REFUNDED", "PARTIAL_REFUND"}:
             refunds = self.repository.refunds(order["order_id"])
-            text, _ = refund_lines(refunds, order["order_total"])
+            text, _ = refund_lines(refunds, order["order_total"], shipping_fee=order.get("shipping_fee", 0))
             answer += "\n" + text
             refund_conflict = _refund_order_conflict(status, refunds, order["order_total"])
             if refund_conflict:
@@ -1180,7 +1202,9 @@ class EnquiryTools:
         order = self.repository.order(order_id)
         refunds = self.repository.refunds(order_id) if order else []
         if order and refunds:
-            text, exceeds = refund_lines(refunds, order["order_total"], dated=True)
+            text, exceeds = refund_lines(
+                refunds, order["order_total"], dated=True, shipping_fee=order.get("shipping_fee", 0)
+            )
             refund_conflict = _refund_order_conflict(order["status"], refunds, order["order_total"])
             if refund_conflict:
                 text = f"{text}\n{refund_conflict}"
