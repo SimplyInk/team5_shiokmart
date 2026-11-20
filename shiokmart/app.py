@@ -662,6 +662,9 @@ if INTERNAL_REVIEW_MODE and state.get("tool_name"):
             "latency_ms": state.get("tool_latency_ms"),
             "sources": result.get("sources", []),
             "missing_fields": result.get("missing_fields", []),
+            # Staff-only: the reason for a hand-off or reconciliation. Shown here because the staff note
+            # is removed from the agent's answer text (agent_loop._fallback_answer uses hide_staff_notes).
+            "handoff_reason": state.get("handoff_reason", ""),
         })
 
 if INTERNAL_REVIEW_MODE:
