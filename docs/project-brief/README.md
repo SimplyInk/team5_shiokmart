@@ -5,6 +5,9 @@ This directory contains the **project scope, client requirements, and grading ru
 ## Files
 
 - **[presentation_deck.md](presentation_deck.md)** — Marp-compatible Markdown presentation deck for the 5-minute Demo Day pitch. Contains slide content, verbatim presenter timing scripts (0:00–5:00), and anticipated judge Q&A defense notes.
+- **External Deliverable Links (Google Drive):**
+  - Demo Day Deck folder (Group 5): [2026 NTU AIE Capstone - Shiok Mart - Group 5](https://drive.google.com/drive/folders/1UgZWcO7p9Vk9iPEMnXDI9oI71ihg4fsA)
+  - Honest Post-Mortem (owned by Yew Seng): [Post-mortem: ShiokMart CS Assist](https://docs.google.com/document/d/1bOzMSlY5Pb4fz5BVkNR0NxIzSD5fSQWrastl0WhPLIo/edit?usp=drivesdk)
 
 - **[CLIENT_BRIEF.md](CLIENT_BRIEF.md)** — Engagement contract from the client. Defines the problem, data manifest, requirements, constraints, and marking signals. *Read first.*
 

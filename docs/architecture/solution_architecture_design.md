@@ -1,6 +1,8 @@
 # CS Assist UI — Solution Architecture and Design
 
-**Status:** Draft for project design review  
+> **Historical PDR Snapshot (5–7 Nov 2026):** This document preserves the Preliminary Design Review state and pre-refactor filenames (`langraph_rag_backend.py`, `shiokmart_tools.py`, `shiokmart_data.py`). For the current `shiokmart/` module layout and post-17-Nov client rulings, see [ARCHITECTURE.md](ARCHITECTURE.md) and [client_rulings_17nov.md](../data/client_rulings_17nov.md).
+
+**Status:** Draft for project design review (historical PDR snapshot)  
 **Date:** 5 November 2026  
 **Purpose:** Describe the proposed Streamlit chatbot, LangGraph orchestration, three enquiry MVPs, data dependencies, security controls, and unresolved decisions. This document preserves unresolved items as open decisions.
 

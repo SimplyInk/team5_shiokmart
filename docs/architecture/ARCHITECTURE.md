@@ -3,8 +3,8 @@
 **Document Purpose:** Define the system architecture, component design, data flows, and key design decisions for the ShiokMart Q&A and returns agent.
 
 **Audience:** Team members, judges (demo day), future maintainers  
-**Last Updated:** 2026-11-08  
-**Version:** 0.2 (Week 2 — sandbox-with-mysql)
+**Last Updated:** 2026-11-20  
+**Version:** 0.3 (Week 3 — Demo Ready)
 
 ---
 
@@ -190,10 +190,10 @@ Build a **read-only Q&A and returns agent** that answers customer questions abou
 
 ```
 ┌──────────────────────────────────────────┐
-│    STREAMLIT APP (shiokmart_app.py)      │
+│    STREAMLIT APP (shiokmart/app.py)      │
 ├──────────────────────────────────────────┤
 │                                          │
-│  Entry Point: streamlit run shiokmart_app.py
+│  Entry Point: streamlit run shiokmart/app.py
 │                                          │
 │  Features:                               │
 │  ├─ Multi-turn conversation history     │
@@ -228,7 +228,7 @@ Build a **read-only Q&A and returns agent** that answers customer questions abou
 1. CUSTOMER
    └─→ Types: "Is SM-1001 halal?"
    
-2. STREAMLIT (shiokmart_app.py)
+2. STREAMLIT (shiokmart/app.py)
    └─→ Calls: backend.chatbot.invoke(input)
    
 3. LANGGRAPH (shiokmart/backend.py)
@@ -258,7 +258,7 @@ Build a **read-only Q&A and returns agent** that answers customer questions abou
    ├─→ output_guard() checks for PII, violations
    └─→ Returns: Safe, sanitized answer
    
-8. STREAMLIT (shiokmart_app.py)
+8. STREAMLIT (shiokmart/app.py)
    ├─→ Displays: Answer + sources
    ├─→ Logs: Token usage, cost
    └─→ Persists: Message to chatbot.sqlite
@@ -328,10 +328,10 @@ refunds:
 | Layer | Technology | Why |
 |-------|-----------|-----|
 | **Agent Orchestration** | LangGraph | Multi-turn, checkpointing, state management |
-| **LLM** | ChatOpenAI (gpt-4, or 3.5-turbo for budget) | Structured output, function calling, cost-effective |
-| **Embeddings** | (Optional) OpenAI text-embedding | For future semantic search across labels |
+| **LLM** | ChatOpenAI (`gpt-4o-mini`) | Structured output, function calling, cost-effective (course endpoint) |
+| **Embeddings** | OpenAI `text-embedding-3-small` | Semantic retrieval where needed |
 | **Database** | MySQL 8.0 | Structured query, ACID, client provided schema |
-| **OCR** | Tesseract (via pytesseract) | Open-source, offline, conda-installable |
+| **OCR / Label Extraction** | Vision-Language Model + Tesseract (`pytesseract`) + `verified_facts.py` | Human-verified label facts with photo provenance |
 | **Web Framework** | Streamlit | Rapid prototyping, no front-end coding |
 | **Environment** | Conda | Reproducible Python + system packages (Tesseract) |
 | **Containerization** | Docker (MySQL only) | Local MySQL for development |
@@ -436,11 +436,15 @@ def input_guard(question: str) -> bool:
 **Package Layout:**
 - `shiokmart/config.py` — Configuration (no business logic)
 - `shiokmart/data.py` — Data access (no tool logic)
-- `shiokmart/tools.py` — Business tools (no orchestration)
+- `shiokmart/verified_facts.py` — Human-verified label facts reader
+- `shiokmart/tools.py` & `shiokmart/agent_tools.py` — Business tools & agent tool wrappers
+- `shiokmart/refund_verifier.py` & `shiokmart/support_hours.py` — Deterministic refund rules & support hours
+- `shiokmart/fact_checker.py` & `shiokmart/filler.py` — Claim/citation verification & response formatting
 - `shiokmart/intent.py` — Intent routing (no tool execution)
-- `shiokmart/guardrails.py` — Safety (no data access)
-- `shiokmart/backend.py` — Orchestration (wires everything)
-- `shiokmart_app.py` — User interface (imports from package)
+- `shiokmart/guardrails.py` — Safety & PII redaction (no data access)
+- `shiokmart/monitoring.py` — Token, cost & budget tracking (`outputs/traces.sqlite`)
+- `shiokmart/backend.py` & `shiokmart/agent_loop.py` — LangGraph orchestration & agent loop
+- `shiokmart/app.py` — Streamlit user interface (imports from package)
 
 ---
 
@@ -557,10 +561,11 @@ def input_guard(question: str) -> bool:
 |------|---------|-------|
 | 2026-11-05 | 0.1 | Initial architecture (Week 1) |
 | 2026-11-08 | 0.2 | Added package layer, guardrails detail (Week 2) |
-| 2026-11-21 | 0.3 (planned) | Post-demo lessons learned |
+| 2026-11-20 | 0.3 | Synced entry point (`shiokmart/app.py`), full module layout, `gpt-4o-mini`, and verified-facts OCR pipeline (Week 3) |
+| 2026-11-21 | 0.4 (planned) | Post-demo lessons learned |
 
 ---
 
 **Document Owner:** Team5 + Copilot Code Review  
-**Last Reviewed:** 2026-11-08  
+**Last Reviewed:** 2026-11-20  
 **Next Review:** After demo (2026-11-21)

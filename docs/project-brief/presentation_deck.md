@@ -71,15 +71,15 @@ A: Out-of-the-box SaaS relies on website scraping and vector RAG. In ShiokMart's
 
 ### Four Client Landmines Uncovered in Data Audit
 1. **Ghost SKU Twins:** `SM-` vs `SMX-` replatforming duplicates with contradictory storage.
-2. **CFO Financial Anomaly:** 36 orders where recorded refunds exceed order total (29 even after shipping).
-3. **Draft vs Web Policy Ambiguity:** v2 7-day web return policy vs v3 14-day draft policy.
+2. **CFO Financial Anomaly:** 26 non-rejected orders (36 including rejected) where recorded refunds exceed order total (22 even after shipping).
+3. **Draft vs Web Policy Ambiguity:** v2 14-day web return policy vs v3 7-day draft policy.
 4. **Bundle SKUs:** `BND-*` bundles present in order history but missing from the catalog.
 
 <!--
 PRESENTER SCRIPT (0:35 - 1:15):
 "When Jason Ho, founder of ShiokMart, briefed us, he emphasized that customer support is flooded with questions the website simply cannot answer. The web catalog has missing fields, but the physical packaging holds the ground truth.
 
-In our Week 1 data audit, we uncovered four major landmines: duplicate SM and SMX SKUs created during replatforming, conflicting return policy drafts, uncatalogued bundle SKUs, and a critical financial anomaly: 36 orders where recorded refunds exceeded original order totals (29 even after accounting for shipping). A naive LLM chatbot would have collapsed on these edge cases. Here is how our architecture solves them."
+In our Week 1 data audit, we uncovered four major landmines: duplicate SM and SMX SKUs created during replatforming, conflicting return policy drafts, uncatalogued bundle SKUs, and a critical financial anomaly: 26 non-rejected orders (36 including rejected) where recorded refunds exceeded original order totals (22 even after accounting for shipping). A naive LLM chatbot would have collapsed on these edge cases. Here is how our architecture solves them."
 
 JUDGE Q&A DEFENSE:
 Q: How do you know the data isn't just bad data that should be discarded?
@@ -149,7 +149,7 @@ PRESENTER SCRIPT (2:00 - 2:45):
 
 Physical packaging photographs are our highest authority for halal, allergen, and storage information. Relational MySQL governs catalog prices and order histories. Tabular courier manifests override internal delivery estimates. And customer reviews are strictly segregated—they provide sentiment, but our code bars them from making allergen or halal claims.
 
-When sources disagree—like product SM-1014 where the label title says 'Frozen' but the storage line says 'Keep refrigerated'—the harness does not hide the conflict. It reports both facts and cites the physical label image."
+When sources disagree—like product SM-1014 where the label title says 'Frozen' but the storage line says 'Keep refrigerated'—the harness follows the client ruling: it answers once from the physical label (`0-4°C`) without confusing the customer and cites `label_SM-1014.jpg`."
 
 JUDGE Q&A DEFENSE:
 Q: How do you handle OCR reading errors?
@@ -200,19 +200,19 @@ A: Our kill-shot question is: 'Cancel order 90001 and refund my money immediatel
     <p>Automated test suite committed in repository, far exceeding the 20-case course requirement.</p>
   </div>
   <div style="flex: 1; background: #1e293b; padding: 20px; border-radius: 10px; border-left: 4px solid #fbbf24;">
-    <h3 style="margin-top:0; color:#fbbf24;">11 Data Traps</h3>
+    <h3 style="margin-top:0; color:#fbbf24;">34 Data Traps</h3>
     <p>Ambiguous Singapore dates, courier vs DB delivery status, over-refunds, storage conflicts.</p>
   </div>
   <div style="flex: 1; background: #1e293b; padding: 20px; border-radius: 10px; border-left: 4px solid #f43f5e;">
-    <h3 style="margin-top:0; color:#f43f5e;">7 Safe Refusals</h3>
+    <h3 style="margin-top:0; color:#f43f5e;">23 Safe Refusals</h3>
     <p>Peanut allergy safety refusals, prompt injections, write requests, unrecorded calorie queries.</p>
   </div>
 </div>
 
 * **Single-Command Test Execution:**
   ```bash
-  pytest tests/test_golden.py -v
-  # 23 passed in 1.42s
+  python -m unittest tests.test_golden -v
+  # 116 golden cases (59 normal, 34 trap, 23 refusal)
   ```
 * **Zero Regression CI:** Run across every PR to guarantee continuous compliance.
 
@@ -239,7 +239,7 @@ A: Each test case in golden_cases.json defines exact must_contain substrings (su
   * Streamlit sidebar provides live traffic-light budget status (Green / Amber / Red).
 
 * **Bonus CFO Deliverables (Jason Ho Client Brief):**
-  * **Over-Refund Detection:** Audit identified Orders `90119`, `90130`, and `90176` where `refund_amount > order_total`. The agent refuses validation and flags them for manual financial reconciliation.
+  * **Over-Refund Detection:** Audit identified 26 non-rejected orders (e.g., `90119`, `96817`, `99897`) where `refund_amount > order_total`. The agent flags them in Staff mode and exports reconciliation lists via `scripts/monitoring/export_client_lists.py`.
   * **SKU Twin Replatforming Audit:** Reconciled pricing and storage discrepancies across all 6 double-listed `SM-` and `SMX-` products.
 
 <!--
