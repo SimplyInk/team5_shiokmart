@@ -81,6 +81,7 @@ Then:
 
 - [DATA_ENGINEERING_REVIEW.md](review/DATA_ENGINEERING_REVIEW.md), [FOLDER_STRUCTURE_REVIEW.md](review/FOLDER_STRUCTURE_REVIEW.md), [PDR_DELIVERY_REVIEW.md](review/PDR_DELIVERY_REVIEW.md): audit and review reports.
 - [checkpoint2/](review/checkpoint2/README.md): Checkpoint 2 evidence.
+- [harness-evidence/eval-2026-11-20.md](review/harness-evidence/eval-2026-11-20.md): the eval run on final main (116 of 116 golden cases, 555 tests), with a per-case CSV.
 
 ## Specs (`specs/`)
 
