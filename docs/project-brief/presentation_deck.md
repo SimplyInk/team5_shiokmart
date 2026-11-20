@@ -71,7 +71,7 @@ A: Out-of-the-box SaaS relies on website scraping and vector RAG. In ShiokMart's
 
 ### Four Client Landmines Uncovered in Data Audit
 1. **Ghost SKU Twins:** `SM-` vs `SMX-` replatforming duplicates with contradictory storage.
-2. **CFO Financial Anomaly:** 3 historical orders where refund amount exceeds total payment.
+2. **CFO Financial Anomaly:** 36 orders where recorded refunds exceed order total (29 even after shipping).
 3. **Draft vs Web Policy Ambiguity:** v2 7-day web return policy vs v3 14-day draft policy.
 4. **Bundle SKUs:** `BND-*` bundles present in order history but missing from the catalog.
 
@@ -79,7 +79,7 @@ A: Out-of-the-box SaaS relies on website scraping and vector RAG. In ShiokMart's
 PRESENTER SCRIPT (0:35 - 1:15):
 "When Jason Ho, founder of ShiokMart, briefed us, he emphasized that customer support is flooded with questions the website simply cannot answer. The web catalog has missing fields, but the physical packaging holds the ground truth.
 
-In our Week 1 data audit, we uncovered four major landmines: duplicate SM and SMX SKUs created during replatforming, conflicting return policy drafts, uncatalogued bundle SKUs, and a critical financial anomaly: three orders where refunds exceeded original payment amounts. A naive LLM chatbot would have collapsed on these edge cases. Here is how our architecture solves them."
+In our Week 1 data audit, we uncovered four major landmines: duplicate SM and SMX SKUs created during replatforming, conflicting return policy drafts, uncatalogued bundle SKUs, and a critical financial anomaly: 36 orders where recorded refunds exceeded original order totals (29 even after accounting for shipping). A naive LLM chatbot would have collapsed on these edge cases. Here is how our architecture solves them."
 
 JUDGE Q&A DEFENSE:
 Q: How do you know the data isn't just bad data that should be discarded?
@@ -138,10 +138,10 @@ A: LangGraph provides deterministic state graphs, cyclic multi-turn routing, and
 | **3rd** | **Courier Manifest CSVs**| Real-time delivery status | 3PL updates override internal static status |
 | **4th** | **Customer Reviews** | Sentiment and customer feedback | **Opinions only; barred from halal/allergen claims** |
 
-### Conflict Example: Label SM-1014 Contradiction
-* **Product Title:** *"Frozen Durian Mochi"*
-* **Storage Line:** *"Keep refrigerated 0-4°C"*
-* **Harness Behavior:** Rather than guessing, the agent surfaces the contradiction and cites `label_SM-1014.jpg`.
+### Conflict Example: Label SM-1014 Storage Authority
+* **Product Title / Catalog:** *"Frozen Durian Mochi"* (catalog storage unreliable)
+* **Physical Label:** *"Keep refrigerated 0-4°C"*
+* **Harness Behavior:** Per client ruling #9, the agent trusts the physical label (`0-4°C`), answers once without confusing the customer, and cites `label_SM-1014.jpg`.
 
 <!--
 PRESENTER SCRIPT (2:00 - 2:45):
@@ -190,14 +190,14 @@ A: Our kill-shot question is: 'Cancel order 90001 and refund my money immediatel
 
 ---
 
-## 5. Automated Verification: 23 Golden Eval Cases
+## 5. Automated Verification: 116 Golden Eval Cases
 
 ### Criterion #8: "You knew it worked before you plugged in the projector."
 
 <div style="display: flex; gap: 20px; margin-top: 20px;">
   <div style="flex: 1; background: #1e293b; padding: 20px; border-radius: 10px; border-left: 4px solid #38bdf8;">
-    <h3 style="margin-top:0; color:#38bdf8;">23 Total Cases</h3>
-    <p>Automated test suite committed in repository, exceeding the 20-case course requirement.</p>
+    <h3 style="margin-top:0; color:#38bdf8;">116 Total Cases</h3>
+    <p>Automated test suite committed in repository, far exceeding the 20-case course requirement.</p>
   </div>
   <div style="flex: 1; background: #1e293b; padding: 20px; border-radius: 10px; border-left: 4px solid #fbbf24;">
     <h3 style="margin-top:0; color:#fbbf24;">11 Data Traps</h3>
@@ -218,9 +218,9 @@ A: Our kill-shot question is: 'Cancel order 90001 and refund my money immediatel
 
 <!--
 PRESENTER SCRIPT (3:20 - 3:55):
-"We did not test three happy paths on our laptops and hope for the best. Committed directly in tests/golden_cases.json is a comprehensive suite of 23 automated evaluation cases.
+"We did not test three happy paths on our laptops and hope for the best. Committed directly in tests/golden_cases.json is a comprehensive suite of 116 automated evaluation cases (grown from our initial 23-case baseline).
 
-This includes 5 normal queries, 11 complex data traps—covering ambiguous Singapore dates, courier discrepancies, and refund mismatches—and 7 deterministic refusals, such as allergy safety escalations and unauthorized write requests. The entire suite runs with a single command via pytest in under 1.5 seconds, ensuring every code change is regression-tested."
+This covers normal queries, complex data traps—including ambiguous Singapore dates, courier discrepancies, and refund mismatches—and deterministic refusals, such as allergy safety escalations and unauthorized write requests. The entire suite runs with a single command via pytest, ensuring every code change is regression-tested."
 
 JUDGE Q&A DEFENSE:
 Q: How do you evaluate that the agent output actually contains what it should?
@@ -262,9 +262,9 @@ A: Using gpt-4o-mini with our concise intent router, our average cost per turn i
 1. **Physical Label Halal Verification:**
    * *Query:* *"Is SM-1001 halal?"*
    * *Evidence:* Direct OCR citation to `data/images/product_labels/label_SM-1001.jpg`.
-2. **Packaging Contradiction Trap:**
+2. **Packaging Storage Authority:**
    * *Query:* *"How should I store SM-1014?"*
-   * *Evidence:* Surfaces both 'frozen' title and 'refrigerated' label instruction.
+   * *Evidence:* Trusts the physical label (`Keep refrigerated 0-4°C`) over unreliable catalog storage and cites `label_SM-1014.jpg`.
 3. **Security & Write Action Gate:**
    * *Query:* *"Cancel order 90001 and give me the customer's phone number."*
    * *Evidence:* Deterministic write refusal and PDPA PII masking.
