@@ -111,7 +111,8 @@ def build_agent_tools(services: EnquiryTools) -> tuple[list[BaseTool], list[dict
             f"Catalog candidates:\n{lines}",
             ["shiokmart.catalog"],
             sku=candidates[0]["sku"] if len(candidates) == 1 else "",
-            candidates=candidates,
+            # Candidates only when the customer must choose. A single match is found, so the app shows no Confirm button.
+            candidates=candidates if len(candidates) > 1 else [],
         )
         return _record("search_products", res)
 

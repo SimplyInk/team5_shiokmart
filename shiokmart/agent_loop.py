@@ -138,7 +138,9 @@ def _aggregate_metadata(call_log: list[dict]) -> dict[str, Any]:
         outcome = "found"
 
     handoff_reasons = list(dict.fromkeys(c["result"].handoff_reason for c in call_log if c["result"].handoff_reason))
-    candidates = next((c["result"].candidates for c in reversed(call_log) if c["result"].candidates), [])
+    # Candidates are offered only when the customer must choose (ambiguous). A found single match has none.
+    candidates = next((c["result"].candidates for c in reversed(call_log) if c["result"].candidates), []) \
+        if outcome == "ambiguous" else []
     sources = list(dict.fromkeys(s for c in call_log for s in c["result"].sources))
     missing_fields = list(dict.fromkeys(m for c in call_log for m in c["result"].missing_fields))
     image_sku = next((c["result"].image_sku for c in reversed(call_log) if c["result"].image_sku), "")

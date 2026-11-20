@@ -38,11 +38,24 @@ class AgentToolsTests(unittest.TestCase):
              "get_reviews", "get_order", "get_refund_records", "get_refund_policy"},
         )
 
-    def test_search_products_returns_candidates_only(self):
+    def test_search_products_single_match_has_no_candidates(self):
         raw = self.by_name["search_products"].invoke({"query": "Demo Snack"})
         data = json.loads(raw)
         self.assertEqual(data["outcome"], "found")
-        self.assertEqual(data["candidates"][0]["sku"], "SM-1001")
+        self.assertEqual(data["sku"], "SM-1001")
+        self.assertEqual(data["candidates"], [])
+
+    def test_aggregate_offers_candidates_only_when_ambiguous(self):
+        single = ToolResult("found", "one", ["shiokmart.catalog"], sku="SM-1014",
+                            candidates=[{"sku": "SM-1014", "name": "Durian Mochi"}])
+        meta = _aggregate_metadata([{"tool": "search_products", "result": single, "payload": {}}])
+        self.assertEqual(meta["outcome"], "found")
+        self.assertEqual(meta["candidates"], [])
+        choice = [{"sku": "SM-1001", "name": "A"}, {"sku": "SM-1002", "name": "B"}]
+        many = ToolResult("ambiguous", "two", ["shiokmart.catalog"], candidates=choice)
+        meta = _aggregate_metadata([{"tool": "search_products", "result": many, "payload": {}}])
+        self.assertEqual(meta["outcome"], "ambiguous")
+        self.assertEqual(meta["candidates"], choice)
 
     def test_get_refund_policy_hides_staff_notes_and_clauses(self):
         raw = self.by_name["get_refund_policy"].invoke({})
