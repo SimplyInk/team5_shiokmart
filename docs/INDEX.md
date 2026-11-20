@@ -41,6 +41,7 @@ Then:
 - [pdpa_note.md](data/pdpa_note.md): what personal data exists, what the app does with it, and its limits.
 - [source-rules.md](data/source-rules.md): rules for each data source.
 - [refund_exceeds_order_report.md](data/refund_exceeds_order_report.md): refunds larger than the order total.
+- [POST_MORTEM.md](data/POST_MORTEM.md): what worked, what went wrong, and what we would do differently.
 
 ## Decisions (`decisions/`)
 
