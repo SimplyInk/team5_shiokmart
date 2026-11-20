@@ -54,33 +54,59 @@ Build a **read-only Q&A and returns agent** that answers customer questions abou
 
 ### Layers 1 and 2: Data sources and business logic
 
-Read-only sources feed the `shiokmart/` package. Tools call the data layer, which reads its settings from `config.py`.
+Two things happen to data in this system, so there are two diagrams: how label facts are **built** (before the demo), and how every source is **read** (when a customer asks).
+
+#### How label facts are built (as built)
+
+Only the product label photos go through a staged pipeline. Label answers are safety-critical (halal, allergens), so a person decides each field before it is used.
 
 ```mermaid
 flowchart LR
-    subgraph SRC["Data sources (read-only)"]
-        MY[("MySQL shiokmart<br/>catalog, orders,<br/>order_items, refunds<br/>read-only user")]
-        VF[("MySQL verified_facts<br/>published label facts<br/>reader account")]
-        FILES["Files in data/<br/>returns_policy_v3_draft.txt<br/>courier_manifest_jun2026.csv<br/>3pl_stock_on_hand.xlsx<br/>product_reviews.jsonl"]
-        IMG["Label photos<br/>data/images/product_labels/<br/>(shown in internal review mode)"]
-    end
-
-    subgraph PKG["shiokmart/ package"]
-        CFG["config.py<br/>settings"]
-        DATA["data.py<br/>CommerceRepository<br/>LocalSources, SourceError"]
-        VFR["verified_facts.py<br/>VerifiedFactsReader"]
-        TOOLS["tools.py<br/>EnquiryTools, ToolResult<br/>(answers with citations)"]
-    end
-
-    MY --> DATA
-    FILES --> DATA
-    IMG --> DATA
-    VF --> VFR
-    CFG -.settings.-> DATA
-    CFG -.settings.-> VFR
-    DATA --> TOOLS
-    VFR --> TOOLS
+    P["Label photos<br/>data/images/product_labels/<br/>64 files"] --> S1["Stage 1<br/>Tesseract OCR + VLM readings<br/>scripts/stage1"]
+    S1 --> ST[("db/product_labels.db<br/>readings, verification,<br/>manual_checks")]
+    ST --> S2["Stage 2<br/>rule checks, no API<br/>scripts/stage2"]
+    S2 --> ST
+    ST --> S3["Stage 3<br/>human review page<br/>scripts/stage3"]
+    S3 --> ST
+    ST --> S4["Stage 4<br/>distil facts and gaps<br/>scripts/stage4/distil.py"]
+    S4 --> B[("db/stage4_build.db")]
+    B --> PUB["publish.py<br/>writer account"]
+    PUB --> VF[("MySQL verified_facts<br/>fact, gap")]
 ```
+
+Stage 5 is the chatbot read path (next diagram). It reads only what stage 4 published, never the photos, the review store or the OCR text (`docs/data/etl/label-to-chatbot-spec.md` §3).
+
+#### How data is read at chat time
+
+```mermaid
+flowchart LR
+    subgraph DIRECT["Read directly, cleaned in code at read time"]
+        MY[("MySQL shiokmart<br/>catalog, orders,<br/>order_items, refunds<br/>read-only user")]
+        FILES["Files in data/<br/>returns policy, courier CSV,<br/>3PL stock xlsx, reviews JSONL"]
+    end
+    subgraph BUILT["Built by the label pipeline"]
+        VF[("MySQL verified_facts<br/>label facts only<br/>reader account")]
+    end
+
+    MY --> DATA["data.py<br/>CommerceRepository"]
+    FILES --> LS["data.py<br/>LocalSources"]
+    VF --> VFR["verified_facts.py<br/>VerifiedFactsReader"]
+    DATA --> TOOLS["tools.py<br/>EnquiryTools, ToolResult<br/>(answers with citations)"]
+    LS --> TOOLS
+    VFR --> TOOLS
+    PH["Label photo"] -.display only, internal mode.-> UI["app.py<br/>Streamlit"]
+    TOOLS --> UI
+```
+
+`config.py` supplies settings to the data layer and to `VerifiedFactsReader`.
+
+#### Current limits of the data pipeline
+
+- The staged pipeline (stages 1 to 4, with human review) was built for the label photos only.
+- The other sources (orders, refunds, catalogue, courier file, 3PL stock, reviews, returns policy) are not run through separate stores. They are read directly and cleaned in code when the chatbot reads them (`shiokmart/data.py`): `SMX-` twins resolved to their `SM-` twin, the courier `SM-` order prefix matched to the order, 3PL weights read from the kg column, and reviews deduplicated.
+- Each trap and how it is handled is listed in [data_quality_report.md](../data/data_quality_report.md).
+- [`data_stores.md`](./data_stores.md) describes the target layout (one store per stage, a quality store, a vector index). It is a draft, and most of it is not built.
+- Stages 1 to 3 currently share one store, `db/product_labels.db` (`docs/data/etl/pipeline-spec.md`, status line).
 
 **Tools** (`shiokmart/tools.py`, class `EnquiryTools`): `product_enquiry_tool`, `order_enquiry_tool`, `refund_enquiry_tool`, `refund_by_id_tool`, `refund_policy_tool`. Each returns a `ToolResult` with its sources.
 
@@ -522,7 +548,7 @@ These are targets. No automated benchmark measures them yet, and the 100-turn li
 | 2026-11-05 | 0.1 | Initial architecture (Week 1) |
 | 2026-11-08 | 0.2 | Added package layer, guardrails detail (Week 2) |
 | 2026-11-20 | 0.3 | Synced entry point (`shiokmart/app.py`), full module layout, `gpt-4o-mini`, and verified-facts OCR pipeline (Week 3) |
-| 2026-11-20 | 0.3.1 | Layer boxes and the query sequence converted to Mermaid; source list, tech stack and observability rows corrected against the code |
+| 2026-11-20 | 0.3.1 | Layer boxes and the query sequence converted to Mermaid; label pipeline and chat-time data diagrams added; current limits of the data pipeline stated; source list, tech stack and observability rows corrected against the code |
 | 2026-11-21 | 0.4 (planned) | Post-demo lessons learned |
 
 ---
