@@ -241,6 +241,14 @@ pytest tests/ -v               # MySQL tests are opt-in and skip by default
 
 The stage-by-stage test suites are in [LABEL_RUNBOOK.md](LABEL_RUNBOOK.md).
 
+**CI (GitHub Actions):** [.github/workflows/ci.yml](../../.github/workflows/ci.yml) runs on every PR and push to `main`, with no API key (US$0). CI has no `data/` folder and no MySQL, so it skips the tests listed in `tests/ci_offline.args`; run those locally before merging. Reproduce the CI run:
+
+```bash
+pytest tests @tests/ci_offline.args
+```
+
+If you add a test that needs `data/` or MySQL, add it to `tests/ci_offline.args`.
+
 **Opt-in MySQL tests:** these start their own isolated MySQL container, so Docker must be running. They are skipped by the normal test commands. Run them with the script, which works the same on every OS:
 
 ```bash
