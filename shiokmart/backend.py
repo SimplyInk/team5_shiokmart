@@ -607,7 +607,8 @@ def build_chatbot(checkpointer: SqliteSaver, tools: EnquiryTools | None = None):
             if not parsed.product_query:
                 return {"answer": "Please provide the product name or SKU.", "outcome": "clarification",
                         "routing_warning": warning}
-            return {"intent": "product", "product_query": parsed.product_query,
+            # Clean the model's name like the rules path does: "frozen" is not in any catalog name (T118).
+            return {"intent": "product", "product_query": product_query(parsed.product_query) or parsed.product_query,
                     "routing_warning": warning}
         order_set = set(ORDER_ID_RE.findall(text))
         refund_matches = [m for m in dict.fromkeys(REFUND_ID_RE.findall(text)) if m not in order_set]
