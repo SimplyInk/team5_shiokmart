@@ -9,6 +9,7 @@ import uuid
 from decimal import Decimal
 from contextlib import closing
 from datetime import datetime
+from pathlib import Path
 
 import streamlit as st
 from langchain_core.messages import AIMessage, HumanMessage
@@ -26,6 +27,14 @@ EXPLICIT_INTERNAL_REVIEW_MODE = os.getenv("INTERNAL_REVIEW_MODE", "").strip().lo
     "1", "true", "yes", "on"
 }
 INTERNAL_REVIEW_MODE = EXPLICIT_INTERNAL_REVIEW_MODE
+ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+FAVICON_PATH = ASSETS_DIR / "shiokmart-icon.ico"
+
+
+def get_logo_path(internal_mode: bool) -> Path:
+    """Return the theme-appropriate ShiokMart CS Assist logo path."""
+    filename = "logo_dark.png" if internal_mode else "logo_light.png"
+    return ASSETS_DIR / filename
 
 
 def friendly_source_label(raw_source: str) -> str:
@@ -408,7 +417,10 @@ def trace_history(thread_id: str, limit: int = 20) -> list[dict[str, object]]:
         history.append({"timestamp": timestamp, "tool": tool or "", "outcome": outcome or "", "details": details})
     return history
 
-st.set_page_config(page_title="ShiokMart CS Assist", page_icon="🛒")
+st.set_page_config(
+    page_title="ShiokMart CS Assist",
+    page_icon=str(FAVICON_PATH) if FAVICON_PATH.exists() else "🛒",
+)
 
 if "internal_review_mode" not in st.session_state:
     st.session_state.internal_review_mode = EXPLICIT_INTERNAL_REVIEW_MODE
@@ -419,7 +431,11 @@ if "agent_loop_mode" not in st.session_state:
 
 title_col, toggle_col = st.columns([3, 1.35], vertical_alignment="center")
 with title_col:
-    st.title("ShiokMart CS Assist")
+    logo_path = get_logo_path(bool(st.session_state.internal_review_mode))
+    if logo_path.exists():
+        st.image(str(logo_path), width=380)
+    else:
+        st.title("ShiokMart CS Assist")
 with toggle_col:
     INTERNAL_REVIEW_MODE = st.toggle(
         "Internal (Staff) Mode",
