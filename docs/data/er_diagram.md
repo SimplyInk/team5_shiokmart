@@ -171,6 +171,7 @@ erDiagram
     }
 
     catalog }o--o{ policy_clause : "clauses apply by storage_type (chilled, frozen, ambient)"
+```
 
 ## Notes
 
