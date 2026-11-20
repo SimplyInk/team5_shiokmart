@@ -99,18 +99,25 @@ Build a **read-only Q&A and returns agent** that answers customer questions abou
 │  │   ├─ LocalSources (file readers)            │
 │  │   └─ SourceError (safe error messages)      │
 │  │                                             │
+│  Verified Label Facts                          │
+│  ├─ shiokmart/verified_facts.py                │
+│  │   └─ VerifiedFactsReader (human-checked     │
+│  │      label facts, MySQL verified_facts)     │
+│  │                                             │
 │  Tool Layer                                    │
 │  ├─ shiokmart/tools.py                         │
 │  │   ├─ EnquiryTools (public API)             │
 │  │   ├─ ToolResult (with citations)            │
-│  │   ├─ lookup_product(sku)                   │
-│  │   ├─ lookup_order(order_id)                │
-│  │   └─ lookup_refund_policy()                │
+│  │   ├─ product_enquiry_tool(query, ...)      │
+│  │   ├─ order_enquiry_tool(order_id, ...)     │
+│  │   ├─ refund_enquiry_tool(order_id, ...)    │
+│  │   ├─ refund_by_id_tool(refund_id)          │
+│  │   └─ refund_policy_tool(query)             │
 │  │                                             │
 │  Safety Layer                                  │
 │  ├─ shiokmart/guardrails.py                    │
-│  │   ├─ input_guard() [deterministic]          │
-│  │   ├─ output_guard() [regex + classifier]   │
+│  │   ├─ input_guard() [deterministic regex]    │
+│  │   ├─ output_guard() [regex + redact]       │
 │  │   └─ redact() [PII removal]                │
 │  │                                             │
 └──────────────────────────────────────────────────┘
@@ -141,43 +148,86 @@ Build a **read-only Q&A and returns agent** that answers customer questions abou
 └────────────────────────────────────────────┘
 ```
 
-**Design Decision:** Intent parsing uses LLM (structured output), but:
-- Validation is deterministic (regex, schema)
-- Budget enforcement is hard-coded
-- Out-of-scope questions are rejected without LLM
+**Design Decision:** Routing is done by code first; the LLM parser is optional:
+- The `route` node in `shiokmart/backend.py` decides most turns with regex and `input_guard()`, with no LLM call
+- `parse_intent()` runs only in the `interpret` node: product questions, when `ENABLE_LLM_ROUTING=true`, the agent loop is off, and the query is not an exact SKU
+- Validation is deterministic (Pydantic schema, regex); the model cannot introduce an order ID or consignment that is not in the customer's text
+- Budget is reserved before each LLM call; if it is exhausted, routing falls back to code
+- Unsafe or out-of-scope questions caught by `input_guard()` are rejected without an LLM call
 
 ---
 
 ### Layer 4: **Agent Orchestration**
 
 ```
-┌──────────────────────────────────────────────────┐
-│      LANGGRAPH AGENT (shiokmart/backend.py)      │
-├──────────────────────────────────────────────────┤
-│                                                  │
-│  ┌─── START ──────────────────────────┐         │
-│  │                                    │         │
-│  ├─→ [Guard Input] ..................... │         │
-│  │    (reject PII, policy violations) │         │
-│  │                                    │         │
-│  ├─→ [Parse Intent] .................... │         │
-│  │    (product | order | refund)      │         │
-│  │                                    │         │
-│  ├─→ [Route to Tool] ................... │         │
-│  │    ├─ Product → lookup_product()   │         │
-│  │    ├─ Order → lookup_order()       │         │
-│  │    └─ Refund → lookup_policy()     │         │
-│  │                                    │         │
-│  ├─→ [Generate Response] .............. │         │
-│  │    (LLM: ground facts + cite)      │         │
-│  │                                    │         │
-│  ├─→ [Guard Output] ................... │         │
-│  │    (redact PII, enforce policy)    │         │
-│  │                                    │         │
-│  └─→ [Return Answer] .................. │         │
-│                                        │         │
-└────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────┐
+│        LANGGRAPH AGENT (shiokmart/backend.py)        │
+├──────────────────────────────────────────────────────┤
+│                                                      │
+│  START                                               │
+│   ↓                                                  │
+│  [route]  code only, no LLM                          │
+│   ├─ input_guard(): refuse / hand off unsafe input   │
+│   ├─ regex: order ID, refund ID, consignment, SKU    │
+│   └─ fixed clarification replies                     │
+│   ↓ (one of)                                         │
+│  [agent]      ENABLE_AGENT_LOOP=true                 │
+│   └─ LLM plans read-only tool calls (max 6),         │
+│      fact_checker checks the draft (1 retry),        │
+│      else deterministic ToolResult.render()          │
+│  [interpret]  ENABLE_LLM_ROUTING=true, product only  │
+│   └─ parse_intent(): LLM tags topic + query          │
+│  [retrieve]   code only                              │
+│   └─ EnquiryTools *_tool() → ToolResult.render()     │
+│   ↓                                                  │
+│  [respond]                                           │
+│   ├─ output_guard(): block transaction claims,       │
+│   │  redact PII                                      │
+│   └─ record_trace(): tokens, cost, latency           │
+│   ↓                                                  │
+│  END                                                 │
+│                                                      │
+└──────────────────────────────────────────────────────┘
 ```
+
+Without the agent loop, no LLM writes the answer text: `retrieve` builds it in code from the tool result. The exact branch conditions are in the graph below.
+
+#### LangGraph node graph (as coded)
+
+The graph built by `build_chatbot()` in [`shiokmart/backend.py`](../../shiokmart/backend.py) has 5 nodes. The conditions from `route` are checked in order (1 → 5).
+
+```mermaid
+flowchart TD
+    START([START]) --> route
+
+    route["route<br/>(regex routing + input_guard)"]
+    agent["agent<br/>(run_agent_turn: AI tool loop<br/>+ fact check)"]
+    interpret["interpret<br/>(parse_intent: AI tags the topic)"]
+    retrieve["retrieve<br/>(code-only EnquiryTools lookup)"]
+    respond["respond<br/>(output_guard + record_trace)"]
+
+    route -- "1. answer already set<br/>(blocked / handoff / clarification)" --> respond
+    route -- "2. plain allergen/halal label question<br/>on one product" --> retrieve
+    route -- "3. ENABLE_AGENT_LOOP=true<br/>and not a confirmation reply" --> agent
+    route -- "4. ENABLE_LLM_ROUTING=true, product intent,<br/>not a confirmation, query is not an exact SKU" --> interpret
+    route -- "5. otherwise" --> retrieve
+
+    agent -- "answer set" --> respond
+    agent -- "no answer<br/>(agent failed / budget exhausted)" --> retrieve
+
+    interpret -- "answer set<br/>(refused / clarification)" --> respond
+    interpret -- "no answer<br/>(intent + IDs filled in)" --> retrieve
+
+    retrieve --> respond
+    respond --> END([END])
+
+    CP[("SqliteSaver checkpointer<br/>outputs/chatbot.sqlite")] -.saves state after each step.- respond
+```
+
+- Every path ends at `respond`, so `output_guard` and trace logging run on every answer.
+- `retrieve` is the code-only fallback when `agent` or `interpret` produces no answer.
+- `agent` and `interpret` never both run in one turn: condition 3 is checked before condition 4.
+- Plain allergen and halal label questions (condition 2) are answered by code, never by the LLM.
 
 **Persistence:** 
 - Messages stored in `outputs/chatbot.sqlite` (SqliteSaver)
@@ -229,43 +279,38 @@ Build a **read-only Q&A and returns agent** that answers customer questions abou
    └─→ Types: "Is SM-1001 halal?"
    
 2. STREAMLIT (shiokmart/app.py)
-   └─→ Calls: backend.chatbot.invoke(input)
+   └─→ Calls: chatbot.invoke({"messages": [message]}, config)
    
-3. LANGGRAPH (shiokmart/backend.py)
-   ├─→ input_guard() checks for PII
-   ├─→ parse_intent() identifies as "product" query
-   ├─→ Calls: tools.lookup_product("SM-1001")
+3. LANGGRAPH route node (shiokmart/backend.py), code only
+   ├─→ input_guard() finds nothing unsafe
+   ├─→ Regex finds SKU SM-1001 and label topic "halal"
+   └─→ Plain halal question on one product → retrieve
+       (skips agent and interpret; no LLM call)
    
-4. TOOLS (shiokmart/tools.py)
-   ├─→ Calls: repository.ocr_read("SM-1001")
-   ├─→ Calls: local_sources.read_label("SM-1001.jpg")
+4. LANGGRAPH retrieve node → TOOLS (shiokmart/tools.py)
+   └─→ Calls: product_enquiry_tool("SM-1001", read_label="halal")
+       ├─→ repository.products("SM-1001")      (catalog row, MySQL)
+       └─→ facts.lookup("SM-1001", "halal")    (verified_facts, MySQL)
    
-5. DATA ACCESS (shiokmart/data.py)
-   ├─→ Reads: data/images/product_labels/label_SM-1001.jpg
-   ├─→ Extracts: "HALAL CERTIFIED" text
-   └─→ Returns: ToolResult(
-         answer="Yes, halal certified",
-         sources=["images/product_labels/label_SM-1001.jpg"],
-         image_sku="SM-1001"
-       )
+5. VERIFIED FACTS (shiokmart/verified_facts.py)
+   ├─→ Reads the human-checked label fact (no OCR at chat time)
+   └─→ Missing or conflicting value → said plainly, never guessed
    
-6. LANGGRAPH (shiokmart/backend.py)
-   ├─→ LLM (ChatOpenAI) grounds response in tool result
-   └─→ Generates: "Yes, SM-1001 is halal certified 
-       (verified from product label SM-1001)."
+6. TOOLS (shiokmart/tools.py)
+   └─→ Returns: ToolResult(outcome, answer, sources=[verified_facts
+       citation, label image filename], image_sku="SM-1001")
+       Answer text is built by code (ToolResult.render()), not an LLM
    
-7. GUARDRAILS (shiokmart/guardrails.py)
-   ├─→ output_guard() checks for PII, violations
-   └─→ Returns: Safe, sanitized answer
+7. LANGGRAPH respond node (shiokmart/backend.py)
+   ├─→ output_guard() blocks transaction claims, redacts PII
+   ├─→ record_trace() logs tool, latency, cost to traces.sqlite
+   └─→ SqliteSaver persists the turn to chatbot.sqlite
    
 8. STREAMLIT (shiokmart/app.py)
-   ├─→ Displays: Answer + sources
-   ├─→ Logs: Token usage, cost
-   └─→ Persists: Message to chatbot.sqlite
+   └─→ Displays: Answer + sources (INTERNAL_REVIEW_MODE also shows the label photo)
    
 9. CUSTOMER
-   └─→ Reads: "Yes, SM-1001 is halal certified 
-       (verified from product label SM-1001)."
+   └─→ Reads the halal status for SM-1001 with its sources.
 ```
 
 ---
