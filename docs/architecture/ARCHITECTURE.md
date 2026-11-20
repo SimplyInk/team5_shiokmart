@@ -52,101 +52,84 @@ Build a **read-only Q&A and returns agent** that answers customer questions abou
 
 ## Architecture Layers
 
-### Layer 1: **Data Sources** (Read-Only Access)
+### Layers 1 and 2: Data sources and business logic
 
+Two things happen to data in this system, so there are two diagrams: how label facts are **built** (before the demo), and how every source is **read** (when a customer asks).
+
+#### How label facts are built (as built)
+
+Only the product label photos go through a staged pipeline. Label answers are safety-critical (halal, allergens), so a person decides each field before it is used.
+
+```mermaid
+flowchart LR
+    P["Label photos<br/>data/images/product_labels/<br/>64 files"] --> S1["Stage 1<br/>Tesseract OCR + VLM readings<br/>scripts/stage1"]
+    S1 --> ST[("db/product_labels.db<br/>readings, verification,<br/>manual_checks")]
+    ST --> S2["Stage 2<br/>rule checks, no API<br/>scripts/stage2"]
+    S2 --> ST
+    ST --> S3["Stage 3<br/>human review page<br/>scripts/stage3"]
+    S3 --> ST
+    ST --> S4["Stage 4<br/>distil facts and gaps<br/>scripts/stage4/distil.py"]
+    S4 --> B[("db/stage4_build.db")]
+    B --> PUB["publish.py<br/>writer account"]
+    PUB --> VF[("MySQL verified_facts<br/>fact, gap")]
 ```
-┌─────────────────────────────────────────────┐
-│           DATA SOURCES (Approved)           │
-├─────────────────────────────────────────────┤
-│                                             │
-│  MySQL Database        Text Files            │
-│  ├─ orders           ├─ returns_policy_v3  │
-│  ├─ order_items      ├─ terms.txt          │
-│  ├─ products         └─ pricing_rules.txt  │
-│  └─ refunds                                │
-│                                             │
-│  Scanned Images      Tabular Data           │
-│  ├─ labels/*         ├─ 3PL_manifest.csv   │
-│  └─ receipts/*       └─ courier_data.xlsx  │
-│                                             │
-└─────────────────────────────────────────────┘
+
+Stage 5 is the chatbot read path (next diagram). It reads only what stage 4 published, never the photos, the review store or the OCR text (`docs/data/etl/label-to-chatbot-spec.md` §3).
+
+#### How data is read at chat time
+
+```mermaid
+flowchart LR
+    subgraph DIRECT["Read directly, cleaned in code at read time"]
+        MY[("MySQL shiokmart<br/>catalog, orders,<br/>order_items, refunds<br/>read-only user")]
+        FILES["Files in data/<br/>returns policy, courier CSV,<br/>3PL stock xlsx, reviews JSONL"]
+    end
+    subgraph BUILT["Built by the label pipeline"]
+        VF[("MySQL verified_facts<br/>label facts only<br/>reader account")]
+    end
+
+    MY --> DATA["data.py<br/>CommerceRepository"]
+    FILES --> LS["data.py<br/>LocalSources"]
+    VF --> VFR["verified_facts.py<br/>VerifiedFactsReader"]
+    DATA --> TOOLS["tools.py<br/>EnquiryTools, ToolResult<br/>(answers with citations)"]
+    LS --> TOOLS
+    VFR --> TOOLS
+    PH["Label photo"] -.display only, internal mode.-> UI["app.py<br/>Streamlit"]
+    TOOLS --> UI
 ```
 
-**Access Control:** Read-only. Schema permissions via MySQL read-only user.
+`config.py` supplies settings to the data layer and to `VerifiedFactsReader`.
 
-**Data Consistency Rules:**
+#### Current limits of the data pipeline
+
+- The staged pipeline (stages 1 to 4, with human review) was built for the label photos only.
+- The other sources (orders, refunds, catalogue, courier file, 3PL stock, reviews, returns policy) are not run through separate stores. They are read directly and cleaned in code when the chatbot reads them (`shiokmart/data.py`): `SMX-` twins resolved to their `SM-` twin, the courier `SM-` order prefix matched to the order, 3PL weights read from the kg column, and reviews deduplicated.
+- Each trap and how it is handled is listed in [data_quality_report.md](../data/data_quality_report.md).
+- [`data_stores.md`](./data_stores.md) describes the target layout (one store per stage, a quality store, a vector index). It is a draft, and most of it is not built.
+- Stages 1 to 3 currently share one store, `db/product_labels.db` (`docs/data/etl/pipeline-spec.md`, status line).
+
+**Tools** (`shiokmart/tools.py`, class `EnquiryTools`): `product_enquiry_tool`, `order_enquiry_tool`, `refund_enquiry_tool`, `refund_by_id_tool`, `refund_policy_tool`. Each returns a `ToolResult` with its sources.
+
+**Safety layer** (`shiokmart/guardrails.py`): `input_guard()` and `output_guard()` use deterministic regex, and `redact()` removes personal data. The graph in `backend.py` calls them: `input_guard` in `route`, `output_guard` in `respond`.
+
+**Access control:** Read-only. The MySQL reader accounts cannot read `customer_name`, `customer_phone` or the refund reason.
+
+**Data consistency rules:**
 - Database is source of truth for orders, product names, and prices
 - Labels are source of truth for ingredients, allergens, halal status, and expiry
 - Policies: system honours whichever of v2 (14-day website policy) and v3 (draft) is more generous to the customer
 - Conflicts are explicit in answers
 
----
-
-### Layer 2: **Retrieval & Business Logic**
-
-```
-┌──────────────────────────────────────────────────┐
-│        BUSINESS LOGIC (shiokmart/ package)       │
-├──────────────────────────────────────────────────┤
-│                                                  │
-│  Config Layer                                   │
-│  ├─ shiokmart/config.py ......................... │
-│  │   └─ Settings (DB, file paths, API keys)    │
-│  │                                             │
-│  Data Access Layer                            │
-│  ├─ shiokmart/data.py                          │
-│  │   ├─ CommerceRepository (SQL queries)       │
-│  │   ├─ LocalSources (file readers)            │
-│  │   └─ SourceError (safe error messages)      │
-│  │                                             │
-│  Verified Label Facts                          │
-│  ├─ shiokmart/verified_facts.py                │
-│  │   └─ VerifiedFactsReader (human-checked     │
-│  │      label facts, MySQL verified_facts)     │
-│  │                                             │
-│  Tool Layer                                    │
-│  ├─ shiokmart/tools.py                         │
-│  │   ├─ EnquiryTools (public API)             │
-│  │   ├─ ToolResult (with citations)            │
-│  │   ├─ product_enquiry_tool(query, ...)      │
-│  │   ├─ order_enquiry_tool(order_id, ...)     │
-│  │   ├─ refund_enquiry_tool(order_id, ...)    │
-│  │   ├─ refund_by_id_tool(refund_id)          │
-│  │   └─ refund_policy_tool(query)             │
-│  │                                             │
-│  Safety Layer                                  │
-│  ├─ shiokmart/guardrails.py                    │
-│  │   ├─ input_guard() [deterministic regex]    │
-│  │   ├─ output_guard() [regex + redact]       │
-│  │   └─ redact() [PII removal]                │
-│  │                                             │
-└──────────────────────────────────────────────────┘
-```
-
-**Key Principle:** Each layer is independent. Tools call data access, which calls config. No circular dependencies.
+**Key principle:** each layer is independent. Tools call data access, which calls config. No circular dependencies.
 
 ---
 
 ### Layer 3: **Intent & Routing**
 
-```
-┌────────────────────────────────────────────┐
-│    INTENT PARSING (shiokmart/intent.py)    │
-├────────────────────────────────────────────┤
-│                                            │
-│  Input: Customer question (text)           │
-│    ↓                                       │
-│  Parse Intent: "product" | "order" |      │
-│                "refund" | "unsupported"   │
-│    ↓                                       │
-│  Extract: product_query, order_id, etc.   │
-│    ↓                                       │
-│  Validate: Format checks (budget limits)  │
-│    ↓                                       │
-│  Output: ParsedIntent (Pydantic model)    │
-│                                            │
-└────────────────────────────────────────────┘
-```
+`shiokmart/intent.py` turns a customer question into a `ParsedIntent` (Pydantic model):
+- Intent is one of `product`, `order`, `refund` or `unsupported`
+- It extracts `product_query`, `order_id` and similar fields
+- It validates the format and the budget limits before the result is used
 
 **Design Decision:** Routing is done by code first; the LLM parser is optional:
 - The `route` node in `shiokmart/backend.py` decides most turns with regex and `input_guard()`, with no LLM call
@@ -159,36 +142,12 @@ Build a **read-only Q&A and returns agent** that answers customer questions abou
 
 ### Layer 4: **Agent Orchestration**
 
-```
-┌──────────────────────────────────────────────────────┐
-│        LANGGRAPH AGENT (shiokmart/backend.py)        │
-├──────────────────────────────────────────────────────┤
-│                                                      │
-│  START                                               │
-│   ↓                                                  │
-│  [route]  code only, no LLM                          │
-│   ├─ input_guard(): refuse / hand off unsafe input   │
-│   ├─ regex: order ID, refund ID, consignment, SKU    │
-│   └─ fixed clarification replies                     │
-│   ↓ (one of)                                         │
-│  [agent]      ENABLE_AGENT_LOOP=true                 │
-│   └─ LLM plans read-only tool calls (max 6),         │
-│      fact_checker checks the draft (1 retry),        │
-│      else deterministic ToolResult.render()          │
-│  [interpret]  ENABLE_LLM_ROUTING=true, product only  │
-│   └─ parse_intent(): LLM tags topic + query          │
-│  [retrieve]   code only                              │
-│   └─ EnquiryTools *_tool() → ToolResult.render()     │
-│   ↓                                                  │
-│  [respond]                                           │
-│   ├─ output_guard(): block transaction claims,       │
-│   │  redact PII                                      │
-│   └─ record_trace(): tokens, cost, latency           │
-│   ↓                                                  │
-│  END                                                 │
-│                                                      │
-└──────────────────────────────────────────────────────┘
-```
+`shiokmart/backend.py` builds a LangGraph graph with five nodes:
+- **`route`**: code only. `input_guard()`, regex for order ID, refund ID, consignment and SKU, and fixed clarification replies.
+- **`agent`**: only when `ENABLE_AGENT_LOOP=true`. The LLM plans read-only tool calls (at most 6). `fact_checker` checks the draft with one retry, otherwise the answer is the deterministic `ToolResult.render()`.
+- **`interpret`**: only when `ENABLE_LLM_ROUTING=true`, for product questions. `parse_intent()` has the LLM tag the topic and query.
+- **`retrieve`**: code only. `EnquiryTools` `*_tool()` calls, rendered by `ToolResult.render()`.
+- **`respond`**: `output_guard()` blocks transaction claims and redacts PII, and `record_trace()` logs tokens, cost and latency.
 
 Without the agent loop, no LLM writes the answer text: `retrieve` builds it in code from the tool result. The exact branch conditions are in the graph below.
 
@@ -238,29 +197,17 @@ flowchart TD
 
 ### Layer 5: **User Interface**
 
-```
-┌──────────────────────────────────────────┐
-│    STREAMLIT APP (shiokmart/app.py)      │
-├──────────────────────────────────────────┤
-│                                          │
-│  Entry Point: streamlit run shiokmart/app.py
-│                                          │
-│  Features:                               │
-│  ├─ Multi-turn conversation history     │
-│  ├─ Private conversation URL            │
-│  ├─ Source citation display             │
-│  ├─ Cost tracking (token usage)         │
-│  ├─ API spend alerts                    │
-│  └─ Error messages (honest degradation) │
-│                                          │
-│  Security:                               │
-│  ├─ No customer auth (demo only!)       │
-│  ├─ Conversation isolated by thread_id  │
-│  ├─ PII redaction in display            │
-│  └─ Read-only operations                │
-│                                          │
-└──────────────────────────────────────────┘
-```
+Streamlit app (`shiokmart/app.py`), started with `streamlit run shiokmart/app.py`.
+
+**Features:**
+- Multi-turn conversation history and a private conversation URL
+- Source citation display, token usage and API spend alerts
+- Error messages that say what could not be checked (honest degradation)
+
+**Security:**
+- No customer authentication (demo only)
+- Conversations are isolated by `thread_id`
+- PII is redacted in the display, and operations are read-only
 
 **Note:** This is a **private, single-operator demo only**. Do not expose publicly without:
 - User authentication
@@ -274,43 +221,34 @@ flowchart TD
 
 ### Sequence: Customer Asks "Is SM-1001 Halal?"
 
-```
-1. CUSTOMER
-   └─→ Types: "Is SM-1001 halal?"
-   
-2. STREAMLIT (shiokmart/app.py)
-   └─→ Calls: chatbot.invoke({"messages": [message]}, config)
-   
-3. LANGGRAPH route node (shiokmart/backend.py), code only
-   ├─→ input_guard() finds nothing unsafe
-   ├─→ Regex finds SKU SM-1001 and label topic "halal"
-   └─→ Plain halal question on one product → retrieve
-       (skips agent and interpret; no LLM call)
-   
-4. LANGGRAPH retrieve node → TOOLS (shiokmart/tools.py)
-   └─→ Calls: product_enquiry_tool("SM-1001", read_label="halal")
-       ├─→ repository.products("SM-1001")      (catalog row, MySQL)
-       └─→ facts.lookup("SM-1001", "halal")    (verified_facts, MySQL)
-   
-5. VERIFIED FACTS (shiokmart/verified_facts.py)
-   ├─→ Reads the human-checked label fact (no OCR at chat time)
-   └─→ Missing or conflicting value → said plainly, never guessed
-   
-6. TOOLS (shiokmart/tools.py)
-   └─→ Returns: ToolResult(outcome, answer, sources=[verified_facts
-       citation, label image filename], image_sku="SM-1001")
-       Answer text is built by code (ToolResult.render()), not an LLM
-   
-7. LANGGRAPH respond node (shiokmart/backend.py)
-   ├─→ output_guard() blocks transaction claims, redacts PII
-   ├─→ record_trace() logs tool, latency, cost to traces.sqlite
-   └─→ SqliteSaver persists the turn to chatbot.sqlite
-   
-8. STREAMLIT (shiokmart/app.py)
-   └─→ Displays: Answer + sources (INTERNAL_REVIEW_MODE also shows the label photo)
-   
-9. CUSTOMER
-   └─→ Reads the halal status for SM-1001 with its sources.
+A plain allergen or halal question on one product is answered by code. No LLM is called.
+
+```mermaid
+sequenceDiagram
+    actor C as Customer
+    participant UI as Streamlit (app.py)
+    participant RT as route (backend.py)
+    participant RE as retrieve (backend.py)
+    participant T as EnquiryTools (tools.py)
+    participant DB as MySQL catalog
+    participant VF as verified_facts
+    participant RS as respond (backend.py)
+
+    C->>UI: "Is SM-1001 halal?"
+    UI->>RT: chatbot.invoke(message)
+    Note over RT: input_guard finds nothing unsafe.<br/>Regex finds SKU SM-1001 and topic halal.<br/>No LLM call.
+    RT->>RE: plain halal question on one product
+    RE->>T: product_enquiry_tool("SM-1001", read_label="halal")
+    T->>DB: repository.products("SM-1001")
+    DB-->>T: catalog row
+    T->>VF: facts.lookup("SM-1001", "halal")
+    VF-->>T: published fact, or a gap
+    Note over T: A missing or conflicting value is said plainly, never guessed.<br/>Answer text is built by ToolResult.render(), not an LLM.
+    T-->>RE: ToolResult (outcome, answer, sources, image_sku)
+    RE->>RS: answer and sources
+    Note over RS: output_guard blocks transaction claims and redacts PII.<br/>record_trace logs tool, latency and cost.<br/>SqliteSaver saves the turn.
+    RS-->>UI: answer with sources
+    UI-->>C: answer with citation (internal mode also shows the label photo)
 ```
 
 ---
@@ -353,6 +291,7 @@ refunds:
 |--------|--------|----------|------------------|
 | Product Database | MySQL | `localhost:3307` | Manual schema refresh |
 | Product Labels | Images (JPG) | `data/images/product_labels/` | Manual (when SKU added) |
+| Label Facts | MySQL `verified_facts` (`fact`, `gap`) | Published by stage 4 of the label pipeline; read through `verified_facts.py` | Manual (new publish) |
 | Returns Policy | Text | `data/docs/policies/returns_policy_v3_draft.txt` | Manual (policy change) |
 | Courier Manifest | CSV | `data/tabular/courier_manifest_jun2026.csv` | Manual (monthly) |
 | Customer Reviews | JSONL | `data/docs/reviews/product_reviews.jsonl` | Manual (batch import) |
@@ -360,7 +299,7 @@ refunds:
 
 **Conflict Resolution:**
 - Product name: Database > Labels > Reviews
-- Halal status: Labels (scanned image) > Database
+- Halal status: Verified label facts (from the scanned photo) > Database
 - Price: Database > Labels > Historical data
 - Stock: 3PL data (most current), Database secondary
 
@@ -374,7 +313,7 @@ refunds:
 |-------|-----------|-----|
 | **Agent Orchestration** | LangGraph | Multi-turn, checkpointing, state management |
 | **LLM** | ChatOpenAI (`gpt-4o-mini`) | Structured output, function calling, cost-effective (course endpoint) |
-| **Embeddings** | OpenAI `text-embedding-3-small` | Semantic retrieval where needed |
+| **Embeddings** | Not used in the current code | Vector search is listed under Future Improvements |
 | **Database** | MySQL 8.0 | Structured query, ACID, client provided schema |
 | **OCR / Label Extraction** | Vision-Language Model + Tesseract (`pytesseract`) + `verified_facts.py` | Human-verified label facts with photo provenance |
 | **Web Framework** | Streamlit | Rapid prototyping, no front-end coding |
@@ -387,8 +326,8 @@ refunds:
 |-----------|------|---------|
 | **Logging** | Python `logging` module | Trace tool calls, errors |
 | **Persistence** | SQLite (SqliteSaver) | Message history, crash recovery |
-| **Cost Tracking** | `langchain.callbacks.get_openai_callback()` | Token counting, spend monitoring |
-| **Debugging** | LangSmith (optional) | Trace visualization, performance analysis |
+| **Cost Tracking** | Budget reservation before each LLM call and usage records in `outputs/traces.sqlite` (`llm_calls` table); summaries in `shiokmart/monitoring.py` | Spend monitoring against the budget |
+| **Request traces** | `record_trace()` in `shiokmart/backend.py` | Tool, latency and cost for each turn |
 
 ---
 
@@ -436,7 +375,7 @@ refunds:
 - ✅ Fast (no extra LLM calls for validation)
 - ✅ Testable (unit tests verify guardrails work)
 
-**Example:**
+**Example (illustrative sketch; the real `input_guard()` in `shiokmart/guardrails.py` returns an `(outcome, message)` pair or `None`, and also enforces the 2,000-character limit):**
 ```python
 # ✅ GOOD: Deterministic guard
 def input_guard(question: str) -> bool:
@@ -512,6 +451,8 @@ def input_guard(question: str) -> bool:
 ## Constraints & Limits
 
 ### Performance
+
+These are targets. No automated benchmark measures them yet, and the 100-turn limit is not enforced in code.
 
 | Metric | Target | Rationale |
 |--------|--------|-----------|
@@ -607,6 +548,7 @@ def input_guard(question: str) -> bool:
 | 2026-11-05 | 0.1 | Initial architecture (Week 1) |
 | 2026-11-08 | 0.2 | Added package layer, guardrails detail (Week 2) |
 | 2026-11-20 | 0.3 | Synced entry point (`shiokmart/app.py`), full module layout, `gpt-4o-mini`, and verified-facts OCR pipeline (Week 3) |
+| 2026-11-20 | 0.3.1 | Layer boxes and the query sequence converted to Mermaid; label pipeline and chat-time data diagrams added; current limits of the data pipeline stated; source list, tech stack and observability rows corrected against the code |
 | 2026-11-21 | 0.4 (planned) | Post-demo lessons learned |
 
 ---
